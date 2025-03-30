@@ -2,8 +2,10 @@
 import Image from "next/image";
 import { useEffect } from "react";
 import { TrayIcon } from "@tauri-apps/api/tray";
-import { Menu, MenuItem, PredefinedMenuItem } from "@tauri-apps/api/menu";
+import { Menu, MenuItem } from "@tauri-apps/api/menu";
 import { resolveResource } from "@tauri-apps/api/path";
+import { invoke } from "@tauri-apps/api/core";
+import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 const TRAY_ID = "app-tray";
 
@@ -26,10 +28,23 @@ export default function Home() {
         // 添加菜单项
         await menu.append(
           await MenuItem.new({
+            text: "call reminder",
+            action: async () => {
+              console.log("call reminder");
+              console.log("xxxx", await invoke("call_reminder"));
+            },
+          })
+        );
+
+        // 添加菜单项
+        await menu.append(
+          await MenuItem.new({
             text: "设置",
-            action: () => {
-              TrayIcon.removeById(TRAY_ID);
+            action: async () => {
               console.log("打开设置");
+              (await WebviewWindow.getByLabel("main"))?.show();
+              const result = await invoke("setting");
+              console.log("result", result, typeof result);
             },
           })
         );
@@ -87,6 +102,9 @@ export default function Home() {
 
   return (
     <div className="grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20 font-[family-name:var(--font-geist-sans)]">
+      <div data-tauri-drag-region className="DragArea">
+        Drag Me
+      </div>
       <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
         <Image
           className="dark:invert"
