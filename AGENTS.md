@@ -21,7 +21,7 @@ Shui 是一个 Tauri + Next.js 的喝水提醒 App。本仓是**公开免费版*
 - `src-tauri/ga4.local.json`
 - `docs/play-store/`
 - `scripts/build-play-pro.sh`
-- Firebase 项目配置：`google-services.json`、`.firebaserc`、`firestore.rules`、`firestore.indexes.json`
+- Firebase 同步/部署配置：`.firebaserc`、`firestore.rules`、`firestore.indexes.json`
 - 商店素材、上架文案、签名/密钥
 
 签名材料、商店素材和私有分析配置只能放本地或 CI Secrets，不入库。
@@ -37,8 +37,8 @@ Shui 是一个 Tauri + Next.js 的喝水提醒 App。本仓是**公开免费版*
 ## Android 开源构建
 
 - 开源包使用独立包名 `com.shui.app.foss`，通过 `SHUI_APPLICATION_ID` 注入，可与商店包共存。
-- 本仓不提交 `google-services.json`，Android Analytics / Crashlytics 默认不初始化（代码会自动降级为 no-op）。
-- 需要统计时，在本地或 CI 注入自己的 Firebase / GA4 配置，不要提交到仓库。
+- 仓库内保留 `google-services.json`，Android Analytics / Crashlytics 正常启用；它是 Firebase 客户端配置，不是密钥。
+- 不要替换成其他 Firebase 项目的配置，否则统计会写到别的项目。
 
 ## 提交前自检
 

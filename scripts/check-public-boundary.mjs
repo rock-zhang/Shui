@@ -54,9 +54,9 @@ const RULES = [
     match: (file) => file === "src-tauri/ga4.local.json",
   },
   {
-    rule: "Firebase 项目配置不得入库",
+    rule: "Firebase 同步/部署配置不得入库",
     match: (file) =>
-      /(^|\/)(google-services\.json|\.firebaserc|firestore\.rules|firestore\.indexes\.json|firebase\.json)$/.test(
+      /(^|\/)(\.firebaserc|firestore\.rules|firestore\.indexes\.json|firebase\.json)$/.test(
         file
       ),
   },

@@ -20,7 +20,7 @@
   - `src/pro/` 下除 `index.ts` 以外的文件
   - `src-tauri/crates/pro/`、`src-tauri/pro/`、`*.pro.ts(x|js|rs)`
   - 签名材料：`*.jks`、`*.keystore`、`key.properties`、`keystore/`
-  - Firebase 项目配置：`google-services.json`、`.firebaserc`、`firestore.rules`、`firestore.indexes.json`
+  - Firebase 同步/部署配置：`.firebaserc`、`firestore.rules`、`firestore.indexes.json`
   - `docs/play-store/`、商店素材、上架文案
 
 ## 3. 免费版的 Pro 入口
@@ -35,14 +35,14 @@
 - 默认包名仍是 `com.shui.app`；开源包通过 `SHUI_APPLICATION_ID` 注入独立包名
   `com.shui.app.foss`，与商店包可共存。
 - 签名通过 CI Secrets 的 `ANDROID_KEYSTORE_*` 注入；未配置时回退 debug 签名，仅用于本地自测。
-- 本仓不提交 `google-services.json`，Android Analytics / Crashlytics 默认不初始化，
-  代码会自动降级为 no-op。
+- 仓库内保留 `google-services.json`，Android Analytics / Crashlytics 正常启用；
+  它是 Firebase 客户端配置，不是密钥。
 
 ## 5. 统计与隐私
 
+- Android：仓库内 `src-tauri/gen/android/app/google-services.json` 已启用 Firebase Analytics / Crashlytics。
 - 桌面端 GA4 需要本地 `src-tauri/ga4.local.json`（已被 `.gitignore` 忽略）；缺失时静默跳过。
-- Android 统计需要 `google-services.json`；本仓不带该文件。
-- 需要统计时在本地或 CI 注入自己的配置，**不要提交到仓库**。
+- `google-services.json` 是客户端配置而非密钥；如需自定义统计，请使用自己的 Firebase 项目配置。
 
 ## 6. 防泄露门禁
 
