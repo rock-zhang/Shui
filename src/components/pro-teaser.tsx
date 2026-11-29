@@ -4,7 +4,7 @@
  * 免费版同步位置上的「升级 Pro」提示卡。
  *
  * 只出现在免费构建（proModule.SyncCard 为 null）。Pro 订阅目前通过
- * Android 版 Google Play 提供，桌面端 Pro 版由私有仓单独构建，所以这里
+ * Android 版 Google Play 提供，桌面端 Pro 版单独构建，所以这里
  * 只引导用户去商店，不提供本机支付。
  */
 import { Sparkles } from "lucide-react";

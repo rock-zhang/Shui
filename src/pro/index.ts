@@ -5,7 +5,7 @@
  * `NEXT_PUBLIC_EDITION=pro`。所有付费 UI 都必须从这里挂载，避免公开代码里
  * 出现付费实现，也避免两边改同一批组件造成同步冲突。
  *
- * 硬性约束：公开仓中 `src/pro/` 下只允许存在本文件，其余付费文件一律放私有仓。
+ * 硬性约束：本仓 `src/pro/` 下只允许存在本文件，其余付费文件一律不得进入本仓。
  */
 import type { ProModule } from "@/lib/pro-contract";
 

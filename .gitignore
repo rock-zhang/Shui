@@ -42,7 +42,7 @@ README-ANDROID.en.md
 *.jks
 *.keystore
 key.properties
-# 私有仓的签名/密钥目录（付费版只放 Gitee 私有仓）
+# 签名 / 密钥目录（不入库）
 /keystore/
 
 # 桌面端 GA4 Measurement Protocol 凭据（本地构建用，绝不入库）

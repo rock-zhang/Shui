@@ -5,8 +5,8 @@
 ## 仓库
 
 - 本仓 = 公开免费版（GitHub `rock-zhang/Shui`，Apache-2.0）。
-- 付费版 = Gitee 私有仓；GitHub 仓是公开免费版，Gitee 私有仓是 pro 下游。
-- 代码只允许公开 → 私有单向同步，禁止把付费提交推送到公开仓。
+- `main` 是保护分支：只允许 PR + CI 合并，禁止直接 push。
+- 付费能力不在本仓实现，也不接收相关提交。
 
 ## 禁止进入本仓
 
@@ -14,13 +14,14 @@
 - `src-tauri/crates/pro/`、`src-tauri/pro/`、`*.pro.ts(x)`、`*.pro.rs`
 - `*.jks`、`*.keystore`、`key.properties`
 - `.env.local`、`.env.production`、`.env`、`src-tauri/ga4.local.json`
-- `docs/play-store/`
+- `google-services.json`、`.firebaserc`、`firestore.rules`、`firestore.indexes.json`
+- `docs/play-store/`、商店素材与上架资料
 
-## 付费接入
+## Pro 入口接缝
 
-- 前端入口只从 `@/pro` 的 `proModule` 挂载，免费版为 `null`。
-- `NEXT_PUBLIC_EDITION=free|pro` 只控制 UI 展示，不能作为权益校验。
-- Rust 付费模块放私有仓 crate，公开仓只保留 stub/trait。
+- 前端入口只从 `@/pro` 的 `proModule` 挂载，本仓为 `null`。
+- `NEXT_PUBLIC_EDITION` 只控制 UI 展示，不能作为权益校验。
+- Rust 只保留 `pro` feature 挂载点，本仓不包含 `src-tauri/crates/pro/`。
 
 ## 提交前
 

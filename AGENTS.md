@@ -1,13 +1,13 @@
 # Shui — 仓库规则（所有 AI IDE 必读）
 
-Shui 是一个 Tauri + Next.js 的喝水提醒 App。本文件是公开/私有仓库边界的唯一事实源，Cursor、Claude Code、Copilot、Trae、Windsurf、Cline 等工具的规则文件都引用它。
+Shui 是一个 Tauri + Next.js 的喝水提醒 App。本仓是**公开免费版**（Apache-2.0），只包含免费功能。
+本文件是仓库规则的事实源，Cursor、Claude Code、Copilot、Trae、Windsurf、Cline 等工具的规则文件都引用它。
 
-## 仓库角色
+## 仓库
 
-- **本仓库 = 公开免费版**，托管在 GitHub `rock-zhang/Shui`，Apache-2.0。
-- **付费版 = 私有仓**，托管在 Gitee 私有仓库，不是本仓的分支。
-- Gitee 私有仓基于本仓历史继续开发（含同步等付费功能）；本仓永远不收付费提交。
-- 代码只允许 **公开 → 私有** 单向同步；私有 → 公开只能 cherry-pick 通用修复。
+- 本仓 = 公开免费版，托管在 GitHub `rock-zhang/Shui`。
+- `main` 是保护分支：只允许 PR + CI 检查后合并，禁止直接 push。
+- 付费能力不在本仓实现；不要引入任何付费实现、签名材料或商店上架资料。
 
 ## 硬性边界（违反会被 CI / pre-push 拦截）
 
@@ -21,27 +21,24 @@ Shui 是一个 Tauri + Next.js 的喝水提醒 App。本文件是公开/私有�
 - `src-tauri/ga4.local.json`
 - `docs/play-store/`
 - `scripts/build-play-pro.sh`
+- Firebase 项目配置：`google-services.json`、`.firebaserc`、`firestore.rules`、`firestore.indexes.json`
+- 商店素材、上架文案、签名/密钥
 
-付费实现、签名材料、商店素材只能存在于私有仓或 CI Secrets。
+签名材料、商店素材和私有分析配置只能放本地或 CI Secrets，不入库。
 
-## 付费功能接入
+## 付费入口接缝
 
-- 前端入口统一从 `@/pro` 的 `proModule` 读取；公开仓里 `SyncCard` 是 `null`，
-  共享页面渲染公开的「升级 Pro」提示，不得直接 import `src/pro/` 实现。
-- 私有仓替换 `src/pro/index.ts` 并在构建时设置 `NEXT_PUBLIC_EDITION=pro`；
-  Pro 桌面版还需 Rust `--features pro` 才会注册同步命令。
-- `src/lib/edition.ts` 的 `isProEdition` 只用于展示，**不能做权益校验**；付费判定必须由服务端返回。
-- Rust 付费模块放私有仓 crate，公开仓只保留 stub/trait，避免引用不存在的依赖。
+- 前端从 `@/pro` 的 `proModule` 读取；本仓 `SyncCard` 为 `null`，共享页面渲染「升级 Pro」提示。
+- `src/lib/pro-contract.ts` 是公开契约，共享页面只依赖它；不要直接 import `src/pro/` 下的实现。
+- `src/lib/edition.ts` 的 `isProEdition` 只用于展示，**不能做权益校验**。
+- Rust 只保留 `pro` feature 挂载点；本仓不包含 `src-tauri/crates/pro/`。
+- 免费桌面版侧栏「升级 Pro」→ `/setting/pro/`；`/setting/sync/` 会自动回跳。
 
-## 同步流程
+## Android 开源构建
 
-```bash
-# 私有仓
-git fetch upstream
-git merge upstream/main
-```
-
-公开仓不要添加私有仓为 remote；不要在公开克隆里执行 `git push --all`。
+- 开源包使用独立包名 `com.shui.app.foss`，通过 `SHUI_APPLICATION_ID` 注入，可与商店包共存。
+- 本仓不提交 `google-services.json`，Android Analytics / Crashlytics 默认不初始化（代码会自动降级为 no-op）。
+- 需要统计时，在本地或 CI 注入自己的 Firebase / GA4 配置，不要提交到仓库。
 
 ## 提交前自检
 
@@ -67,13 +64,13 @@ node scripts/version.mjs check
 
 - `src/app/` Next.js 路由（桌面设置页、反馈页）
 - `src/components/mobile/` Android 端界面
-- `src/pro/sync/` 跨设备同步（Firebase / presence / 主设备裁决，仅私有仓）
+- `src/pro/index.ts` 付费入口空实现（本仓唯一允许的 `src/pro/` 文件）
+- `src/lib/pro-contract.ts` 公开契约
 - `src-tauri/src/` Rust 业务与原生能力
-- `src-tauri/crates/pro/` 付费同步内核（仅私有仓，`--features pro` 编译）
-- `src/lib/i18n/dictionaries/` 8 种语言词典，新增 key 必须全语言对齐
+- `src/lib/i18n/dictionaries/` 9 种语言词典，新增 key 必须全语言对齐
 
 ## 其他
 
 - 不提交 `node_modules`、`.next`、`dist`、签名文件或本地环境变量。
 - 修改公共代码时保持 i18n 词典键对齐（`tests/i18n.test.cjs` 会校验）。
-- 详细运维流程见 `docs/open-core.md`。
+- 详细维护流程见 `docs/open-core.md`。
