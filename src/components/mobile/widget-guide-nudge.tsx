@@ -56,10 +56,13 @@ function shouldLogShownToday(): boolean {
  * 纯装饰（aria-hidden），数值写死不与真实数据联动。
  */
 function WidgetPreview() {
+  // 宽度写死并禁伸缩：系统字体放大时预览里的数字会跟着变大，
+  // 96px 容不下「1250ml / 1600ml」就会换行、把示意图挤变形；
+  // 112px 给常见的大字号留出余量，同时保证左侧文案再长也压不窄它。
   return (
     <div
       aria-hidden="true"
-      className="w-[96px] shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-[#F6F4FF] to-[#E3F3FF] p-2 shadow-sm ring-1 ring-sky-500/25 dark:from-[#1B1E3D] dark:to-[#0B1026] dark:ring-sky-400/25"
+      className="w-[112px] flex-none overflow-hidden rounded-xl bg-gradient-to-br from-[#F6F4FF] to-[#E3F3FF] p-2 shadow-sm ring-1 ring-sky-500/25 dark:from-[#1B1E3D] dark:to-[#0B1026] dark:ring-sky-400/25"
     >
       <div className="flex items-center justify-between gap-1.5">
         <div className="min-w-0">
