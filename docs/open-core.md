@@ -67,7 +67,29 @@
     `SHUI_VARIANT=sideload` 与 `SHUI_APPLICATION_ID=com.shui.app.foss`。
 - 发布前确认签名 secrets 已配置，并跑一遍提交前自检。
 
-## 8. AI IDE 规则文件
+## 8. CI Secrets（GitHub Actions）
+
+两个发布 workflow 都声明了 `environment: production`。推荐在
+仓库 **Settings → Environments → production → Environment secrets** 添加，
+这样可以为发布环境单独设置审批与分支限制。
+
+| Secret | 用途 | 未配置时 |
+| --- | --- | --- |
+| `SHUI_GA4_MEASUREMENT_ID` | 桌面端 GA4 Measurement ID（`G-XXXX`） | 桌面统计跳过 |
+| `SHUI_GA4_API_SECRET` | 桌面端 GA4 Measurement Protocol API secret | 桌面统计跳过 |
+| `ANDROID_KEYSTORE_BASE64` | release keystore 的 base64 | 本地构建回退 debug；CI tag 发布直接失败 |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore 密码 | 同上 |
+| `ANDROID_KEY_ALIAS` | key alias | 同上 |
+| `ANDROID_KEY_PASSWORD` | key 密码 | 同上 |
+| `TAURI_SIGNING_PRIVATE_KEY` | 桌面更新签名私钥 | 桌面发布失败 |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | 更新私钥密码 | 同上 |
+
+添加方式：仓库 → Settings → Secrets and variables → Actions → New repository secret；
+或用 CLI：`gh secret set SHUI_GA4_API_SECRET --env production`。
+keystore 值可用 `base64 -i release.jks | pbcopy`（macOS）生成。
+Secrets 只能写入、不能读回；轮换时直接覆盖。
+
+## 9. AI IDE 规则文件
 
 以下文件描述同一套规则，换 IDE 时无需重新交代：
 
