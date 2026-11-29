@@ -12,6 +12,8 @@
     "start": "next start",
     "lint": "next lint",
     "version:check": "node scripts/version.mjs check",
+    "check:public": "node scripts/check-public-boundary.mjs",
+    "hooks:install": "git config core.hooksPath .githooks",
     "release": "node scripts/version.mjs bump"
   },
   "dependencies": {

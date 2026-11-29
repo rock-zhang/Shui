@@ -1,0 +1,16 @@
+---
+description: Shui 公开/私有仓库边界、付费功能接入与提交前检查
+globs: ["**/*"]
+alwaysApply: true
+---
+
+# Shui 仓库规则
+
+先阅读根目录 `AGENTS.md` 与 `docs/open-core.md`，本文件只列不可违反的硬约束。
+
+- 本仓是公开免费版（GitHub `rock-zhang/Shui`）。付费版在 Gitee 私有仓，不得把付费代码提交到本仓。
+- 禁止出现：`src/pro/` 下除 `index.ts` 以外的文件、`src-tauri/crates/pro/`、`src-tauri/pro/`、`*.pro.ts(x)`、`*.pro.rs`。
+- 禁止提交：`*.jks`、`*.keystore`、`key.properties`、`.env.local`、`.env.production`、`src-tauri/ga4.local.json`、`docs/play-store/`。
+- 付费 UI 只通过 `@/pro` 的 `proModule` 挂载；`NEXT_PUBLIC_EDITION` 只控制展示，权益校验必须走服务端。
+- 代码只允许公开 → 私有单向同步；禁止把私有提交推送到公开仓。
+- 修改完成前运行 `node scripts/check-public-boundary.mjs`，并保持 i18n 词典全语言键对齐。

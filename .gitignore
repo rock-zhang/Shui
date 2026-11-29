@@ -27,6 +27,13 @@ __pycache__/
 /.workbuddy/
 /.trae-html-share-packages/
 
+# 本地工具目录与并行工作树（不入库）
+# 例外：.trae/rules 是跨 IDE 共享的项目规则，必须入库
+/.trae/*
+!/.trae/rules/
+!/.trae/rules/**
+/.worktrees/
+
 # Android 端单独文档
 README-ANDROID.md
 README-ANDROID.en.md
@@ -35,6 +42,8 @@ README-ANDROID.en.md
 *.jks
 *.keystore
 key.properties
+# 私有仓的签名/密钥目录（付费版只放 Gitee 私有仓）
+/keystore/
 
 # 桌面端 GA4 Measurement Protocol 凭据（本地构建用，绝不入库）
 /src-tauri/ga4.local.json
