@@ -19,11 +19,11 @@ const RULES = [
     match: (file) => file.startsWith("src/pro/") && file !== "src/pro/index.ts",
   },
   {
-    rule: "付费 Rust 代码放私有仓的 src-tauri/crates/pro/，公开仓不得出现",
+    rule: "付费 Rust 代码不得出现在本仓",
     match: (file) => file.startsWith("src-tauri/crates/pro/"),
   },
   {
-    rule: "付费 Rust 模块放私有仓的 src-tauri/pro/，公开仓不得出现",
+    rule: "付费 Rust 模块不得出现在本仓",
     match: (file) => file.startsWith("src-tauri/pro/"),
   },
   {
@@ -35,7 +35,7 @@ const RULES = [
     match: (file) => /(^|\/)(key\.properties|.*\.jks|.*\.keystore|.*\.p12)$/.test(file),
   },
   {
-    rule: "keystore/ 目录与签名资料只放私有仓",
+    rule: "keystore/ 目录与签名资料不得入库",
     match: (file) => file.startsWith("keystore/"),
   },
   {
@@ -46,7 +46,7 @@ const RULES = [
     },
   },
   {
-    rule: "pro 构建脚本只放私有仓",
+    rule: "pro 构建脚本不得入库",
     match: (file) => file === "scripts/build-play-pro.sh",
   },
   {
@@ -54,7 +54,14 @@ const RULES = [
     match: (file) => file === "src-tauri/ga4.local.json",
   },
   {
-    rule: "Play 商店素材与上架资料放私有仓",
+    rule: "Firebase 项目配置不得入库",
+    match: (file) =>
+      /(^|\/)(google-services\.json|\.firebaserc|firestore\.rules|firestore\.indexes\.json|firebase\.json)$/.test(
+        file
+      ),
+  },
+  {
+    rule: "Play 商店素材与上架资料不得入库",
     match: (file) => file.startsWith("docs/play-store/"),
   },
 ];

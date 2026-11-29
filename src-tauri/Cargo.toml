@@ -110,7 +110,7 @@ gtk = "0.18.1"
 [features]
 cargo-clippy = []
 native-smoke = []
-# 付费同步模块：公开仓不启用；私有仓构建时用 `--features pro` 打开
+# 付费同步模块由 `--features pro` 控制；本仓默认关闭，且不包含 `crates/pro/`。
 # `crates/pro/`（通过 #[path] 挂载）。关闭时该模块整体不参与编译。
 pro = []
 # 侧载自更新：仅在 SHUI_VARIANT=sideload 的构建里由 CLI -f 打开。

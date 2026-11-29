@@ -2,8 +2,9 @@
 
 Read `AGENTS.md` and `docs/open-core.md` first.
 
-- Public repo = free edition (GitHub `rock-zhang/Shui`, Apache-2.0). Paid code belongs to the private Gitee repo only.
+- This repository is the public free edition (GitHub `rock-zhang/Shui`, Apache-2.0). Paid features are not implemented here.
+- `main` is protected: changes land through PR + CI only. Do not push directly.
 - Never create: `src/pro/**` except `src/pro/index.ts`, `src-tauri/crates/pro/**`, `src-tauri/pro/**`, `*.pro.ts(x)`, `*.pro.rs`.
-- Never commit: `*.jks`, `*.keystore`, `key.properties`, `.env.local`, `.env.production`, `src-tauri/ga4.local.json`, `docs/play-store/**`.
+- Never commit: `*.jks`, `*.keystore`, `key.properties`, `.env.local`, `.env.production`, `src-tauri/ga4.local.json`, `google-services.json`, `.firebaserc`, `firestore.rules`, `docs/play-store/**`.
 - Mount paid UI only through `proModule` from `@/pro`. `NEXT_PUBLIC_EDITION` is display-only; entitlement must come from the server.
-- Flow is public → private only. Before finishing, run `node scripts/check-public-boundary.mjs`.
+- Before finishing, run `node scripts/check-public-boundary.mjs`.
