@@ -127,7 +127,7 @@ Feature mapping, system-bar theming, the background reminder pipeline, and the *
 - [x] Manual Drink Recording (50/100/200/300 ml)
 - [x] Drink History Details (Last 7 or 30 Days)
 - [x] Safe Drink Undo and Request Deduplication
-- [x] Cross-device sync (one computer + one phone, anonymous Firebase identity, opt-in)
+- [x] Cross-device sync (Pro edition: one computer + one phone; not included in the open-source build)
 
 ### Development Plans
 
