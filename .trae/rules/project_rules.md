@@ -14,7 +14,7 @@
 - `src-tauri/crates/pro/`、`src-tauri/pro/`、`*.pro.ts(x)`、`*.pro.rs`
 - `*.jks`、`*.keystore`、`key.properties`
 - `.env.local`、`.env.production`、`.env`、`src-tauri/ga4.local.json`
-- `google-services.json`、`.firebaserc`、`firestore.rules`、`firestore.indexes.json`
+- `.firebaserc`、`firestore.rules`、`firestore.indexes.json`
 - `docs/play-store/`、商店素材与上架资料
 
 ## Pro 入口接缝
