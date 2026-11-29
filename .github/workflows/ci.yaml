@@ -24,7 +24,7 @@ jobs:
         run: node scripts/check-public-boundary.mjs
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: yarn
       # 4 处版本号必须一致：cargo build --locked 会因 Cargo.lock 没同步而直接失败
       - run: node scripts/version.mjs check
@@ -120,7 +120,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: yarn
       - run: corepack enable
       - run: corepack yarn install --frozen-lockfile
