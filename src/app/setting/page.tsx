@@ -1,9 +1,7 @@
 "use client";
 
 import { Switch } from "@/components/ui/switch";
-import { Button } from "@/components/ui/button";
-import { AlertTriangle, ExternalLink, SendHorizontal } from "lucide-react";
-import { useEffect, useCallback, useState } from "react";
+import { useEffect, useState } from "react";
 import { load } from "@tauri-apps/plugin-store";
 import { isEnabled, disable } from "@tauri-apps/plugin-autostart";
 import { invoke } from "@tauri-apps/api/core";
@@ -26,24 +24,25 @@ import {
   setAnalyticsEnabled,
   trackNow,
 } from "@/lib/analytics";
-import {
-  getDesktopNotificationState,
-  openNotificationSettings,
-  sendTestNotification,
-  type DesktopNotificationStatus,
-} from "@/utils/notification";
-import { useI18n, type LanguagePreference } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
+import { LanguagePicker } from "@/components/language-picker";
+import { SectionHeading } from "@/components/ui/section-heading";
+
+/**
+ * 「通用」只放跨页面通用的东西：外观、应用行为、隐私。
+ * 提醒怎么弹（倒计时 / 全屏 / 音效）属于提醒配置，已归入「提醒」页；
+ * 多端同步是一块带配对码与状态的完整交互，独立成 /setting/sync。
+ */
 
 /** 与 Android config-context 的 setting_changed 参数名保持一致。 */
 const GENERAL_ANALYTICS_KEYS: Record<string, string> = {
   isAutoStart: "autostart",
-  isCountDown: "countdown",
-  isFullScreen: "is_full_screen",
-  isSound: "is_sound",
+  isDesktopWidget: "desktop_widget",
+  isDesktopWidgetAlwaysOnTop: "desktop_widget_always_on_top",
 };
 
 export default function Home() {
-  const { t, preference, setPreference } = useI18n();
+  const { t } = useI18n();
   const themeOptions = [
     { value: "system", label: t("common.system") },
     { value: "light", label: t("common.light") },
@@ -51,80 +50,12 @@ export default function Home() {
   ];
   const [config, setConfig] = useState({
     isAutoStart: false,
-    isCountDown: false,
-    isFullScreen: false, // 新增全屏提醒选项
-    isSound: true,
+    isDesktopWidget: false,
+    // 置顶开关：旧版本没有这个字段，默认开启。
+    isDesktopWidgetAlwaysOnTop: true,
   });
-  const { isWindows, isMacOS, isMobile, isTauri } = usePlatform();
-
-  // 全屏提醒关闭后能否收到提醒，取决于系统设置里有没有给 Shui 授权。
-  // 桌面端由 Rust 读取真实状态（macOS 走 UserNotifications，Windows 读注册表，
-  // Linux 无统一接口只能 unknown），打开设置时也由 Rust 拼好深链。
-  const goToNotificationSettings = async () => {
-    try {
-      await openNotificationSettings();
-      track("settings_opened", {
-        target: "notification",
-        source: "general_card",
-      });
-    } catch {
-      toast.info(
-        isMacOS
-          ? t("settings.general.notification.openHintMac")
-          : isWindows
-            ? t("settings.general.notification.openHintWindows")
-            : t("settings.general.notification.openHintLinux")
-      );
-    }
-  };
-  const [notificationStatus, setNotificationStatus] =
-    useState<DesktopNotificationStatus | null>(null);
-  const [testPending, setTestPending] = useState(false);
+  const { isMobile, isTauri } = usePlatform();
   const [analyticsOn, setAnalyticsOn] = useState(true);
-
-  // 发一条测试通知：macOS 会顺带请求一次授权，用户从系统弹窗回来后靠
-  // window focus 重新读取状态，警告卡片会自动消失。
-  const sendTest = async () => {
-    setTestPending(true);
-    try {
-      await sendTestNotification();
-      track("test_notification_click", {
-        success: true,
-        surface: "desktop_settings",
-      });
-      toast.info(t("settings.general.notification.testSent"), {
-        duration: 6000,
-      });
-    } catch {
-      track("test_notification_click", {
-        success: false,
-        surface: "desktop_settings",
-      });
-      toast.error(t("settings.general.notification.testFailed"));
-    } finally {
-      setTestPending(false);
-    }
-  };
-
-  // 用户从系统设置切回来时窗口会重新聚焦，这时再读一次，
-  // 不必关掉设置页重开。移动端与浏览器预览没有这条命令。
-  const refreshNotificationStatus = useCallback(async () => {
-    if (!isTauri || isMobile) return;
-    try {
-      const state = await getDesktopNotificationState();
-      setNotificationStatus(state.status);
-    } catch (error) {
-      console.warn("读取系统通知授权状态失败", error);
-      setNotificationStatus(null);
-    }
-  }, [isTauri, isMobile]);
-
-  useEffect(() => {
-    void refreshNotificationStatus();
-    const onFocus = () => void refreshNotificationStatus();
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [refreshNotificationStatus]);
 
   const { theme, setTheme } = useTheme();
   const [themeMounted, setThemeMounted] = useState(false);
@@ -142,10 +73,11 @@ export default function Home() {
 
         setConfig((current) => ({
           ...current,
-          isCountDown: generalSetting?.isCountDown || false,
-          isFullScreen: generalSetting?.isFullScreen || false,
-          // 旧版本没有这个字段：默认开启，与移动端口径一致。
-          isSound: generalSetting?.isSound !== false,
+          // 桌面小组件：旧版本没有这个字段，默认关闭（不惊扰存量用户）。
+          isDesktopWidget: generalSetting?.isDesktopWidget === true,
+          // 置顶开关：旧版本没有这个字段，默认开启。
+          isDesktopWidgetAlwaysOnTop:
+            generalSetting?.isDesktopWidgetAlwaysOnTop !== false,
           isAutoStart,
         }));
       } catch (error) {
@@ -183,7 +115,7 @@ export default function Home() {
         (config as unknown as Record<string, unknown>)[filed]
       ),
       to: checked,
-      reschedule: filed !== "isSound",
+      reschedule: false,
     });
 
     setConfig((current) => ({
@@ -215,163 +147,13 @@ export default function Home() {
     }
   };
 
-  // 有权限时整块提示都不展示，只有 denied / unknown 才需要提醒用户去授权。
-  const notificationCard =
-    notificationStatus === "denied"
-      ? {
-          tone: "border-destructive/40 bg-destructive/5",
-          icon: "text-destructive",
-          title: "text-destructive",
-          titleText: t("settings.general.notification.deniedTitle"),
-          description: t("settings.general.notification.deniedDescription"),
-        }
-      : {
-          tone: "border-amber-500/40 bg-amber-50 dark:bg-amber-950/20",
-          icon: "text-amber-600 dark:text-amber-400",
-          title: "text-amber-800 dark:text-amber-300",
-          titleText: t("settings.general.notification.unknownTitle"),
-          description: t("settings.general.notification.unknownDescription"),
-        };
-
   return (
     <div>
       <h3 className="mb-4 text-lg font-medium">
         {t("settings.general.title")}
       </h3>
 
-      <div className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs mb-4">
-        <div>
-          <label className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-            {t("settings.general.autoStart.title")}
-          </label>
-          <p
-            id=":r233:-form-item-description"
-            className="text-[0.8rem] text-muted-foreground"
-          >
-            {t("settings.general.autoStart.description")}
-          </p>
-        </div>
-        <Switch
-          checked={config.isAutoStart}
-          disabled={autoStartPending}
-          aria-label={t("settings.general.autoStart.title")}
-          onCheckedChange={handleAutoStartChange}
-        />
-      </div>
-
-      <div className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs mb-4">
-        <div>
-          <label className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-            {t("settings.general.countdown.title")}
-          </label>
-          <p
-            id=":r233:-form-item-description"
-            className="text-[0.8rem] text-muted-foreground"
-          >
-            {t("settings.general.countdown.description")}
-          </p>
-        </div>
-        <Switch
-          disabled={isWindows}
-          checked={config.isCountDown}
-          onCheckedChange={async (checked) => {
-            await saveConfig("isCountDown", checked);
-            // 重置计时器
-            invoke("reset_timer");
-          }}
-        />
-      </div>
-
-      <div className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs mb-4">
-        <div>
-          <label className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-            {t("settings.general.fullScreen.title")}
-          </label>
-          <p
-            id=":r233:-form-item-description"
-            className="text-[0.8rem] text-muted-foreground"
-          >
-            {t("settings.general.fullScreen.description")}
-          </p>
-        </div>
-        <Switch
-          checked={config.isFullScreen}
-          onCheckedChange={async (checked) => {
-            await saveConfig("isFullScreen", checked);
-            if (!checked) {
-              // 关闭全屏提醒的当下就把话说清楚：能否收到取决于系统通知权限。
-              // toast 的 action 让用户可以一键直达，不必自己翻系统设置。
-              toast.warning(t("settings.general.fullScreen.turnOffToast"), {
-                duration: 8000,
-                action: {
-                  label: t("settings.general.fullScreen.authorize"),
-                  onClick: () => void goToNotificationSettings(),
-                },
-              });
-            }
-          }}
-        />
-      </div>
-
-      {!autoStartPending &&
-        !config.isFullScreen &&
-        notificationStatus !== "granted" && (
-          <div
-            className={`flex flex-row items-start gap-3 rounded-lg border p-3 shadow-xs mb-4 ${notificationCard.tone}`}
-          >
-            <AlertTriangle
-              className={`mt-0.5 size-4 shrink-0 ${notificationCard.icon}`}
-            />
-            <div className="flex-1">
-              <p className={`text-sm font-medium leading-none ${notificationCard.title}`}>
-                {notificationCard.titleText}
-              </p>
-              <p className="mt-1.5 text-[0.8rem] text-muted-foreground">
-                {notificationCard.description}
-              </p>
-              <div className="mt-2.5 flex flex-wrap gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void goToNotificationSettings()}
-                >
-                  <ExternalLink className="mr-1.5 size-3.5" />
-                  {t("settings.general.notification.openSettings")}
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={testPending}
-                  onClick={() => void sendTest()}
-                >
-                  <SendHorizontal className="mr-1.5 size-3.5" />
-                  {t("settings.general.notification.sendTest")}
-                </Button>
-              </div>
-            </div>
-          </div>
-        )}
-
-      <div className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs mb-4">
-        <div>
-          <label className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-            {t("settings.general.sound.title")}
-          </label>
-          <p
-            id=":r233:-form-item-description"
-            className="text-[0.8rem] text-muted-foreground"
-          >
-            {t("settings.general.sound.description")}
-          </p>
-        </div>
-        <Switch
-          checked={config.isSound}
-          aria-label={t("settings.general.sound.title")}
-          onCheckedChange={async (checked) => {
-            await saveConfig("isSound", checked);
-          }}
-        />
-      </div>
+      <SectionHeading first>{t("settings.section.appearance")}</SectionHeading>
 
       <div className="mb-4 flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs">
         <div>
@@ -382,27 +164,7 @@ export default function Home() {
             {t("settings.general.language.description")}
           </p>
         </div>
-        <Select
-          value={preference}
-          onValueChange={(next) => {
-            const value = next as LanguagePreference;
-            if (value !== preference) {
-              track("language_changed", { from: preference, to: value });
-            }
-            setPreference(value);
-          }}
-        >
-          <SelectTrigger className="w-[150px]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectGroup>
-              <SelectItem value="system">{t("language.system")}</SelectItem>
-              <SelectItem value="zh-CN">{t("language.zh")}</SelectItem>
-              <SelectItem value="en-US">{t("language.en")}</SelectItem>
-            </SelectGroup>
-          </SelectContent>
-        </Select>
+        <LanguagePicker variant="desktop" />
       </div>
 
       <div className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs">
@@ -442,7 +204,95 @@ export default function Home() {
         </Select>
       </div>
 
-      <div className="mt-4 flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs">
+      <SectionHeading>{t("settings.section.behavior")}</SectionHeading>
+
+      <div className="mb-4 flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs">
+        <div>
+          <label className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+            {t("settings.general.autoStart.title")}
+          </label>
+          <p className="text-[0.8rem] text-muted-foreground">
+            {t("settings.general.autoStart.description")}
+          </p>
+        </div>
+        <Switch
+          checked={config.isAutoStart}
+          disabled={autoStartPending}
+          aria-label={t("settings.general.autoStart.title")}
+          onCheckedChange={handleAutoStartChange}
+        />
+      </div>
+
+      {/* 桌面小组件只有桌面端才有：手机上不渲染整行，而不是给一个禁用开关。 */}
+      {!isMobile && (
+        <>
+          <div className="mb-4 flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs">
+            <div>
+              <label className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+                {t("settings.general.desktopWidget.title")}
+              </label>
+              <p className="text-[0.8rem] text-muted-foreground">
+                {t("settings.general.desktopWidget.description")}
+              </p>
+            </div>
+            <Switch
+              disabled={!isTauri}
+              checked={config.isDesktopWidget}
+              aria-label={t("settings.general.desktopWidget.title")}
+              onCheckedChange={async (checked) => {
+                await saveConfig("isDesktopWidget", checked);
+                invoke("set_desktop_widget", { enabled: checked });
+              }}
+            />
+          </div>
+
+          {/* 置顶只是小组件的子选项：小组件关闭时不展示。 */}
+          {config.isDesktopWidget && (
+            <div className="mb-4 flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs">
+              <div>
+                <label className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+                  {t("settings.general.desktopWidget.alwaysOnTop.title")}
+                </label>
+                <p className="text-[0.8rem] text-muted-foreground">
+                  {t("settings.general.desktopWidget.alwaysOnTop.description")}
+                </p>
+              </div>
+              <Switch
+                disabled={!isTauri}
+                checked={config.isDesktopWidgetAlwaysOnTop}
+                aria-label={t(
+                  "settings.general.desktopWidget.alwaysOnTop.title"
+                )}
+                onCheckedChange={async (checked) => {
+                  await saveConfig("isDesktopWidgetAlwaysOnTop", checked);
+                  invoke("set_desktop_widget_always_on_top", {
+                    alwaysOnTop: checked,
+                  });
+                }}
+              />
+            </div>
+          )}
+        </>
+      )}
+
+      {/* 快捷键只有 Esc 一项且不可改，作为只读条目并入应用行为，不再单占一个菜单。 */}
+      <div className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs">
+        <div>
+          <label className="text-sm font-medium leading-none">
+            {t("settings.shortcut.title")}
+          </label>
+          <p className="text-[0.8rem] text-muted-foreground">
+            {t("settings.shortcut.quit.description")}
+          </p>
+        </div>
+        <span className="rounded bg-muted px-2 py-1 text-sm text-muted-foreground">
+          Esc
+        </span>
+      </div>
+
+      <SectionHeading>{t("settings.section.privacy")}</SectionHeading>
+
+      <div className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs">
         <div>
           <label className="text-sm font-medium leading-none">
             {t("settings.general.analytics.title")}

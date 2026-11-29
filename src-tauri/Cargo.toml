@@ -1,6 +1,6 @@
 [package]
 name = "shui"
-version = "0.5.3"
+version = "0.6.1"
 description = "一个专注喝水提醒的跨端桌面 App，关注打工人健康 💪 ，改善你的喝水习惯。"
 authors = ["Slash"]
 edition = "2021"
@@ -63,7 +63,7 @@ uuid = { version = "1", features = ["v4"] }
 # impl-default 不可省：core/setup/windows.rs 用 MSG::default() 初始化消息结构，
 # 该 impl 由 winapi 的 `impl-default` feature 门控。过去它是由已删除的
 # tauri-plugin-sql（sqlx 链路）间接启用的，改成显式声明，避免再次被连带移除。
-winapi = { version = "0.3", features = [ "impl-default", "wtsapi32", "winuser", "winbase", "libloaderapi", "winnt", "powersetting"] }
+winapi = { version = "0.3", features = [ "impl-default", "wtsapi32", "winuser", "winbase", "libloaderapi", "winnt", "powersetting", "shellapi"] }
 widestring = "1.0"
 windows = { version = "0.48", features = [
     "Win32_Foundation",
@@ -110,6 +110,9 @@ gtk = "0.18.1"
 [features]
 cargo-clippy = []
 native-smoke = []
+# 付费同步模块：公开仓不启用；私有仓构建时用 `--features pro` 打开
+# `crates/pro/`（通过 #[path] 挂载）。关闭时该模块整体不参与编译。
+pro = []
 # 侧载自更新：仅在 SHUI_VARIANT=sideload 的构建里由 CLI -f 打开。
 # 控制 Rust 侧插件注册、command 暴露与下载逻辑；Play 包永不启用。
 sideload = []

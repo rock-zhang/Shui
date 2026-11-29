@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  小组件里的水滴图标（4x1 与 2x2 使用）。
+  通知栏 ic_stat_water 是纯白剪影，放在浅色小组件底板上不可见，
+  所以单独做一份按主题取色的版本（values-night 自动切换水蓝色阶）。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@color/widget_accent"
+        android:pathData="M12,2C8.1,6.1 4.5,9.9 4.5,14A7.5,7.5 0 0,0 12,21.5A7.5,7.5 0 0,0 19.5,14C19.5,9.9 15.9,6.1 12,2Z" />
+</vector>

@@ -15,7 +15,6 @@ import { load } from "@tauri-apps/plugin-store";
 import { STORE_NAME } from "@/lib/constants";
 import {
   detectSystemLocale,
-  formatMessage,
   isLanguagePreference,
   readStoredPreference,
   resolveLocale,
@@ -25,7 +24,8 @@ import {
   type LanguagePreference,
   type Locale,
 } from "./locales";
-import { messages, type MessageKey } from "./messages";
+import instance from "./instance";
+import type { MessageKey } from "./messages";
 
 type Params = Record<string, string | number>;
 
@@ -162,11 +162,8 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const t = useCallback(
-    (key: MessageKey, params?: Params) => {
-      const dict = messages[locale];
-      const template = dict[key] ?? messages["zh-CN"][key] ?? key;
-      return formatMessage(template, params);
-    },
+    (key: MessageKey, params?: Params) =>
+      instance.t(key as string, { lng: locale, ...(params ?? {}) }),
     [locale]
   );
 

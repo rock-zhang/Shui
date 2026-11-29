@@ -1,0 +1,17 @@
+body {
+  background: transparent;
+}
+
+/* 进度环是打开主窗口的入口；小窗其余区域负责拖动。 */
+.widget-open {
+  border: 0;
+  background: none;
+  padding: 0;
+  line-height: 0;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+.widget-open:hover {
+  transform: scale(1.04);
+}

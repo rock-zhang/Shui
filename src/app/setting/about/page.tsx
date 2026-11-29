@@ -2,10 +2,8 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getVersion } from "@tauri-apps/api/app";
 import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { invoke } from "@tauri-apps/api/core";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { toast } from "sonner";
 import { useUpdaterCheck, useUpdaterDownload } from "@/hooks/use-updater";
 import { useUpdate } from "@/components/update-provider";
 import { useI18n } from "@/lib/i18n";
@@ -13,6 +11,7 @@ import { isSideloadBuild } from "@/lib/mobile";
 import { track } from "@/lib/analytics";
 
 export default function About() {
+  const router = useRouter();
   const { t } = useI18n();
   const [version, setVersion] = useState("");
   // Play 包没有自更新能力（原生产物里也不含安装权限），隐藏更新按钮，
@@ -41,16 +40,15 @@ export default function About() {
     track("external_link_open", { target: "github" });
   };
 
-  const handleCopyAppInfo = async () => {
-    try {
-      const appInfo = await invoke("get_app_runtime_info");
-      await writeText(JSON.stringify(appInfo));
-      track("app_info_copy", { success: true });
-      toast.success(t("settings.about.copySuccess"));
-    } catch (error) {
-      console.error("复制应用信息失败:", error);
-      track("app_info_copy", { success: false });
-    }
+  const openPrivacy = async () => {
+    await openUrl("https://getshui.com/privacy-policy.html");
+    track("external_link_open", { target: "privacy" });
+  };
+
+  /** 邮箱入口进入反馈页，表单与邮件投递逻辑在 /setting/feedback。 */
+  const openFeedback = () => {
+    track("feedback_entry_open", { platform: "desktop" });
+    router.push("/setting/feedback/");
   };
 
   const handleCheck = async () => {
@@ -88,7 +86,24 @@ export default function About() {
             {t("settings.about.project.description1")}
           </p>
           <p className="text-sm leading-relaxed text-blue-800/70 mt-2 dark:text-blue-200/80">
-            {t("settings.about.project.description2")}
+            {t("settings.about.project.description2")}{" "}
+            {/* 开源仓库并进介绍段落：保留链接满足源码透明与 Issue 反馈，
+                但不再单独占一行，避免看起来像个引导外部下载的入口。 */}
+            <button
+              type="button"
+              onClick={() => void openGithub()}
+              className="inline-flex items-center gap-1 font-medium text-blue-700 underline underline-offset-2 transition-colors hover:text-blue-900 dark:text-blue-300 dark:hover:text-blue-100"
+            >
+              <svg
+                className="h-3 w-3 shrink-0"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z" />
+              </svg>
+              {t("settings.about.project.repo")}
+            </button>
           </p>
         </div>
       </div>
@@ -136,84 +151,67 @@ export default function About() {
         </div>
       </div>
 
-      <div className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs mb-4">
-        <div>
-          <label className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-            {t("settings.about.appInfo")}
-          </label>
-          <p
-            id=":r233:-form-item-description"
-            className="text-[0.8rem] text-muted-foreground"
-          >
-            {t("settings.about.appInfo.description")}
-          </p>
-        </div>
-        <Button onClick={handleCopyAppInfo}>{t("settings.about.copy")}</Button>
-      </div>
-
       <div className="rounded-lg border p-3 shadow-xs space-y-4 mb-4">
         <label className="block text-sm font-medium">
           {t("settings.about.contact")}
         </label>
 
-        <div className="grid grid-cols-[2fr_3fr] gap-4">
-          <div className="flex items-center space-x-3 p-3 rounded-lg bg-muted/50 min-w-0">
-            <div className="flex-shrink-0">
-              <svg
-                className="h-5 w-5 text-muted-foreground"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <path d="M17 8h2a2 2 0 012 2v6a2 2 0 01-2 2h-2v4l-4-4H9a1.994 1.994 0 01-1.414-.586m0 0L11 14h4a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2v4l.586-.586z" />
-              </svg>
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="break-words text-sm text-muted-foreground">
-                {t("settings.about.wechat", { id: "slash__z" })}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center space-x-3 p-3 rounded-lg bg-muted/50 min-w-0">
-            <div className="flex-shrink-0">
-              <svg
-                className="h-5 w-5 text-muted-foreground"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <path d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-              </svg>
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="break-all text-sm text-muted-foreground">
-                hey47_zhang@163.com
-              </p>
-            </div>
-          </div>
-        </div>
-
         <div
-          className="flex items-center space-x-3 p-3 rounded-lg bg-muted/50 cursor-pointer hover:bg-muted/70 transition-colors"
-          onClick={openGithub}
+          className="flex items-center space-x-3 p-3 rounded-lg bg-muted/50 min-w-0 cursor-pointer hover:bg-muted/70 transition-colors"
+          onClick={openFeedback}
+          title={t("feedback.title")}
         >
           <div className="flex-shrink-0">
             <svg
               className="h-5 w-5 text-muted-foreground"
               viewBox="0 0 24 24"
-              fill="currentColor"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
             >
-              <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z" />
+              <path d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+            </svg>
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="break-all text-sm text-muted-foreground">
+              hey47_zhang@163.com
+            </p>
+          </div>
+          <span className="shrink-0 text-[11px] text-muted-foreground">
+            {t("feedback.title")}
+          </span>
+        </div>
+
+        <div
+          className="flex items-center space-x-3 p-3 rounded-lg bg-muted/50 cursor-pointer hover:bg-muted/70 transition-colors"
+          onClick={() => void openPrivacy()}
+        >
+          <div className="flex-shrink-0">
+            <svg
+              className="h-5 w-5 text-muted-foreground"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"
+              />
             </svg>
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-sm text-muted-foreground">
-              https://github.com/rock-zhang/Shui
+              {t("settings.about.privacy")}
             </p>
           </div>
+          <span className="shrink-0 text-[11px] text-muted-foreground">
+            {t("settings.about.privacyAction")}
+          </span>
         </div>
+
+        {/* 开源仓库入口已并入上方「关于项目」介绍段落。 */}
 
         {/* <div className="mt-4 flex justify-center space-x-6">
           <div className="text-center">

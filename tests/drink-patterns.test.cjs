@@ -63,3 +63,15 @@ test('retains sub-minute intervals and computes an even-sample median', () => {
   assert.equal(result.medianIntervalMinutes, 0.5);
   assert.equal(result.shortestIntervalMinutes, 0.25);
 });
+
+test('aggregates drink types by volume and falls back to water', () => {
+  const result = analyze([['20261022', { entries: [
+    { ...event(22, 9), type: 'coffee' },
+    event(22, 10),
+    { ...event(22, 11), type: 'coffee' },
+  ] }]]);
+  assert.deepEqual(
+    result.typeBuckets.map(b => [b.type, b.amount, b.count, b.percentage]),
+    [['coffee', 200, 2, 67], ['water', 100, 1, 33]]
+  );
+});

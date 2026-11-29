@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 连续达标胶囊底色：橙色系，与达标绿 / 暂停紫区分，不抢进度环的主色。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/widget_streak_bg" />
+    <corners android:radius="8dp" />
+</shape>

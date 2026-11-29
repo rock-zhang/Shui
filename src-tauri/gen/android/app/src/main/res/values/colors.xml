@@ -6,4 +6,40 @@
          改主题 token 时必须同步这里，否则状态栏与页面会出现色差。 -->
     <color name="shui_surface_light">#FFFFFFFF</color>
     <color name="shui_surface_dark">#FF020618</color>
+
+    <!-- 桌面小组件（亮色）：糖果色板。
+         底板 = 淡紫到淡蓝的梦幻渐变；进度环天蓝、达标薄荷绿；
+         三档快捷按钮分别用薄荷 / 天蓝 / 蜜橙，像游戏里的道具按钮。
+         文字用深靛色而不是纯黑，和糖果色同色温、更活泼。 -->
+    <color name="widget_bg_top">#FFF6F4FF</color>
+    <color name="widget_bg_bottom">#FFE3F3FF</color>
+    <color name="widget_text_primary">#FF1E1B4B</color>
+    <!-- 真机反馈辅助字看不清：#5B6390 对比不足，加深到深靛 #3E4470 -->
+    <color name="widget_text_secondary">#FF3E4470</color>
+    <color name="widget_accent">#FF38BDF8</color>
+    <color name="widget_progress_track">#FFE9E5FF</color>
+    <color name="widget_track">#FFE9E5FF</color>
+    <color name="widget_success">#FF34D399</color>
+    <color name="widget_badge_text">#FFFFFFFF</color>
+
+    <!-- 暂停徽章：淡紫胶囊，区别于达成的薄荷绿 -->
+    <color name="widget_badge_paused_bg">#FFEDE9FE</color>
+    <color name="widget_badge_paused_text">#FF6D28D9</color>
+
+    <!-- 连续达标徽章：暖橙胶囊，与达标绿 / 暂停紫区分 -->
+    <color name="widget_streak_bg">#FFFFEDD5</color>
+    <color name="widget_streak_text">#FF9A3412</color>
+
+    <!-- 通用快捷按钮底色（drawable/widget_button.xml 的素色版，
+         比轨道色再浅一档，落在渐变底板上不抢主视觉） -->
+    <color name="widget_button_bg">#FFF3F1FF</color>
+
+    <!-- 快捷按钮三色（糖果色） -->
+    <color name="widget_mint_bg">#FFD1FAE5</color>
+    <color name="widget_mint_text">#FF047857</color>
+    <color name="widget_sky_bg">#FFDBEAFE</color>
+    <color name="widget_sky_text">#FF0369A1</color>
+    <color name="widget_sky_stroke">#FF38BDF8</color>
+    <color name="widget_peach_bg">#FFFED7AA</color>
+    <color name="widget_peach_text">#FFB45309</color>
 </resources>

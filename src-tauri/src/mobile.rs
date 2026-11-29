@@ -31,7 +31,7 @@ fn native<T: DeserializeOwned>(
 ) -> Result<T, String> {
     let bridge = app
         .try_state::<MobileBridge<tauri::Wry>>()
-        .ok_or_else(|| "Android 原生服务未就绪，请重启应用".to_string())?;
+        .ok_or_else(|| crate::localization::t("err.native_service_not_ready").to_string())?;
     bridge
         .0
         .run_mobile_plugin::<T>(command, payload)
@@ -43,9 +43,18 @@ fn schedule_payload(app: &tauri::AppHandle) -> Value {
     let Ok(store) = app.store("config_store.json") else {
         return json!({ "alert": {}, "general": {}, "anchorMs": 0 });
     };
+    // 「这台手机不是主设备」由同步层置位。只写进下发给原生的配置副本，不落回
+    // 用户配置——否则解绑后手机上会留着一个永远暂停的假开关。
+    let mut general = store.get("general").unwrap_or_else(|| json!({}));
+    if let Some(object) = general.as_object_mut() {
+        object.insert(
+            "remoteSuppressed".to_string(),
+            json!(crate::timer::is_sync_suppressed()),
+        );
+    }
     json!({
         "alert": store.get("alert").unwrap_or_else(|| json!({})),
-        "general": store.get("general").unwrap_or_else(|| json!({})),
+        "general": general,
         // 账本是唯一锚点：Kotlin 用它 + gap 推下一次，重复调用结果不变。
         // 0 表示首次安装/账本缺失，由原生侧回落到「当前时间」。
         "anchorMs": last_reminder_at(app),
@@ -97,12 +106,38 @@ fn mark_reminder(app: &tauri::AppHandle) {
 pub fn reanchor_after_drink(app: &tauri::AppHandle) -> i64 {
     mark_reminder(app);
     sync_schedule(app);
+    // 小组件上的进度与通知/今日页同口径，水量变化后由原生一并刷新。
+    // 刷新失败（无小组件实例、ROM 异常）不影响记账与排期。
+    update_widget(app);
     // 返回重锚后的绝对时间：调用方（record_drink / 通知回灌）可以直接回给前端，
     // 让「预计下一杯」与账本在同一次往返里保持一致。
     next_reminder_at(app)
 }
 
+/// 刷新桌面小组件：今日总量/目标与三档快捷按钮都由原生重新读取。
+/// 只在 App 内记水 / 撤销 / 通知回灌（即 reanchor_after_drink）后调用；
+/// 小组件自己记水、通知 Action 记水由 Kotlin 侧直接 updateAll。
+fn update_widget(app: &tauri::AppHandle) {
+    let _ = native::<Value>(app, "updateWidget", json!({}));
+}
+
+/// 桌面上是否已添加任意一个 Shui 小组件。今日页「添加小组件」引导卡据此显隐。
+#[derive(Debug, Deserialize, Serialize)]
+pub struct WidgetStatus {
+    pub installed: bool,
+}
+
+#[tauri::command]
+pub fn get_widget_status(app: tauri::AppHandle) -> Result<WidgetStatus, String> {
+    native::<WidgetStatus>(&app, "widgetStatus", json!({}))
+}
+
 pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    // 原生侧错误文案（备份导入、分享、侧载更新等）读同一份语言缓存：
+    // 启动时初始化，并跟随前端切换语言实时刷新。
+    crate::localization::init(app);
+    crate::localization::watch_store_changes(app);
+
     // 前台计时：以共享账本为唯一时间锚点。WebView 活着时给出全屏提醒；
     // 退后台由 Kotlin 闹钟兜底，两者写同一份账本，互不重复。
     let timer_handle = app.clone();
@@ -125,7 +160,12 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 // gap==1 是测试档：绕过工作日/时段/达标判断（否则下班后测试
                 // 永远等不到），但仍尊重「暂停」与「全屏提醒」两个显式开关。
                 let test_gap = settings.meta.gap_minutes == 1;
-                let allowed = if test_gap {
+                // 同步抑制：另一台设备负责提醒时，前台计时既不投递也不写账本。
+                // 写账本会让原生那一路判「间隔内已提醒」而吞掉真正的提醒，所以
+                // 必须在最前面短路，而不是留到 emit 前。
+                let allowed = if crate::timer::is_sync_suppressed() {
+                    false
+                } else if test_gap {
                     !settings.is_paused && settings.is_full_screen
                 } else {
                     settings.should_run_timer() && settings.is_full_screen
@@ -315,6 +355,9 @@ pub fn finalize_mobile_reminder(app: tauri::AppHandle, outcome: Option<Outcome>)
 pub fn reset_timer(app: tauri::AppHandle) {
     IS_RUNNING.store(true, Ordering::SeqCst);
     sync_schedule(&app);
+    // 配置重排后立即重报 presence：非主设备平时不发心跳，
+    // 不通知的话对端会一直显示旧的下次提醒时间。
+    crate::timer::notify_sync_state();
 }
 
 #[tauri::command]
@@ -373,13 +416,24 @@ pub struct NextReminderState {
     pub next_at: i64,
     /// 「暂停提醒」时原生会撤掉闹钟，返回 0。
     pub paused: bool,
+    /// 另一台设备负责提醒（同步抑制）。此时 `next_at` 只是本机排期，不应展示。
+    #[serde(default)]
+    pub suppressed: bool,
+    /// 负责设备承诺的下一次提醒时间，用于「由电脑负责 · 14:20」；0 表示未知。
+    #[serde(default)]
+    pub remote_at: i64,
 }
 
 /// 今日页「预计下一杯」：返回原生侧真实排定的绝对时间。
 /// 前端不再按「当前时间 + gap」现算，因此重渲染不会让文案跳动。
 #[tauri::command]
 pub fn get_next_reminder(app: tauri::AppHandle) -> Result<NextReminderState, String> {
-    native::<NextReminderState>(&app, "nextReminder", json!({}))
+    let mut state = native::<NextReminderState>(&app, "nextReminder", json!({}))?;
+    // 同步抑制与远端时间只存在于 Rust 侧（Kotlin 的排期只看自己的配置），
+    // 在这里补上，前端就能用同一次调用决定展示哪种文案。
+    state.suppressed = crate::timer::is_sync_suppressed();
+    state.remote_at = crate::timer::remote_reminder_at();
+    Ok(state)
 }
 
 /// 给 Receipt 用的轻量版本：只取下一次时刻，失败按「没有」处理。
@@ -620,11 +674,35 @@ pub struct Diagnostics {
     pub brand: String,
     #[serde(rename = "appVersion")]
     pub app_version: String,
+    /// 达标通知取证：今日目标 / 已喝总量 / 今日是否已播报 / 各项开关 / 最近一次
+    /// 尝试的结论。用户报「收不到今日目标完成通知」时靠这几项区分是没判定达标、
+    /// 被开关拦下，还是投递后被 ROM 吞掉。
+    #[serde(default, rename = "goalAmount")]
+    pub goal_amount: i64,
+    #[serde(default, rename = "goalTotal")]
+    pub goal_total: i64,
+    #[serde(default, rename = "goalNotifiedToday")]
+    pub goal_notified_today: bool,
+    #[serde(default, rename = "goalAlertsEnabled")]
+    pub goal_alerts_enabled: bool,
+    #[serde(default, rename = "goalCanPost")]
+    pub goal_can_post: bool,
+    #[serde(default, rename = "goalNotifyAt")]
+    pub goal_notify_at: i64,
+    #[serde(default, rename = "goalNotifyResult")]
+    pub goal_notify_result: String,
 }
 
 #[tauri::command]
 pub fn get_diagnostics(app: tauri::AppHandle) -> Result<Diagnostics, String> {
     native::<Diagnostics>(&app, "getDiagnostics", json!({}))
+}
+
+/// 通知体检里的「发送测试达标通知」：走与真实达标完全一致的原生投递逻辑，
+/// 但不写入今日已发标记，用于在没有达标的时刻验证这条通道通不通。
+#[tauri::command]
+pub fn test_goal_notification(app: tauri::AppHandle) -> Result<Value, String> {
+    native::<Value>(&app, "testGoalNotification", json!({}))
 }
 
 /// 用户确认过「上次提醒没送到」后调用，清掉原生侧的唯一一条漏报记录。
@@ -645,6 +723,20 @@ pub fn open_app_settings(app: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn set_system_bar_theme(app: tauri::AppHandle, dark: bool) -> Result<(), String> {
     native::<Value>(&app, "setSystemBarTheme", json!({ "dark": dark })).map(|_| ())
+}
+
+#[derive(Debug, Deserialize)]
+struct StatusBarInset {
+    /// 状态栏高度，单位 CSS px（与 WebView 的 dp 一一对应）。
+    top: f64,
+}
+
+/// 原生侧真实的状态栏高度。Android WebView 的 `env(safe-area-inset-top)`
+/// 只反映屏幕挖孔深度，无刘海设备（含模拟器）恒为 0，页面顶栏会压到状态栏
+/// 文字下面；前端把它写进 CSS 变量，和 env() 取最大值。
+#[tauri::command]
+pub fn get_status_bar_inset(app: tauri::AppHandle) -> Result<f64, String> {
+    native::<StatusBarInset>(&app, "statusBarInset", json!({})).map(|value| value.top)
 }
 
 /// 通知主体被点击后 Kotlin 只记一个标志；前端在启动 / 恢复 / 收到
@@ -694,7 +786,12 @@ fn write_and_share(
         "shareFile",
         json!({ "path": path_string, "mime": mime }),
     )
-    .map_err(|error| format!("文件已生成，但系统分享不可用：{error}"))?;
+    .map_err(|error| {
+        crate::localization::format_message(
+            crate::localization::t("err.share_unavailable"),
+            &[("error", error.to_string())],
+        )
+    })?;
     Ok(Some(path_string))
 }
 

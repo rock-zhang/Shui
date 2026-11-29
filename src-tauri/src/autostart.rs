@@ -2,6 +2,8 @@
 use tauri::Manager;
 use tauri_plugin_autostart::ManagerExt;
 
+use crate::localization::{format_message, t};
+
 /// Keep the plugin's registration/status handling, but quote executable paths
 /// omitted by the locked auto-launch 0.5 implementation on Windows and Linux.
 #[tauri::command]
@@ -61,7 +63,10 @@ fn quote_registration(app: &tauri::AppHandle) -> Result<(), String> {
         )
     };
     if result.0 != 0 {
-        return Err(format!("无法打开自启动注册表项: {}", result.0));
+        return Err(format_message(
+            t("err.autostart_reg_failed"),
+            &[("error", result.0.to_string())],
+        ));
     }
     let result = unsafe {
         RegSetValueExW(
@@ -76,7 +81,10 @@ fn quote_registration(app: &tauri::AppHandle) -> Result<(), String> {
         let _ = RegCloseKey(key);
     }
     if result.0 != 0 {
-        return Err(format!("无法保存自启动命令: {}", result.0));
+        return Err(format_message(
+            t("err.autostart_save_failed"),
+            &[("error", result.0.to_string())],
+        ));
     }
     Ok(())
 }
@@ -84,7 +92,7 @@ fn quote_registration(app: &tauri::AppHandle) -> Result<(), String> {
 #[cfg(any(target_os = "linux", test))]
 fn desktop_command(executable: &str) -> Result<String, String> {
     if executable.contains(['\0', '\n', '\r', '=']) {
-        return Err("安装路径包含 desktop Exec 不支持的字符".into());
+        return Err(t("err.autostart_invalid_path").into());
     }
     // Exec quoting is decoded after the desktop-entry string escape layer.
     // Literal '%' must not become a field code such as %f or %u.

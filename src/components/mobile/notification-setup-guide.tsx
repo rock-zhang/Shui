@@ -357,12 +357,21 @@ function StepHeading({ title, children }: { title: string; children: ReactNode }
 
 /* ──────────────────────────── 主组件 ──────────────────────────── */
 
-export function NotificationSetupGuide() {
+export function NotificationSetupGuide({
+  onVisibleChange,
+}: {
+  /** 把「当前是否占用整屏」透出去，供评分弹窗等需要避让的时机判断。 */
+  onVisibleChange?: (visible: boolean) => void;
+} = {}) {
   const { t, locale } = useI18n();
   const { permission, canRequest, request, refresh } = useNotificationPermission();
   const [visible, setVisible] = useState(false);
   const [step, setStep] = useState<Step>(0);
   const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    onVisibleChange?.(visible);
+  }, [visible, onVisibleChange]);
   // 系统名与私有开关叫法随 ROM 变，文案不能写死某一个品牌。
   // state 只存识别结果（key/domestic），渲染时再按当前语言取文案：
   // 异步读 health 后 setRom 也不会把已切换的英文覆盖回中文。

@@ -1,11 +1,7 @@
-const { readFileSync } = require('node:fs');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const ts = require('typescript');
-const api = {};
-new Function('exports', ts.transpileModule(readFileSync('src/lib/drink-day.ts', 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
-}).outputText)(api);
+const loadModule = require('./load-typescript.cjs');
+const api = loadModule('src/lib/drink-day.ts');
 
 test('numeric history remains visible without fabricated entries', () => {
   assert.deepEqual(api.normalizeDrinkDay(800, 1500), { schemaVersion: 1, total: 800, goal: 1500, entries: [] });
@@ -19,6 +15,9 @@ test('saved goals and request IDs survive normalization', () => {
   assert.equal(day.goal, 1000);
   assert.equal(day.entries[0].requestId, 'manual:one');
   assert.equal(day.entries[1].requestId, undefined);
+  // 旧记录没有类型字段，统一按水处理。
+  assert.equal(day.entries[0].type, 'water');
+  assert.equal(day.entries[1].type, 'water');
 });
 
 test('today prefers the latest setting goal over the saved snapshot', () => {

@@ -18,6 +18,7 @@ import {
   emitRefresh,
   GAP_OPTIONS,
   normalizeQuickAmounts,
+  onRefresh,
   readConfig,
   rescheduleReminders,
   syncReminderConfig,
@@ -26,6 +27,7 @@ import {
   type GeneralConfig,
 } from "@/lib/mobile";
 import { useI18n } from "@/lib/i18n";
+import { proModule } from "@/pro";
 
 interface MobileConfigValue {
   alert: AlertConfig;
@@ -166,6 +168,44 @@ export function MobileConfigProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, []);
+
+  // 从 store 重读整份配置。同步层写远端值后会调用，否则界面停在挂载时的旧值。
+  const reload = useCallback(() => {
+    void Promise.all([
+      readConfig<AlertConfig>("alert", DEFAULT_ALERT),
+      readConfig<GeneralConfig>("general", DEFAULT_GENERAL),
+    ])
+      .then(([nextAlert, nextGeneral]) => {
+        alertRef.current = nextAlert;
+        generalRef.current = nextGeneral;
+        setAlert(nextAlert);
+        setGeneral(nextGeneral);
+        // 提醒节奏可能被远端改过，今日页要重新取下一次提醒时间。
+        setScheduleRevision((revision) => revision + 1);
+      })
+      .catch((failure) => console.error("重新读取提醒配置失败", failure));
+  }, []);
+
+  // 同步层把远端设置写进 store 后会广播 refresh：这里重读一次，
+  // 否则界面停在挂载时的旧值，用户还得重启 App 才看得到同步结果。
+  useEffect(() => onRefresh(reload), [reload]);
+
+  // 另一台设备改了提醒设置时，页面上的数值会突然跳变。
+  // 同步层负责把值写进来，这里补一句「是谁改的」提示，否则用户会以为
+  // App 自己乱改设置，甚至怀疑没保存成功。
+  const appliedAtRef = useRef<number | null>(null);
+  useEffect(() => {
+    const unsubscribe = proModule.subscribe((sync) => {
+      const appliedAt = sync.configAppliedAt;
+      if (!appliedAt || appliedAt === appliedAtRef.current) return;
+      appliedAtRef.current = appliedAt;
+      toast.message(t("mobile.config.remoteApplied"));
+      // toast 与界面更新同源：不只依赖 shui:refresh 事件，
+      // 避免事件没送达时出现「弹了提示但数值没变」。
+      reload();
+    });
+    return unsubscribe;
+  }, [t, reload]);
 
   const persist = useCallback(
     async (

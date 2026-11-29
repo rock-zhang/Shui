@@ -41,7 +41,8 @@ export function backupError(
 ) {
   const raw =
     typeof error === "string" ? error : error instanceof Error ? error.message : fallback;
-  if (locale === "en-US" && HAS_CHINESE.test(raw)) {
+  // 繁中与简中同为中文界面，原生报错原样展示。
+  if (locale !== "zh-CN" && locale !== "zh-TW" && HAS_CHINESE.test(raw)) {
     console.error("[data-backup] native error (zh):", raw);
     return fallback;
   }

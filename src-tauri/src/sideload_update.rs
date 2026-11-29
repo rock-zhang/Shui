@@ -32,7 +32,7 @@ async fn native_sideload<T: serde::de::DeserializeOwned>(
     let handle = {
         let bridge = app
             .try_state::<SideloadBridge<tauri::Wry>>()
-            .ok_or_else(|| "侧载更新插件未就绪，请重启应用".to_string())?;
+            .ok_or_else(|| crate::localization::t("err.sideload_plugin_not_ready").to_string())?;
         bridge.0.clone()
     };
     handle

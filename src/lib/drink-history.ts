@@ -1,4 +1,5 @@
 import { normalizeDrinkDay, getLocalDateKey, type DrinkHistoryValue } from "./drink-day";
+import { DRINK_TYPE_LABEL_KEYS, type DrinkType } from "./drink-types";
 import type { MessageKey } from "./i18n/messages";
 export { normalizeDrinkDay, getLocalDateKey, getRecentDates } from "./drink-day";
 export type { DrinkEntry, DrinkDayRecord, DrinkHistoryValue } from "./drink-day";
@@ -21,10 +22,18 @@ export interface DrinkTimeBucket {
   percentage: number;
 }
 
+export interface DrinkTypeBucket {
+  type: DrinkType;
+  amount: number;
+  count: number;
+  percentage: number;
+}
+
 export interface DrinkPatternAnalysis {
   totalEntries: number;
   totalAmount: number;
   timeBuckets: DrinkTimeBucket[];
+  typeBuckets: DrinkTypeBucket[];
   intervalCount: number;
   averageIntervalMinutes: number | null;
   medianIntervalMinutes: number | null;
@@ -84,6 +93,7 @@ export function analyzeDrinkPatterns(
   const intervals: number[] = [];
   const selectedDays = new Set(entries.map(([key]) => key));
   const timestampsByDay = new Map<string, number[]>();
+  const typeTotals = new Map<DrinkType, { amount: number; count: number }>();
 
   entries
     .filter(([key]) => /^\d{8}$/.test(key))
@@ -101,6 +111,10 @@ export function analyzeDrinkPatterns(
         const bucketIndex = hour < 6 ? 0 : hour < 12 ? 1 : hour < 18 ? 2 : 3;
         timeBuckets[bucketIndex].amount += entry.amount;
         timeBuckets[bucketIndex].count += 1;
+        const typeTotal = typeTotals.get(entry.type) ?? { amount: 0, count: 0 };
+        typeTotal.amount += entry.amount;
+        typeTotal.count += 1;
+        typeTotals.set(entry.type, typeTotal);
         const timestamps = timestampsByDay.get(localDay) ?? [];
         timestamps.push(timestamp);
         timestampsByDay.set(localDay, timestamps);
@@ -129,6 +143,18 @@ export function analyzeDrinkPatterns(
       : 0;
   });
 
+  // 只保留出现过的类型，按水量降序；旧记录在 normalize 阶段已归一为水。
+  const typeBuckets: DrinkTypeBucket[] = [...typeTotals.entries()]
+    .map(([type, value]) => ({
+      type,
+      amount: value.amount,
+      count: value.count,
+      percentage: totalAmount
+        ? Math.round((value.amount / totalAmount) * 100)
+        : 0,
+    }))
+    .sort((left, right) => right.amount - left.amount);
+
   const sortedIntervals = [...intervals].sort((left, right) => left - right);
   const middle = Math.floor(sortedIntervals.length / 2);
   const median = sortedIntervals.length
@@ -141,6 +167,7 @@ export function analyzeDrinkPatterns(
     totalEntries,
     totalAmount,
     timeBuckets,
+    typeBuckets,
     intervalCount: intervals.length,
     averageIntervalMinutes: intervals.length
       ? intervals.reduce((sum, interval) => sum + interval, 0) / intervals.length
@@ -166,11 +193,10 @@ const CSV_TEXT_KEYS = {
   reached: "settings.statistics.csv.reached",
   amount: "settings.statistics.csv.amount",
   time: "settings.statistics.csv.time",
+  type: "settings.statistics.csv.type",
   yes: "settings.statistics.csv.yes",
   no: "settings.statistics.csv.no",
 } as const satisfies Record<string, MessageKey>;
-
-type CsvTextKey = (typeof CSV_TEXT_KEYS)[keyof typeof CSV_TEXT_KEYS];
 
 /** 不传翻译函数时的中文默认值，兼容旧调用方与 Node 测试。 */
 const CSV_ZH: Record<string, string> = {
@@ -180,19 +206,21 @@ const CSV_ZH: Record<string, string> = {
   [CSV_TEXT_KEYS.reached]: "是否达标",
   [CSV_TEXT_KEYS.amount]: "单次饮水量(ml)",
   [CSV_TEXT_KEYS.time]: "记录时间(ISO)",
+  [CSV_TEXT_KEYS.type]: "饮品类型",
   [CSV_TEXT_KEYS.yes]: "是",
   [CSV_TEXT_KEYS.no]: "否",
 };
 
 /**
  * 导出 CSV。表头与「是/否」通过 translate 注入，纯函数本身不持有具体语言文案。
+ * 饮品类型列追加在行尾，保证旧列顺序与既有断言不变。
  */
 export function exportDrinkHistoryCsv(
   entries: Array<[string, DrinkHistoryValue]>,
   fallbackGoal: number,
-  translate?: (key: CsvTextKey) => string
+  translate?: (key: MessageKey) => string
 ) {
-  const tr = (key: CsvTextKey) => (translate ? translate(key) : CSV_ZH[key] ?? key);
+  const tr = (key: MessageKey) => (translate ? translate(key) : CSV_ZH[key] ?? key);
   const rows: Array<Array<string | number>> = [
     [
       tr(CSV_TEXT_KEYS.date),
@@ -201,6 +229,7 @@ export function exportDrinkHistoryCsv(
       tr(CSV_TEXT_KEYS.reached),
       tr(CSV_TEXT_KEYS.amount),
       tr(CSV_TEXT_KEYS.time),
+      tr(CSV_TEXT_KEYS.type),
     ],
   ];
 
@@ -217,12 +246,17 @@ export function exportDrinkHistoryCsv(
       ];
 
       if (day.entries.length === 0) {
-        rows.push([...commonFields, "", ""]);
+        rows.push([...commonFields, "", "", ""]);
         return;
       }
 
       day.entries.forEach((entry) => {
-        rows.push([...commonFields, entry.amount, entry.timestamp]);
+        rows.push([
+          ...commonFields,
+          entry.amount,
+          entry.timestamp,
+          tr(DRINK_TYPE_LABEL_KEYS[entry.type]),
+        ]);
       });
     });
 

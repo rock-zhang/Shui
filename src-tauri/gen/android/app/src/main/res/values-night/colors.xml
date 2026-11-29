@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面小组件暗色：深靛夜空渐变，糖果色整体提亮一档 -->
+<resources>
+    <color name="widget_bg_top">#FF1B1E3D</color>
+    <color name="widget_bg_bottom">#FF0B1026</color>
+    <color name="widget_text_primary">#FFF8FAFC</color>
+    <!-- 同步加深对比（亮色版同步调整），暗色下提亮到近白 -->
+    <color name="widget_text_secondary">#FFD3DAF2</color>
+    <color name="widget_accent">#FF60A5FA</color>
+    <color name="widget_progress_track">#FF2E2A5A</color>
+    <color name="widget_track">#FF2E2A5A</color>
+    <color name="widget_success">#FF4ADE80</color>
+    <color name="widget_badge_text">#FF052E16</color>
+
+    <color name="widget_badge_paused_bg">#FF3B0764</color>
+    <color name="widget_badge_paused_text">#FFE9D5FF</color>
+
+    <color name="widget_streak_bg">#FF431407</color>
+    <color name="widget_streak_text">#FFFED7AA</color>
+
+    <!-- 通用快捷按钮底色（亮色版的暗色对应；比轨道稍深，压住夜空调子） -->
+    <color name="widget_button_bg">#FF2A2A52</color>
+
+    <color name="widget_mint_bg">#FF064E3B</color>
+    <color name="widget_mint_text">#FFA7F3D0</color>
+    <color name="widget_sky_bg">#FF0C4A6E</color>
+    <color name="widget_sky_text">#FFBAE6FD</color>
+    <color name="widget_sky_stroke">#FF38BDF8</color>
+    <color name="widget_peach_bg">#FF7C2D12</color>
+    <color name="widget_peach_text">#FFFED7AA</color>
+</resources>

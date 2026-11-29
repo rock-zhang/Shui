@@ -52,6 +52,10 @@ val releaseKeyPassword = signingValue("keyPassword", "ANDROID_KEY_PASSWORD")
 val hasReleaseSigning = releaseStoreFile != null && releaseStorePassword != null &&
     releaseKeyAlias != null && releaseKeyPassword != null
 
+// 免费版使用独立包名：公开仓的构建由 CI 注入 SHUI_APPLICATION_ID，
+// 与商店 Pro 包共存；未设置时回退到默认包名。
+val applicationIdOverride = System.getenv("SHUI_APPLICATION_ID")?.takeIf { it.isNotBlank() }
+
 android {
     // AGP 9.3 要求 compileSdk >= 36；这里跟模板取 37。
     compileSdk = 37
@@ -64,7 +68,7 @@ android {
             if (isSideload) "android.permission.REQUEST_INSTALL_PACKAGES"
             else "android.permission.VIBRATE"
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "com.shui.app"
+        applicationId = applicationIdOverride ?: "com.shui.app"
         minSdk = 24
         // 已按 Android 15+ 的强制 edge-to-edge 改造完成（见 MainActivity 的
         // enableEdgeToEdge 与 ReminderPlugin.applySystemBarTheme 的窗口背景）。
@@ -155,6 +159,10 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.lifecycle:lifecycle-process:2.10.0")
+    // Play In-App Review：只在 Google Play 渠道有意义，侧载包调用会失败，
+    // 由 ReviewPlugin 统一 try-catch 降级，不影响其它功能。
+    // 该库只依赖 play-services-tasks，不引入广告 ID 相关权限。
+    implementation("com.google.android.play:review:2.0.1")
     // Firebase：版本由 BOM 统一管理；没有 google-services.json 时
     // FirebaseApp 不会初始化，AnalyticsTracker 会自动跳过上报。
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))

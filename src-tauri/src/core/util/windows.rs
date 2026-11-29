@@ -1,19 +1,11 @@
 use scopeguard;
-use std::path::Path;
-use std::ptr;
 use windows::{
-    core::w,
     core::{HSTRING, PCWSTR, PWSTR},
-    Win32::Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, HANDLE},
+    Win32::Foundation::{CloseHandle, HANDLE, HMODULE},
     Win32::System::ProcessStatus::GetModuleFileNameExW,
     Win32::System::Registry::*,
     Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ},
-    Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowTextLengthW, GetWindowThreadProcessId,
-    },
-};
-use windows::{
-    core::*, Win32::Foundation::*, Win32::System::Threading::*, Win32::UI::WindowsAndMessaging::*,
+    Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId},
 };
 
 pub fn check_whitelist(whitelist_apps: &Vec<String>) -> bool {
@@ -66,7 +58,7 @@ pub fn check_whitelist(whitelist_apps: &Vec<String>) -> bool {
 
         // 获取进程可执行文件路径
         let mut buffer = [0u16; 260];
-        let len = GetModuleFileNameExW(process_handle, None, &mut buffer);
+        let len = GetModuleFileNameExW(process_handle, HMODULE::default(), &mut buffer);
 
         if len == 0 {
             println!("[check_whitelist] Failed to get module filename");
@@ -322,8 +314,8 @@ fn scan_registry_key(
                     }
                     index += 1;
                 }
-                // Err(e) if e.code() == ERROR_NO_MORE_ITEMS => break,
-                Err(e) => return Err(e),
+                // 单个子键读不到（权限/类型异常）就跳过，不能中断整个枚举。
+                Err(_) => break,
             }
         }
 

@@ -18,7 +18,18 @@ import { usePlatform } from "@/hooks/use-platform";
 import { normalizeDrinkDay, type DrinkHistoryValue, type DrinkReceipt } from "@/lib/drink-day";
 import { DEFAULT_QUICK_AMOUNTS, normalizeQuickAmounts } from "@/lib/mobile";
 import { amountBucket, progressBucket, track, trackDrinkRecorded } from "@/lib/analytics";
+import { getStreak } from "@/lib/streak";
+import { GoalCelebration } from "@/components/goal-celebration";
 import { useI18n, type MessageKey } from "@/lib/i18n";
+
+/** 达标整屏庆祝要展示的三层信息：总量、连续天数、明天是第几天。 */
+type GoalCelebrationState = {
+  total: number;
+  streakDays: number;
+  nextDay: number;
+  /** 本次提醒会话，庆祝结束后用它关窗。 */
+  session: string;
+};
 
 async function hideWindowAction(outcome: "confirmed" | "skipped" = "confirmed", expectedSession?: string) {
   track("reminder_outcome", { outcome, trigger: "desktop" });
@@ -204,6 +215,28 @@ export default function ReminderPage() {
   }, [countdown]);
 
   const [isClosing, setIsClosing] = useState(false);
+  const [celebration, setCelebration] = useState<GoalCelebrationState | null>(null);
+
+  /** 达标庆祝：先暂停原生倒计时，再读连续天数并铺满整屏。 */
+  async function startGoalCelebration(updated: DrinkReceipt, session: string) {
+    // 失败不阻塞庆祝：拿不到这条命令时最多是窗口被倒计时关掉。
+    await invoke("hold_reminder_countdown").catch(() => {});
+    const streak = await getStreak();
+    setCelebration({
+      total: updated.total,
+      streakDays: streak?.current ?? 0,
+      nextDay: streak ? streak.current + 1 : 0,
+      session,
+    });
+  }
+
+  /** 庆祝收尾：淡出并关闭提醒窗口，与「记完就关」保持同一套埋点。 */
+  function finishCelebration() {
+    const session = celebration?.session;
+    setCelebration(null);
+    setIsClosing(true);
+    if (session) hideWindowAction("confirmed", session).catch(console.error);
+  }
 
   const handleWaterSelection = async (ml: number) => {
     if (saving.current) return;
@@ -215,9 +248,17 @@ export default function ReminderPage() {
       // before the first countdown event of its next presentation arrives.
       const session = await invoke<string | null>("get_reminder_session");
       if (!session) throw new Error(t("mobile.fullscreen.sessionEnded"));
+      const wasReached = water.gold > 0 && water.drink >= water.gold;
       const updated = await invoke<DrinkReceipt>("record_reminder_drink", { amount: ml, session });
       setWater({ gold: updated.goal, drink: updated.total });
       trackDrinkRecorded(updated, ml, "fullscreen");
+      // 刚好喝到目标的这一笔：停倒计时 → 整屏庆祝 → 由 finishCelebration 关窗，
+      // 必须先于「直接发通知并关窗」，否则用户在最后几秒达标时窗口会被抢走。
+      if (updated.goalReached && updated.added && !wasReached) {
+        await startGoalCelebration(updated, session);
+        saving.current = false;
+        return;
+      }
       if (updated.goalReached) {
         sendNativeNotification(
           t("desktop.reminder.goalToast.title"),
@@ -299,6 +340,16 @@ export default function ReminderPage() {
           </button>
         </div>
       </div>
+
+      {/* 达标整屏庆祝：盖住提醒页，点任意位置或 2.6 秒后自动关窗。 */}
+      {celebration && (
+        <GoalCelebration
+          total={celebration.total}
+          streakDays={celebration.streakDays}
+          nextDay={celebration.nextDay}
+          onClose={finishCelebration}
+        />
+      )}
     </div>
   );
 }

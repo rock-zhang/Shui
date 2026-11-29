@@ -138,9 +138,20 @@ pub async fn call_reminder(app_handle: tauri::AppHandle) -> bool {
     true
 }
 
+/// 达标庆祝期间暂停自动关闭：只停倒计时，窗口留给前端关闭。
+///
+/// 全屏提醒默认 30 秒后自动收起，如果用户在最后几秒才记录达标，庆祝层会被
+/// 「时间到」直接抢走。这里取消倒计时，由庆祝结束后的 hide_reminder_windows 收尾。
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
-pub async fn hide_reminder_windows(app_handle: tauri::AppHandle, outcome: Option<Outcome>, expected_session: Option<String>) {
-    if !reminder_session::close(&app_handle, expected_session.as_deref(), outcome.unwrap_or(Outcome::Skipped)) {
+pub fn hold_reminder_countdown() {
+    if let Some(sender) = REMINDER_PAGE_COUNTDOWN_SENDER.lock().unwrap().take() {
+        let _ = sender.try_send(());
+    }
+}
+
+#[tauri::command]
+pub async fn hide_reminder_windows(app_handle: tauri::AppHandle, outcome: Option<Outcome>, expected_session: Option<String>) {    if !reminder_session::close(&app_handle, expected_session.as_deref(), outcome.unwrap_or(Outcome::Skipped)) {
         return;
     }
     #[cfg(not(target_os = "android"))]
@@ -176,6 +187,10 @@ pub fn reset_timer() {
     tauri::async_runtime::spawn(async move {
         sleep(Duration::from_millis(1000)).await;
         timer::refresh_gate();
+        // 重排后下一次提醒时间会变：让前端重新上报 presence，
+        // 否则托盘与另一台设备要等 15 分钟心跳才看到新时间。
+        sleep(Duration::from_millis(500)).await;
+        timer::notify_sync_state();
     });
 }
 
@@ -260,6 +275,6 @@ pub async fn get_app_runtime_info(
 }
 
 #[tauri::command]
-pub async fn get_installed_apps() -> Vec<String> {
-    util::get_installed_apps().await
+pub async fn get_installed_apps(app: tauri::AppHandle) -> Vec<String> {
+    util::get_installed_apps(&app).await
 }

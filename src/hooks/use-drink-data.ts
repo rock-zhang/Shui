@@ -61,10 +61,10 @@ function buildDemoSnapshot(period: 7 | 30): Snapshot {
       total,
       goal,
       entries: [
-        { requestId: `demo-${index}-a`, amount: amounts[0], timestamp: at(8, 40) },
-        { requestId: `demo-${index}-b`, amount: amounts[1], timestamp: at(11, 15) },
-        { requestId: `demo-${index}-c`, amount: amounts[2], timestamp: at(15, 30) },
-        { requestId: `demo-${index}-d`, amount: amounts[3], timestamp: at(19, 5) },
+        { requestId: `demo-${index}-a`, amount: amounts[0], timestamp: at(8, 40), type: "water" },
+        { requestId: `demo-${index}-b`, amount: amounts[1], timestamp: at(11, 15), type: "coffee" },
+        { requestId: `demo-${index}-c`, amount: amounts[2], timestamp: at(15, 30), type: "tea" },
+        { requestId: `demo-${index}-d`, amount: amounts[3], timestamp: at(19, 5), type: "water" },
       ],
     };
   });
@@ -85,7 +85,15 @@ function buildDemoSnapshot(period: 7 | 30): Snapshot {
       displaySeconds: 412,
     },
     reminderError: false,
-    streak: { current: 6, best: 9, todayCompleted: false, milestone: 0 },
+    streak: {
+      current: 6,
+      best: 9,
+      todayCompleted: false,
+      milestone: 0,
+      cardsLeft: 1,
+      makeups: [],
+      candidates: [],
+    },
   };
 }
 

@@ -13,7 +13,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { toast } from "sonner";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, type MessageKey } from "@/lib/i18n";
 import { detectPlatform, isSideloadBuild } from "@/lib/mobile";
 
 /** 侧载 Android 版本清单响应，与 Rust `sideload_check_update` 对齐。 */
@@ -99,6 +99,43 @@ function canSelfUpdate(): boolean {
 
 function isAndroidSideload(): boolean {
   return detectPlatform() === "android" && isSideloadBuild();
+}
+
+/** 已经本地化好的错误，catch 时直接展示，不再二次分类。 */
+class UserFacingError extends Error {}
+
+/**
+ * 把原生 / 网络错误归一成四类，文案由词典渲染。
+ *
+ * 过去直接把 `error.message` 塞进 toast，中文界面会突然出现一段英文的
+ * reqwest / updater 原文，英文界面也可能混进中文。原始错误仍打到 console，
+ * 但用户只看到当前语言下能理解的说明。
+ */
+const UPDATE_ERROR_KEYS: Record<string, MessageKey> = {
+  network: "updater.error.network",
+  notFound: "updater.error.notFound",
+  signature: "updater.error.signature",
+  unknown: "updater.error.unknown",
+};
+
+function classifyUpdateError(error: unknown): MessageKey {
+  const message = (
+    error instanceof Error ? error.message : String(error)
+  ).toLowerCase();
+  if (/signature|minisign|verif|checksum|digest/.test(message)) {
+    return UPDATE_ERROR_KEYS.signature;
+  }
+  if (/\b404\b|not found|no such file|targetnotfound/.test(message)) {
+    return UPDATE_ERROR_KEYS.notFound;
+  }
+  if (
+    /network|dns|connect|timeout|timed out|offline|unreachable|http|request failed/.test(
+      message
+    )
+  ) {
+    return UPDATE_ERROR_KEYS.network;
+  }
+  return UPDATE_ERROR_KEYS.unknown;
 }
 
 export type UpdateContextValue = {
@@ -198,11 +235,12 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
           }
         }
       } catch (error) {
-        // 定时检查静默；手动才把真实原因露出来（清单 404、TargetNotFound 等）。
+        // 定时检查静默；手动才把真实原因露出来。
         if (manual) {
-          const message = error instanceof Error ? error.message : String(error);
           console.error("检查更新失败:", error);
-          toast.error(t("updater.checkFailed"), { description: message });
+          toast.error(t("updater.checkFailed"), {
+            description: t(classifyUpdateError(error)),
+          });
         }
       } finally {
         inFlight.current = false;
@@ -302,12 +340,12 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     );
     if (!canInstall) {
       await invoke("sideload_open_install_settings").catch(() => {});
-      throw new Error(t("updater.needInstallPermission"));
+      throw new UserFacingError(t("updater.needInstallPermission"));
     }
     // 重新取一次清单：缓存里的版本可能已过期，下载地址与摘要以最新为准。
     const result = await invoke<SideloadCheck>("sideload_check_update");
     if (!result.available || !result.latest) {
-      throw new Error(t("updater.noUpdate"));
+      throw new UserFacingError(t("updater.noUpdate"));
     }
     const path = await invoke<string>("sideload_download_update", {
       info: result.latest,
@@ -327,7 +365,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       }
 
       const update = await check();
-      if (!update) throw new Error(t("updater.noUpdate"));
+      if (!update) throw new UserFacingError(t("updater.noUpdate"));
 
       let downloaded = 0;
       let contentLength = 0;
@@ -351,9 +389,12 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       });
       await relaunch();
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
       console.error("更新安装失败:", error);
-      toast.error(t("updater.installFailed"), { description: message });
+      const description =
+        error instanceof UserFacingError
+          ? error.message
+          : t(classifyUpdateError(error));
+      toast.error(t("updater.installFailed"), { description });
       setProgress(0);
     } finally {
       inFlight.current = false;

@@ -82,7 +82,7 @@ export function screenView(
 export function trackDrinkRecorded(
   receipt: { total: number; goal: number; goalReached: boolean; added: boolean },
   amount: number,
-  source: "manual_today" | "tray" | "fullscreen" | "notification"
+  source: "manual_today" | "tray" | "fullscreen" | "notification" | "widget"
 ): void {
   if (!receipt.added) {
     track("drink_duplicate_ignored", { source, amount_bucket: amountBucket(amount) });

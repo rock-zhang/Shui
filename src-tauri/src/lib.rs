@@ -3,14 +3,22 @@ mod core;
 mod data_backup;
 #[cfg(not(target_os = "android"))]
 mod desktop_notification;
-#[cfg(not(target_os = "android"))]
 mod localization;
 mod drink_recording;
 mod drink_store;
+/// 付费同步模块。代码物理放在 `crates/pro/`，公开仓不创建该目录，
+/// 默认不启用 `pro` feature 时整块被 cfg 编译掉。
+#[cfg(feature = "pro")]
+#[path = "../crates/pro/mod.rs"]
+mod pro;
 mod reminder_history;
 mod reminder_session;
+mod review;
 mod streak;
 mod timer;
+
+#[cfg(not(target_os = "android"))]
+mod desktop_widget;
 
 #[cfg(not(target_os = "android"))]
 mod autostart;
@@ -60,7 +68,7 @@ fn debug_build_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 use crate::core::setup;
 #[cfg(not(target_os = "android"))]
 use tauri_plugin_autostart::MacosLauncher;
-use tauri::{Listener, Manager};
+use tauri::Manager;
 
 /// `mobile_entry_point` is required by the Tauri Android/iOS runtime: the
 /// native Activity loads the cdylib and calls this symbol instead of `main`.
@@ -118,6 +126,18 @@ pub fn run() {
                 .build(),
         );
 
+        // 应用内评分：Play In-App Review 只在 Google Play 渠道成立，且必须在
+        // Kotlin 侧拿到前台 Activity，故单独注册成插件，不塞进 shui-mobile。
+        builder = builder.plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("shui-review")
+                .setup(|app, api| {
+                    let handle = api.register_android_plugin("com.shui.app", "ReviewPlugin")?;
+                    app.manage(review::ReviewBridge(handle));
+                    Ok(())
+                })
+                .build(),
+        );
+
         // 侧载自更新插件：仅 sideload feature 编译并注册。它依赖的 Kotlin 类
         // 同样只在 sideload sourceSet 里存在，两者必须同时开关。
         #[cfg(feature = "sideload")]
@@ -148,6 +168,7 @@ pub fn run() {
     let builder = builder
         .setup(|app| {
             let app_handle = app.app_handle();
+            timer::bind_app_handle(app_handle.clone());
             data_backup::init(&app_handle)?;
             reminder_history::init(&app_handle);
 
@@ -155,39 +176,25 @@ pub fn run() {
             {
                 setup::default(&app_handle);
 
+                // 桌面小组件小窗：读开关决定是否显示，并拉起全屏/锁屏巡检线程。
+                desktop_widget::init(&app_handle);
+
                 // 原生侧本地化：启动时读取语言偏好；前端改偏好会写 config store 的
                 // `language` 键并广播 `store://change`，这里据此刷新进程内缓存。
                 // 托盘 title/tooltip 由计时器循环每秒重设、通知在发送时取当前语言，
                 // 因此切换语言无需重启即可生效。
                 localization::init(&app_handle);
-                app_handle.listen("store://change", move |event| {
-                    let Ok(payload) = serde_json::from_str::<serde_json::Value>(event.payload())
-                    else {
-                        return;
-                    };
-                    if payload.get("key").and_then(|key| key.as_str())
-                        != Some(localization::LANGUAGE_STORE_KEY)
-                    {
-                        return;
-                    }
-                    let path = payload
-                        .get("path")
-                        .and_then(|path| path.as_str())
-                        .unwrap_or_default();
-                    if !localization::is_config_store_path(path) {
-                        return;
-                    }
-                    // 只认负载里的 value，绝不回读 store：插件是持锁同步派发本事件的，
-                    // 回读会自锁，把计时线程和设置页一起堵死（见 localization::apply_preference）。
-                    let preference = payload.get("value").and_then(|value| value.as_str());
-                    localization::apply_preference(preference);
-                });
+                localization::watch_store_changes(&app_handle);
 
                 // The main webview and tray load even when the window stays hidden.
                 let silent = startup::is_silent_launch(std::env::args_os());
                 if !silent {
                     startup::show_main_window(&app_handle)?;
                 }
+
+                // 预创建全屏提醒窗口并保持隐藏：到点只 show()，避免透明空窗口
+                // 先于页面绘制出现在屏幕上挡操作（dev 下页面现场编译时尤其明显）。
+                crate::core::window::prewarm_reminder_windows(&app_handle);
 
                 #[cfg(debug_assertions)]
                 if let Some(main) = app_handle.get_webview_window("main") {
@@ -218,15 +225,30 @@ pub fn run() {
         commands::setting,
         commands::hide_reminder_windows,
         commands::hide_reminder_window,
+        commands::hold_reminder_countdown,
         crate::reminder_session::get_reminder_session,
         crate::reminder_session::record_reminder_drink,
         crate::streak::get_streak,
         crate::streak::ack_streak,
+        crate::streak::ack_makeup,
+        crate::desktop_widget::set_desktop_widget,
+        crate::desktop_widget::set_desktop_widget_always_on_top,
+        crate::desktop_widget::open_desktop_widget_main,
         commands::reset_timer,
         commands::pause_timer,
         crate::data_backup::export_drink_backup,
         crate::data_backup::preview_drink_import,
         crate::data_backup::confirm_drink_import,
+        #[cfg(feature = "pro")]
+        crate::pro::sync_merge_remote_days,
+        #[cfg(feature = "pro")]
+        crate::pro::sync_export_local_days,
+        #[cfg(feature = "pro")]
+        crate::pro::sync_set_suppressed,
+        #[cfg(feature = "pro")]
+        crate::pro::sync_set_remote_reminder,
+        #[cfg(feature = "pro")]
+        crate::pro::sync_desktop_state,
         commands::start_timer,
         commands::get_app_runtime_info,
         commands::get_installed_apps,
@@ -254,6 +276,9 @@ pub fn run() {
         crate::reminder_session::record_reminder_drink,
         crate::streak::get_streak,
         crate::streak::ack_streak,
+        crate::streak::ack_makeup,
+        crate::review::get_review_decision,
+        crate::review::request_in_app_review,
         mobile::reset_timer,
         mobile::pause_timer,
         mobile::start_timer,
@@ -264,6 +289,7 @@ pub fn run() {
         mobile::show_goal_notification,
         mobile::open_battery_settings,
         mobile::set_system_bar_theme,
+        mobile::get_status_bar_inset,
         mobile::consume_pending_reminder,
         mobile::is_exact_alarm_granted,
         mobile::open_exact_alarm_settings,
@@ -276,6 +302,7 @@ pub fn run() {
         mobile::open_notification_channel_settings,
         mobile::open_autostart_settings,
         mobile::get_diagnostics,
+        mobile::test_goal_notification,
         mobile::clear_missed_alarm,
         mobile::open_app_settings,
         mobile::analytics_log,
@@ -283,7 +310,16 @@ pub fn run() {
         mobile::analytics_is_enabled,
         mobile::analytics_set_enabled,
         mobile::analytics_record_exception,
+        mobile::get_widget_status,
         mobile::export_drink_backup,
+        #[cfg(feature = "pro")]
+        crate::pro::sync_merge_remote_days,
+        #[cfg(feature = "pro")]
+        crate::pro::sync_export_local_days,
+        #[cfg(feature = "pro")]
+        crate::pro::sync_set_suppressed,
+        #[cfg(feature = "pro")]
+        crate::pro::sync_set_remote_reminder,
         mobile::preview_drink_import,
         crate::data_backup::confirm_drink_import,
         mobile::save_drink_history_csv,
