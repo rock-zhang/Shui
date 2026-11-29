@@ -7,14 +7,21 @@
  *
  * 硬性约束：公开仓中 `src/pro/` 下只允许存在本文件，其余付费文件一律放私有仓。
  */
-import type { ComponentType } from "react";
+import type { ProModule } from "@/lib/pro-contract";
 
-export interface ProModule {
-  /** 「我 / 设置」页里的付费功能入口；免费版为 null。 */
-  readonly SettingsSection: ComponentType | null;
-}
-
-/** 免费版实现：不渲染任何付费内容。 */
+/** 免费版实现：不渲染同步卡片，也不产生任何同步网络请求。 */
 export const proModule: ProModule = {
-  SettingsSection: null,
+  SyncCard: null,
+
+  async restoreSync() {
+    // 免费版没有同步实现。
+  },
+
+  subscribe() {
+    return () => {};
+  },
+
+  nowMs() {
+    return Date.now();
+  },
 };

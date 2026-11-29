@@ -1,0 +1,105 @@
+/**
+ * 付费功能与免费代码之间的公开契约。
+ *
+ * 免费仓（GitHub）只提供 `src/pro/index.ts` 的空实现；私有仓（Gitee）
+ * 提供真实 `proModule`。两边共享的页面只能依赖这里的类型和接口，
+ * 不得直接 import `src/pro/` 下的任何实现文件，否则免费仓会编译失败。
+ */
+import type { ComponentType } from "react";
+
+export type ProDeviceRole = "desktop" | "mobile";
+
+export type ProSyncStatus =
+  | "disabled"
+  | "connecting"
+  | "waiting"
+  | "synced"
+  | "offline"
+  | "error";
+
+/** 房间成员的展示态；由同步层拼好后只读下发。 */
+export interface ProSyncDevice {
+  uid: string;
+  /** 对端还没上报过 presence 时为 null。 */
+  role: ProDeviceRole | null;
+  /** macos / windows / ios / android 等；未知时为空串。 */
+  platform: string;
+  isSelf: boolean;
+  isPrimary: boolean;
+  available: boolean;
+  /** active / locked / paused / unreachable 等，仅用于展示。 */
+  reason: string;
+  lastSeen: number;
+}
+
+export interface ProSyncRoom {
+  roomId: string;
+  members: string[];
+}
+
+/**
+ * 共享页面真正会读到的同步状态子集。
+ * 私有仓的完整 `SyncState` 结构上兼容本接口，可直接传给监听器。
+ */
+export interface ProSyncState {
+  status: ProSyncStatus;
+  room: ProSyncRoom | null;
+  isPrimary: boolean;
+  devices: ProSyncDevice[];
+  /** 最近一次被房间设置覆盖的时刻；null 表示没被覆盖过。 */
+  configAppliedAt: number | null;
+  /** 配对后还没确认合并的预览；null 表示没有待确认的加入。 */
+  pendingMerge: unknown | null;
+  /** 下一次提醒的绝对时刻；无人负责或未知时为 null。 */
+  nextReminderAt: number | null;
+}
+
+export interface ProSyncCardProps {
+  variant?: "desktop" | "mobile";
+  /** 桌面端已有页面级标题时关闭，避免标题重复。 */
+  showTitle?: boolean;
+}
+
+export interface ProModule {
+  /** 真实同步卡片；免费版为 null（由调用方渲染升级 Pro 提示）。 */
+  readonly SyncCard: ComponentType<ProSyncCardProps> | null;
+  /** 冷启动恢复已配对房间；免费版为空实现。 */
+  restoreSync(role: ProDeviceRole): Promise<void>;
+  /** 订阅同步状态；返回退订函数。免费版直接返回空退订。 */
+  subscribe(listener: (state: ProSyncState) => void): () => void;
+  /** 校正后的当前时间；同步层未加载时退化为本机时间。 */
+  nowMs(): number;
+}
+
+/**
+ * 对端心跳失联阈值：3 次 15 分钟心跳。托盘与今日页据此判断
+ * 「对端承诺的提醒」是否还值得展示。
+ */
+export const PRO_STALE_AFTER_MS = 45 * 60 * 1000;
+
+export const EMPTY_PRO_SYNC_STATE: ProSyncState = {
+  status: "disabled",
+  room: null,
+  isPrimary: false,
+  devices: [],
+  configAppliedAt: null,
+  pendingMerge: null,
+  nextReminderAt: null,
+};
+
+/**
+ * 平台标识 → 设备称呼。专有名词不进 i18n，托盘与同步卡片共用一份，
+ * 避免两处各写一套（改一处忘另一处就会出现「Mac」和「电脑」混用）。
+ */
+const PLATFORM_LABELS: Record<string, string> = {
+  macos: "Mac",
+  windows: "Windows",
+  linux: "Linux",
+  ios: "iPhone",
+  android: "Android",
+};
+
+/** 认不出的平台返回 null，调用方按角色（手机 / 电脑）兜底。 */
+export function platformLabel(platform: string): string | null {
+  return PLATFORM_LABELS[platform] ?? null;
+}
