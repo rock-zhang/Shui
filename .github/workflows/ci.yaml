@@ -19,6 +19,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      # 公开仓不得出现付费实现/密钥；CLAUDE/Cursor 等 AI 也受同一道门禁约束。
+      - name: Enforce public/pro boundary
+        run: node scripts/check-public-boundary.mjs
       - uses: actions/setup-node@v4
         with:
           node-version: 20

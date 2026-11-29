@@ -1,0 +1,32 @@
+#!/bin/sh
+# 向公开 GitHub 仓推送前，检查本次提交是否夹带私有 pro 文件。
+# 安装：yarn hooks:install（即 git config core.hooksPath .githooks）
+set -eu
+
+remote="${1:-}"
+url="$(git remote get-url "$remote" 2>/dev/null || echo "")"
+case "$url" in
+  *github.com[:/]rock-zhang/Shui.git* | *github.com[:/]rock-zhang/Shui) ;;
+  *) exit 0 ;;
+esac
+
+zero=0000000000000000000000000000000000000000
+failed=0
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue
+  if [ "$remote_sha" = "$zero" ]; then
+    files="$(git ls-tree -r --name-only "$local_sha")"
+  else
+    files="$(git diff --name-only --diff-filter=ACMR "$remote_sha" "$local_sha" || true)"
+  fi
+  if ! printf '%s\n' "$files" | node scripts/check-public-boundary.mjs --files-from-stdin; then
+    failed=1
+  fi
+done
+
+if [ "$failed" -ne 0 ]; then
+  echo ""
+  echo "已阻止推送：公开仓不能包含付费实现/密钥。详见 docs/open-core.md。"
+fi
+exit "$failed"

@@ -1,0 +1,9 @@
+# Shui rules
+
+Read `AGENTS.md` and `docs/open-core.md` first.
+
+- Public repo = free edition (GitHub `rock-zhang/Shui`, Apache-2.0). Paid code belongs to the private Gitee repo only.
+- Never create: `src/pro/**` except `src/pro/index.ts`, `src-tauri/crates/pro/**`, `src-tauri/pro/**`, `*.pro.ts(x)`, `*.pro.rs`.
+- Never commit: `*.jks`, `*.keystore`, `key.properties`, `.env.local`, `.env.production`, `src-tauri/ga4.local.json`, `docs/play-store/**`.
+- Mount paid UI only through `proModule` from `@/pro`. `NEXT_PUBLIC_EDITION` is display-only; entitlement must come from the server.
+- Flow is public → private only. Before finishing, run `node scripts/check-public-boundary.mjs`.
