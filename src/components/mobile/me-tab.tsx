@@ -43,6 +43,11 @@ import {
   type MessageKey,
 } from "@/lib/i18n";
 import { MobileRow, MobileSection, MobileSegmented } from "./ui";
+import { proModule } from "@/pro";
+import { ProTeaser } from "@/components/pro-teaser";
+
+/** 免费版为 null，渲染升级提示；Pro 版是真实同步卡片。 */
+const SyncCard = proModule.SyncCard;
 
 const GITHUB_URL = "https://github.com/rock-zhang/Shui";
 const STORE_URL = "https://play.google.com/store/apps/details?id=com.shui.app";
@@ -233,6 +238,8 @@ export function MeTab() {
           label={t("language.title")}
         />
       </MobileSection>
+
+      {SyncCard ? <SyncCard variant="mobile" /> : <ProTeaser variant="mobile" />}
 
       <MobileSection
         title={t("mobile.me.data.title")}
