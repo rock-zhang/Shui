@@ -28,7 +28,7 @@ jobs:
       - name: Setup node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       # 发版门禁：tag 必须与 package.json / tauri.conf.json / Cargo.toml /
       # Cargo.lock 四处版本号一致。create-release 是所有构建 job 的 needs，
@@ -201,7 +201,7 @@ jobs:
       - name: Sync node version and setup cache
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: yarn
 
       - name: install frontend dependencies
@@ -263,7 +263,7 @@ jobs:
       - name: setup node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: yarn
 
       - name: install dependencies
