@@ -16,6 +16,7 @@ import { sendReminderNotification } from "@/utils/notification";
 import { useMobileConfig } from "./config-context";
 import { useNotificationPermission } from "./notification-permission-context";
 import { NotificationHealthCard } from "./notification-health-card";
+import { ExactAlarmNudge } from "./exact-alarm-nudge";
 import { MobileRow, MobileSection, MobileTimeInput } from "./ui";
 import { useI18n, WEEKDAY_LONG_KEYS, WEEKDAY_SHORT_KEYS } from "@/lib/i18n";
 
@@ -200,6 +201,8 @@ export function ReminderTab() {
           />
         </div>
       </MobileSection>
+
+      <ExactAlarmNudge />
 
       <MobileSection
         title={t("mobile.reminder.methods.title")}

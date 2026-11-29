@@ -426,10 +426,11 @@ object AnalyticsTracker {
     }
 
     /**
-     * 通知 Action（+50/+100/+200）与延迟回灌共用的一份记水埋点。
+     * 原生快捷记水（通知 Action +50/+100/+200 与桌面小组件按钮）共用的一份埋点。
+     * [source] 区分入口："notification" / "widget"，便于对比两个快捷入口的使用率。
      * 计数器在这里自增一次，pending_drinks 回灌时不再重复计数。
      */
-    fun logNotificationDrink(context: Context, amount: Long) {
+    fun logNativeDrink(context: Context, amount: Long, source: String = "notification") {
         val before = ReminderScheduler.todayAmount(context)
         val goal = ReminderScheduler.goalAmount(context)
         val after = before + amount
@@ -440,11 +441,11 @@ object AnalyticsTracker {
             "notification_action_drink",
             JSONObject()
                 .put("amount_bucket", amountBucket(amount))
-                .put("source", "notification")
+                .put("source", source)
                 .put("progress_bucket", progressBucket(after, goal))
                 .put("goal_reached_after", goalReached)
         )
-        logDrink(context, "notification", amount, after, goal, goalReached, deferred = true)
+        logDrink(context, source, amount, after, goal, goalReached, deferred = true)
     }
 
     fun logDrink(

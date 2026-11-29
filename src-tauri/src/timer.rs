@@ -1,13 +1,36 @@
 use parking_lot::Mutex;
-use std::sync::atomic::AtomicBool;
-#[cfg(not(target_os = "android"))]
-use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
+use tauri::Emitter;
 
 lazy_static::lazy_static! {
     pub static ref TIMER_STATE: Arc<Mutex<Instant>> = Arc::new(Mutex::new(Instant::now()));
     pub static ref IS_RUNNING: Arc<AtomicBool> = Arc::new(AtomicBool::new(true));
+}
+
+/// 桌面失去主设备身份时的同步闸门：停表且不 emit timer-complete，防双响。
+/// 和锁屏、手动暂停并列为第三个独立暂停来源。
+pub static SYNC_SUPPRESSED: AtomicBool = AtomicBool::new(false);
+
+/// 桌面下一次提醒的毫秒时间戳（由 run_timer 写入），供 presence 上报给另一台设备。
+pub static SYNC_NEXT_REMINDER_AT: AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// 另一台设备（主设备）承诺的下一次提醒时间，由同步层写入。
+/// 桌面被抑制时托盘不显示本地倒计时，改显示这个时间 + 负责设备。
+pub static SYNC_REMOTE_REMINDER_AT: AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+static APP_HANDLE: OnceLock<tauri::AppHandle> = OnceLock::new();
+
+pub fn bind_app_handle(app: tauri::AppHandle) {
+    let _ = APP_HANDLE.set(app);
+}
+
+/// 锁屏 / 暂停 / 同步身份变化通知前端立即上报 presence，不等 15 分钟保活心跳。
+pub fn notify_sync_state() {
+    if let Some(app) = APP_HANDLE.get() {
+        let _ = app.emit("shui:sync-state-changed", ());
+    }
 }
 
 /// 用户在托盘里主动点的「暂停计时」。和锁屏是两条独立的暂停来源：
@@ -25,7 +48,51 @@ static SYSTEM_INACTIVE: AtomicBool = AtomicBool::new(false);
 pub fn refresh_gate() {
     let paused = MANUAL_PAUSED.load(Ordering::SeqCst);
     let inactive = SYSTEM_INACTIVE.load(Ordering::SeqCst);
-    IS_RUNNING.store(!paused && !inactive, Ordering::SeqCst);
+    let suppressed = SYNC_SUPPRESSED.load(Ordering::SeqCst);
+    IS_RUNNING.store(!paused && !inactive && !suppressed, Ordering::SeqCst);
+}
+
+/// 同步层设置/解除桌面提醒抑制。解锁与临时接管到期由前端调用。
+pub fn set_sync_suppressed(suppressed: bool) {
+    SYNC_SUPPRESSED.store(suppressed, Ordering::SeqCst);
+    #[cfg(not(target_os = "android"))]
+    refresh_gate();
+    notify_sync_state();
+}
+
+pub fn is_sync_suppressed() -> bool {
+    SYNC_SUPPRESSED.load(Ordering::SeqCst)
+}
+
+pub fn set_next_reminder_at(ms: i64) {
+    SYNC_NEXT_REMINDER_AT.store(ms, Ordering::SeqCst);
+}
+
+pub fn next_reminder_at() -> i64 {
+    SYNC_NEXT_REMINDER_AT.load(Ordering::SeqCst)
+}
+
+/// 同步层写入/清空「另一台设备负责的下一次提醒」，0 表示未知。
+pub fn set_remote_reminder_at(ms: i64) {
+    SYNC_REMOTE_REMINDER_AT.store(ms, Ordering::SeqCst);
+}
+
+pub fn remote_reminder_at() -> i64 {
+    SYNC_REMOTE_REMINDER_AT.load(Ordering::SeqCst)
+}
+
+/// 桌面当前可用性：锁屏 / 手动暂停 / 同步抑制任一为真即不可用。
+#[cfg(not(target_os = "android"))]
+pub fn desktop_availability() -> (bool, &'static str) {
+    if SYSTEM_INACTIVE.load(Ordering::SeqCst) {
+        (false, "locked")
+    } else if MANUAL_PAUSED.load(Ordering::SeqCst) {
+        (false, "manual_pause")
+    } else if SYNC_SUPPRESSED.load(Ordering::SeqCst) {
+        (false, "suppressed")
+    } else {
+        (true, "active")
+    }
 }
 
 /// 托盘「暂停计时」：手动暂停，直到用户点「重新计时」。
@@ -33,6 +100,7 @@ pub fn refresh_gate() {
 pub fn pause_manually() {
     MANUAL_PAUSED.store(true, Ordering::SeqCst);
     refresh_gate();
+    notify_sync_state();
 }
 
 /// 托盘「重新计时」：解除手动暂停（锁屏期间仍然不跑）。
@@ -40,6 +108,7 @@ pub fn pause_manually() {
 pub fn resume_manually() {
     MANUAL_PAUSED.store(false, Ordering::SeqCst);
     refresh_gate();
+    notify_sync_state();
 }
 
 /// 锁屏 / 显示器关闭等系统状态变化。
@@ -47,6 +116,13 @@ pub fn resume_manually() {
 pub fn set_system_inactive(inactive: bool) {
     SYSTEM_INACTIVE.store(inactive, Ordering::SeqCst);
     refresh_gate();
+    notify_sync_state();
+}
+
+/// 供桌面小组件巡检线程读取：锁屏/息屏时小窗也要跟着隐藏。
+#[cfg(not(target_os = "android"))]
+pub fn is_system_inactive() -> bool {
+    SYSTEM_INACTIVE.load(Ordering::SeqCst)
 }
 
 /// 到点弹提醒时停表。这不是用户意图的暂停，所以不写 `MANUAL_PAUSED`；
@@ -63,6 +139,7 @@ mod tests {
     /// 两个来源共用一个全局闸门，放在同一个测试里顺序验证，避免并行互相干扰。
     #[test]
     fn manual_pause_and_lock_are_independent() {
+        set_sync_suppressed(false);
         resume_manually();
         set_system_inactive(false);
         assert!(IS_RUNNING.load(Ordering::SeqCst));
@@ -80,5 +157,13 @@ mod tests {
 
         set_system_inactive(false);
         assert!(IS_RUNNING.load(Ordering::SeqCst));
+
+        // 同步抑制独立生效，且手动暂停 / 锁屏恢复后仍保持抑制。
+        set_sync_suppressed(true);
+        assert!(!IS_RUNNING.load(Ordering::SeqCst), "非主设备必须停表");
+        resume_manually();
+        assert!(!IS_RUNNING.load(Ordering::SeqCst), "暂停恢复不能越过同步抑制");
+        set_sync_suppressed(false);
+        assert!(IS_RUNNING.load(Ordering::SeqCst), "恢复主设备后放行");
     }
 }

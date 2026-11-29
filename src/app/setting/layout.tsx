@@ -15,6 +15,7 @@ import { DesktopOnboardingTour } from "@/components/desktop/onboarding-tour";
 import { StreakMilestoneWatcher } from "@/components/streak-milestone";
 import { readDesktopOnboardingSeen } from "@/lib/desktop-onboarding";
 import { detectPlatform } from "@/lib/mobile";
+import { proModule } from "@/pro";
 import {
   installErrorTracking,
   screenView,
@@ -61,6 +62,10 @@ export default function RootLayout({
 
     // 通知里的「+Xml」由 Rust 记进库，这里只订阅它的广播来刷新明细 + 播确认音。
     void setupDesktopNotificationBridge();
+
+    // 冷启动恢复多端同步（桌面主窗口才挂这里；/widget 与 /reminder 是独立窗口，
+    // 不能各自初始化同步层，否则会互相覆盖 presence）。
+    void proModule.restoreSync("desktop");
 
     // 点通知主体唤回窗口后直达「饮水记录」页：Rust 只发事件，路由跳转留在前端，
     // 避免在 Rust 里改窗口 URL 导致整页重载、丢掉 WebView 里的运行时状态。

@@ -1,10 +1,21 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Minus, Pencil, Plus } from "lucide-react";
+import { ChevronDown, Minus, Pencil, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { recordDrink } from "@/utils/record-drink";
+import { DrinkTypePicker, drinkTypeIcon } from "@/components/drink-type-picker";
+import {
+  DEFAULT_DRINK_TYPE,
+  DRINK_TYPE_LABEL_KEYS,
+  type DrinkType,
+} from "@/lib/drink-types";
 import { trackDrinkRecorded } from "@/lib/analytics";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -23,7 +34,10 @@ import {
 export function ManualDrink({ onRecorded }: { onRecorded: () => void }) {
   const { t } = useI18n();
   const busy = useRef(false);
-  const pending = useRef<{ amount: number; id: string } | null>(null);
+  const pending = useRef<{ amount: number; id: string; type: DrinkType } | null>(null);
+  const [drinkType, setDrinkType] = useState<DrinkType>(DEFAULT_DRINK_TYPE);
+  // 饮品类型不常用：默认收起，只显示当前类型 + 「更多」入口。
+  const [typeOpen, setTypeOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
   const [amounts, setAmounts] = useState<number[]>([...DEFAULT_QUICK_AMOUNTS]);
@@ -53,9 +67,11 @@ export function ManualDrink({ onRecorded }: { onRecorded: () => void }) {
     setError(false);
     try {
       // A failed/uncertain response keeps its ID for an explicit retry.
-      if (!pending.current) pending.current = { amount, id: crypto.randomUUID() };
+      if (!pending.current) {
+        pending.current = { amount, id: crypto.randomUUID(), type: drinkType };
+      }
       const entry = pending.current;
-      const receipt = await recordDrink(entry.amount, entry.id);
+      const receipt = await recordDrink(entry.amount, entry.id, entry.type);
       pending.current = null;
       trackDrinkRecorded(receipt, entry.amount, "manual_today");
       onRecorded();
@@ -99,6 +115,8 @@ export function ManualDrink({ onRecorded }: { onRecorded: () => void }) {
       setSavingAmounts(false);
     }
   }
+
+  const TypeIcon = drinkTypeIcon(drinkType);
 
   return (
     <section className="mb-4 rounded-lg border p-4" aria-label={t("common.manualDrink.label")}>
@@ -154,34 +172,80 @@ export function ManualDrink({ onRecorded }: { onRecorded: () => void }) {
           </div>
         </div>
       ) : (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          {amounts.map((amount, index) => (
+        <>
+          <div className="mt-3 flex items-center gap-3">
+            <span className="text-xs font-medium">
+              {t("common.manualDrink.typeLabel")}
+            </span>
+            <Popover open={typeOpen} onOpenChange={setTypeOpen}>
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={saving || error}
+                  aria-label={`${t("common.manualDrink.typeLabel")} · ${t(
+                    DRINK_TYPE_LABEL_KEYS[drinkType]
+                  )}`}
+                  className="h-8 max-w-[16rem] justify-between gap-2 px-2.5 text-xs font-normal"
+                >
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <TypeIcon
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                      aria-hidden
+                    />
+                    <span className="truncate">
+                      {t(DRINK_TYPE_LABEL_KEYS[drinkType])}
+                    </span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-0.5 text-muted-foreground">
+                    {t("common.manualDrink.moreTypes")}
+                    <ChevronDown className="size-3.5" aria-hidden />
+                  </span>
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-[22rem] p-3">
+                <DrinkTypePicker
+                  value={drinkType}
+                  onChange={(next) => {
+                    setDrinkType(next);
+                    setTypeOpen(false);
+                  }}
+                  disabled={saving || error}
+                  columns="compact"
+                />
+              </PopoverContent>
+            </Popover>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {amounts.map((amount, index) => (
+              <Button
+                key={index}
+                size="sm"
+                variant="outline"
+                disabled={saving || error}
+                onClick={() => submit(amount)}
+              >
+                +{amount}ml
+              </Button>
+            ))}
             <Button
-              key={index}
-              size="sm"
-              variant="outline"
-              disabled={saving || error}
-              onClick={() => submit(amount)}
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-8"
+              aria-label={t("common.manualDrink.editQuickAmounts")}
+              title={t("common.manualDrink.editQuickAmounts")}
+              onClick={() => {
+                setDraft(amounts);
+                setEditing(true);
+              }}
             >
-              +{amount}ml
+              <Pencil />
             </Button>
-          ))}
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            className="size-8"
-            aria-label={t("common.manualDrink.editQuickAmounts")}
-            title={t("common.manualDrink.editQuickAmounts")}
-            onClick={() => {
-              setDraft(amounts);
-              setEditing(true);
-            }}
-          >
-            <Pencil />
-          </Button>
-          {error && <Button size="sm" disabled={saving} onClick={() => submit(pending.current?.amount ?? 100)}>{t("common.manualDrink.retry")}</Button>}
-        </div>
+            {error && <Button size="sm" disabled={saving} onClick={() => submit(pending.current?.amount ?? 100)}>{t("common.manualDrink.retry")}</Button>}
+          </div>
+        </>
       )}
       <p className={`mt-2 text-xs ${error ? "text-destructive" : "text-muted-foreground"}`} role={error ? "alert" : "status"}>
         {saving ? t("common.manualDrink.saving") : error ? t("common.manualDrink.uncertain") : ""}

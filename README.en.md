@@ -43,6 +43,10 @@ A cross-platform water reminder app for macOS / Windows / Linux / Android — fu
   - JSON backups preserve daily totals, historical goals, individual entries and revoked request IDs
   - Preview before importing; confirmation only adds missing dates without overwriting existing days
   - Repeated imports do not accumulate totals; failed saves can be retried
+- 🔄 Cross-device sync (optional, [product design](docs/cross-device-sync-prd.md))
+  - One computer and one phone, connected with an 8-character pairing code — no account required
+  - Drink records, reminder settings and theme sync both ways; only one device owns reminders at a time, so you never get double alerts
+  - Off by default; with sync off, data stays on your device, logging works offline, and changes sync automatically once you reconnect
 
 ## 🖥 Application Interface
 
@@ -63,7 +67,8 @@ A cross-platform water reminder app for macOS / Windows / Linux / Android — fu
 
 ### Download and Installation
 
-Download the latest version from the [Releases](https://github.com/rock-zhang/Shui/releases/) page.
+- [Official website](https://getshui.com/)
+- Download the latest version from the [Releases](https://github.com/rock-zhang/Shui/releases/) page.
 
 #### macOS
 
@@ -122,13 +127,14 @@ Feature mapping, system-bar theming, the background reminder pipeline, and the *
 - [x] Manual Drink Recording (50/100/200/300 ml)
 - [x] Drink History Details (Last 7 or 30 Days)
 - [x] Safe Drink Undo and Request Deduplication
+- [x] Cross-device sync (one computer + one phone, anonymous Firebase identity, opt-in)
 
 ### Development Plans
 
 - [x] Windows Support
 - [x] Linux Support
 - [x] Reminder Sound Effects
-- [ ] Multi-language Support
+- [x] Multi-language support (9 languages: English, 简体中文, 繁體中文, Deutsch, Español, Français, 日本語, 한국어, Português (BR); follows the system language, can be pinned manually)
 - [x] Data Statistics and Analysis
   - [x] Water Intake Trend Charts (Last 7 or 30 Days)
   - [x] Break Reminder Statistics (Counts and Display Duration)

@@ -1,0 +1,930 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shui · 手机端反馈层设计稿</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --card: #ffffff;
+    --fg: #0f172a;
+    --muted: #f1f4f9;
+    --muted-fg: #67718a;
+    --border: #e6e9f0;
+    --primary: #1e293b;
+    --primary-fg: #f8fafc;
+    --sky: #38bdf8;
+    --indigo: #6366f1;
+    --emerald: #059669;
+    --emerald-soft: rgba(16, 185, 129, .13);
+    --sky-soft: rgba(56, 189, 248, .12);
+    --bezel: #12141a;
+    --shadow: 0 24px 60px -24px rgba(15, 23, 42, .35), 0 2px 8px rgba(15, 23, 42, .06);
+    --page: #f6f7fb;
+    --page-fg: #0f172a;
+  }
+  [data-theme="dark"] {
+    --bg: #0f1729;
+    --card: #1b2434;
+    --fg: #f5f7fb;
+    --muted: #263143;
+    --muted-fg: #94a3b8;
+    --border: rgba(255, 255, 255, .10);
+    --primary: #e8ecf4;
+    --primary-fg: #1b2434;
+    --emerald: #34d399;
+    --emerald-soft: rgba(52, 211, 153, .16);
+    --sky-soft: rgba(56, 189, 248, .16);
+    --bezel: #05070c;
+    --shadow: 0 24px 60px -24px rgba(0, 0, 0, .8), 0 2px 8px rgba(0, 0, 0, .4);
+    --page: #0a0f1a;
+    --page-fg: #e9eef7;
+  }
+
+  * { box-sizing: border-box; -webkit-font-smoothing: antialiased; }
+  body {
+    margin: 0;
+    padding: 40px 36px 72px;
+    background: var(--page);
+    color: var(--page-fg);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
+      "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+    font-size: 14px;
+    transition: background .3s ease, color .3s ease;
+  }
+
+  /* ---------- 页面头部 ---------- */
+  .head { max-width: 1100px; margin: 0 0 26px; }
+  .head .eyebrow {
+    font-size: 11px; font-weight: 700; letter-spacing: .18em;
+    text-transform: uppercase; color: var(--muted-fg);
+  }
+  .head h1 {
+    margin: 8px 0 6px; font-size: 30px; line-height: 1.2;
+    letter-spacing: -.02em;
+  }
+  .head p { margin: 0; color: var(--muted-fg); font-size: 13px; line-height: 1.7; max-width: 720px; }
+
+  .toolbar { display: flex; gap: 10px; align-items: center; margin-top: 18px; flex-wrap: wrap; }
+  .toggle, .hint-chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    border: 1px solid var(--border); background: var(--card); color: var(--fg);
+    border-radius: 999px; padding: 8px 14px; font-size: 12px; font-weight: 500;
+    cursor: pointer; box-shadow: 0 1px 2px rgba(15,23,42,.04);
+  }
+  .toggle:hover { border-color: #c7cfdd; }
+  .hint-chip { cursor: default; color: var(--muted-fg); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sky); }
+
+  /* ---------- 设计原则 ---------- */
+  .principles {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px; max-width: 1100px; margin-bottom: 40px;
+  }
+  .principles div {
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    padding: 13px 15px; font-size: 12px; line-height: 1.65; color: var(--muted-fg);
+  }
+  .principles b { display: block; color: var(--fg); font-size: 12.5px; margin-bottom: 3px; font-weight: 600; }
+
+  /* ---------- 展示板 ---------- */
+  .board {
+    display: flex; gap: 44px; align-items: flex-start;
+    overflow-x: auto; padding: 4px 4px 28px;
+  }
+  .slot { margin: 0; flex: 0 0 auto; width: 340px; }
+  .slot .cap { margin-top: 18px; }
+  .cap .tag {
+    display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .06em;
+    padding: 3px 7px; border-radius: 6px; margin-bottom: 7px;
+    background: var(--sky-soft); color: #0284c7;
+  }
+  .cap .tag.keep { background: var(--emerald-soft); color: var(--emerald); }
+  .cap .tag.fix { background: rgba(148, 163, 184, .18); color: var(--muted-fg); }
+  .cap h3 { margin: 0 0 5px; font-size: 14px; font-weight: 650; }
+  .cap p { margin: 0; font-size: 12px; line-height: 1.7; color: var(--muted-fg); }
+
+  /* ---------- 手机外壳 ---------- */
+  .phone {
+    width: 340px; height: 736px; border-radius: 42px; padding: 9px;
+    background: var(--bezel); box-shadow: var(--shadow);
+  }
+  .screen {
+    position: relative; width: 100%; height: 100%; border-radius: 34px;
+    overflow: hidden; background: var(--bg); color: var(--fg);
+    display: flex; flex-direction: column;
+    transition: background .3s ease, color .3s ease;
+  }
+  .statusbar {
+    flex: 0 0 auto; height: 26px; display: flex; align-items: center;
+    justify-content: space-between; padding: 0 20px;
+    font-size: 10.5px; font-weight: 600; letter-spacing: .01em;
+  }
+  .statusbar .right { display: flex; gap: 4px; align-items: center; opacity: .85; }
+  .bars { display: flex; gap: 1.5px; align-items: flex-end; }
+  .bars i { display: block; width: 2px; border-radius: 1px; background: currentColor; }
+  .bars i:nth-child(1) { height: 4px; }
+  .bars i:nth-child(2) { height: 6px; }
+  .bars i:nth-child(3) { height: 8px; }
+  .bars i:nth-child(4) { height: 10px; }
+  .battery { width: 16px; height: 8px; border: 1px solid currentColor; border-radius: 2px; position: relative; opacity: .8; }
+  .battery::after { content: ""; position: absolute; inset: 1.5px; right: 5px; background: currentColor; border-radius: 1px; }
+
+  .view {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto;
+    padding: 2px 18px 14px; scrollbar-width: none;
+  }
+  .view::-webkit-scrollbar { display: none; }
+
+  /* ---------- 应用头部 ---------- */
+  .app-head { padding-top: 2px; }
+  .app-head .brand {
+    font-size: 9px; font-weight: 700; letter-spacing: .18em;
+    text-transform: uppercase; color: var(--muted-fg);
+  }
+  .app-head .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+  .app-head h2 { margin: 0; font-size: 23px; line-height: 1.15; letter-spacing: -.02em; font-weight: 650; }
+  .app-head .meta { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .app-head .date { font-size: 10.5px; color: var(--muted-fg); }
+  .app-head .sub { margin: 3px 0 0; font-size: 11px; color: var(--muted-fg); }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    border: 1px solid var(--border); background: var(--card);
+    border-radius: 999px; padding: 4px 9px; font-size: 10.5px; font-weight: 600;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .05);
+  }
+  .pill .flame { color: #f97316; }
+
+  /* ---------- 进度环 ---------- */
+  .ring-wrap { position: relative; width: 186px; height: 186px; margin: 12px auto 0; }
+  .ring-wrap svg { display: block; }
+  .ring-center {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 2px;
+  }
+  .ring-center .num { font-size: 34px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .ring-center .of { font-size: 10.5px; color: var(--muted-fg); }
+  .ring-center .state {
+    margin-top: 8px; font-size: 10.5px; font-weight: 600; border-radius: 999px;
+    padding: 4px 10px; background: var(--muted); color: var(--muted-fg);
+  }
+  .ring-center .state.ok { background: var(--emerald-soft); color: var(--emerald); }
+  .pulse-ring {
+    position: absolute; inset: 8%; border-radius: 50%; pointer-events: none;
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, .5); opacity: 0;
+  }
+  .pulse-ring.play { animation: pulse 800ms ease-out; }
+  @keyframes pulse {
+    0% { transform: scale(.94); opacity: .7; box-shadow: 0 0 0 0 rgba(56,189,248,.45); }
+    100% { transform: scale(1.09); opacity: 0; box-shadow: 0 0 0 16px rgba(56,189,248,0); }
+  }
+
+  .goal-line {
+    margin: 10px 0 12px; text-align: center; font-size: 11px; color: var(--muted-fg);
+  }
+
+  /* ---------- 杯量卡 ---------- */
+  .cups { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .cup {
+    position: relative; overflow: hidden; text-align: left; cursor: pointer;
+    min-height: 90px; border-radius: 16px; border: 1px solid var(--border);
+    background: var(--card); padding: 12px; display: flex;
+    flex-direction: column; justify-content: space-between;
+    font: inherit; color: inherit; transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+    box-shadow: 0 1px 2px rgba(15,23,42,.04);
+  }
+  .cup:active { transform: scale(.97); }
+  .cup::before {
+    content: ""; position: absolute; right: -20px; top: -24px;
+    width: 78px; height: 78px; border-radius: 50%; background: var(--sky-soft);
+  }
+  .cup .top { display: flex; align-items: flex-start; justify-content: space-between; position: relative; }
+  .cup .ico {
+    width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center;
+    background: var(--sky-soft); color: #0284c7;
+  }
+  .cup .plus { color: var(--muted-fg); opacity: .55; }
+  .cup .amt { position: relative; font-size: 20px; font-weight: 650; letter-spacing: -.02em; line-height: 1; font-variant-numeric: tabular-nums; }
+  .cup .amt small { font-size: 10px; font-weight: 500; color: var(--muted-fg); margin-left: 2px; }
+  .cup .name { display: block; margin-top: 5px; font-size: 10px; color: var(--muted-fg); position: relative; }
+  .cup .wave {
+    position: absolute; inset: 0; pointer-events: none; opacity: 0;
+    background: linear-gradient(to top, rgba(56,189,248,.34), rgba(56,189,248,.14), transparent);
+  }
+  .cup.playing .wave { animation: wave 1.4s ease-out both; }
+  @keyframes wave {
+    0% { transform: translateY(100%); } 25% { transform: translateY(0); }
+    100% { transform: translateY(0); opacity: 0; }
+  }
+  .cup .done {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 5px; opacity: 0;
+    color: var(--emerald); font-size: 11px; font-weight: 600;
+  }
+  .cup .done .tick {
+    width: 30px; height: 30px; border-radius: 50%; background: var(--emerald-soft);
+    display: grid; place-items: center;
+  }
+  .cup.playing .done { animation: done 1.4s ease-out both; }
+  @keyframes done {
+    0% { opacity: 0; transform: scale(.72) translateY(7px); }
+    22% { opacity: 1; transform: scale(1) translateY(0); }
+    75% { opacity: 1; }
+    100% { opacity: 0; transform: scale(.96) translateY(-3px); }
+  }
+
+  .ghost-btn {
+    width: 100%; margin: 9px 0 11px; min-height: 40px; border-radius: 12px;
+    border: 1px solid var(--border); background: var(--card); color: var(--fg);
+    font: inherit; font-size: 12px; font-weight: 500; display: flex;
+    align-items: center; justify-content: center; gap: 6px; cursor: pointer;
+  }
+  .ghost-btn:active { transform: scale(.99); }
+
+  /* ---------- 卡片块 ---------- */
+  .block {
+    border: 1px solid var(--border); border-radius: 16px; background: var(--card);
+    padding: 13px; margin-bottom: 9px; box-shadow: 0 1px 2px rgba(15,23,42,.04);
+  }
+  .block .bh { font-size: 12px; font-weight: 600; margin-bottom: 9px; }
+  .rhythm { display: flex; gap: 10px; align-items: center; }
+  .rhythm .ico { width: 34px; height: 34px; border-radius: 10px; background: var(--muted); display: grid; place-items: center; color: var(--muted-fg); flex: 0 0 auto; }
+  .rhythm .t1 { font-size: 12px; font-weight: 550; }
+  .rhythm .t2 { font-size: 10.5px; color: var(--muted-fg); margin-top: 2px; }
+
+  .row-item { display: flex; align-items: center; gap: 9px; padding: 7px 0; border-bottom: 1px solid var(--border); }
+  .row-item:last-child { border-bottom: 0; padding-bottom: 0; }
+  .row-item .ico { width: 30px; height: 30px; border-radius: 9px; background: var(--sky-soft); color: #0284c7; display: grid; place-items: center; flex: 0 0 auto; }
+  .row-item .time { font-size: 12px; font-variant-numeric: tabular-nums; }
+  .row-item .type { font-size: 10px; color: var(--muted-fg); }
+  .row-item .val { margin-left: auto; font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+
+  /* ---------- 底部 tab ---------- */
+  .tabbar {
+    flex: 0 0 auto; display: grid; grid-template-columns: repeat(4, 1fr);
+    border-top: 1px solid var(--border); background: color-mix(in srgb, var(--bg) 88%, transparent);
+    padding: 8px 6px 12px; backdrop-filter: blur(12px);
+  }
+  .tab { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 9.5px; color: var(--muted-fg); }
+  .tab.on { color: var(--fg); font-weight: 600; }
+
+  /* ---------- 保护卡（新增） ---------- */
+  .protect {
+    position: relative; overflow: hidden; border-radius: 16px; margin-bottom: 10px;
+    border: 1px solid rgba(251, 146, 60, .38);
+    background: linear-gradient(135deg, rgba(251,146,60,.10), rgba(251,146,60,.03));
+    padding: 12px 13px; display: flex; gap: 10px; align-items: flex-start;
+  }
+  .protect .shield {
+    width: 30px; height: 30px; border-radius: 10px; flex: 0 0 auto;
+    background: rgba(251,146,60,.16); color: #ea580c; display: grid; place-items: center;
+  }
+  .protect .pt { font-size: 12.5px; font-weight: 650; letter-spacing: -.01em; }
+  .protect .ps { font-size: 10.5px; color: var(--muted-fg); margin-top: 3px; line-height: 1.55; }
+  .protect .act {
+    margin-left: auto; flex: 0 0 auto; align-self: center;
+    border: 0; border-radius: 9px; background: #ea580c; color: #fff;
+    font: inherit; font-size: 11px; font-weight: 650; padding: 7px 11px; cursor: pointer;
+  }
+  .protect .act:active { transform: scale(.96); }
+  .protect.saved { border-color: var(--border); background: var(--muted); }
+  .protect.saved .shield { background: var(--emerald-soft); color: var(--emerald); }
+  .protect .quota { font-size: 9.5px; color: var(--muted-fg); margin-top: 5px; }
+
+  /* ---------- 达标庆祝覆盖层（新增） ---------- */
+  .celebrate {
+    position: absolute; inset: 26px 0 0 0; z-index: 30; display: none;
+    flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    background: radial-gradient(120% 80% at 50% 30%, rgba(56,189,248,.22), transparent 70%), var(--bg);
+    text-align: center;
+  }
+  .celebrate.show { display: flex; animation: fade-in .28s ease-out both; }
+  @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+  .celebrate .halo {
+    position: relative; width: 132px; height: 132px; display: grid; place-items: center;
+    border-radius: 50%; background: var(--emerald-soft); color: var(--emerald);
+  }
+  .celebrate .halo::before,
+  .celebrate .halo::after {
+    content: ""; position: absolute; inset: -10px; border-radius: 50%;
+    border: 1.5px solid rgba(16, 185, 129, .38); animation: ripple 1.6s ease-out infinite;
+  }
+  .celebrate .halo::after { animation-delay: .55s; }
+  @keyframes ripple {
+    0% { transform: scale(.9); opacity: .9; }
+    100% { transform: scale(1.45); opacity: 0; }
+  }
+  .celebrate h3 { margin: 26px 0 0; font-size: 22px; font-weight: 700; letter-spacing: -.02em; }
+  .celebrate .sub { font-size: 12px; color: var(--muted-fg); margin-top: 6px; }
+  .celebrate .streak-chip {
+    margin-top: 20px; display: inline-flex; align-items: center; gap: 6px;
+    border-radius: 999px; padding: 9px 16px; font-size: 14px; font-weight: 700;
+    background: var(--card); border: 1px solid var(--border); box-shadow: 0 2px 10px rgba(15,23,42,.06);
+  }
+  .celebrate .streak-chip .flame { color: #f97316; }
+  .celebrate .next { margin-top: 22px; font-size: 10.5px; color: var(--muted-fg); }
+  .celebrate .tap { position: absolute; bottom: 26px; font-size: 10px; color: var(--muted-fg); opacity: .8; }
+
+  /* ---------- 里程碑横幅（新增） ---------- */
+  .banner {
+    position: absolute; left: 12px; right: 12px; top: 30px; z-index: 20;
+    display: flex; align-items: center; gap: 11px;
+    border-radius: 16px; padding: 12px 13px;
+    background: var(--card); border: 1px solid var(--border);
+    box-shadow: 0 16px 36px -12px rgba(15,23,42,.32);
+    transform: translateY(-140%); opacity: 0;
+  }
+  .banner.show { animation: slide-in .5s cubic-bezier(.22,1,.36,1) forwards; }
+  @keyframes slide-in { to { transform: translateY(0); opacity: 1; } }
+  .banner .medal {
+    width: 34px; height: 34px; border-radius: 11px; flex: 0 0 auto;
+    background: linear-gradient(140deg, rgba(251,191,36,.28), rgba(249,115,22,.16));
+    color: #d97706; display: grid; place-items: center;
+  }
+  .banner .bt { font-size: 12.5px; font-weight: 700; }
+  .banner .bs { font-size: 10.5px; color: var(--muted-fg); margin-top: 2px; }
+  .banner .gogo { margin-left: auto; font-size: 10.5px; color: #0284c7; font-weight: 650; }
+
+  .dimmed { position: absolute; inset: 0; z-index: 10; background: rgba(8, 12, 20, .34); }
+
+  /* ---------- streak 面板 ---------- */
+  .sheet {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 15;
+    background: var(--card); border-radius: 22px 22px 0 0; padding: 8px 18px 26px;
+    border-top: 1px solid var(--border); box-shadow: 0 -18px 40px -20px rgba(15,23,42,.4);
+  }
+  .sheet .handle { width: 38px; height: 4px; border-radius: 99px; background: var(--muted-fg); opacity: .4; margin: 0 auto 12px; }
+  .sheet h3 { margin: 0; font-size: 14px; font-weight: 650; }
+  .sheet .desc { margin: 3px 0 0; font-size: 10.5px; color: var(--muted-fg); line-height: 1.55; }
+  .big-num { display: flex; align-items: flex-end; gap: 7px; margin-top: 12px; }
+  .big-num .n { font-size: 34px; font-weight: 700; line-height: 1; letter-spacing: -.02em; }
+  .big-num .u { font-size: 11px; color: var(--muted-fg); margin-bottom: 4px; }
+  .best { font-size: 10.5px; color: var(--muted-fg); margin-top: 5px; }
+  .miles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-top: 12px; }
+  .mile { border: 1px solid var(--border); border-radius: 12px; padding: 8px; text-align: center; }
+  .mile.on { border-color: rgba(56,189,248,.45); background: rgba(56,189,248,.06); }
+  .mile .d { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .mile .s { font-size: 9.5px; color: var(--muted-fg); margin-top: 2px; }
+  .mile.on .s { color: #0284c7; }
+  .progress { height: 6px; border-radius: 99px; background: var(--muted); overflow: hidden; margin-top: 9px; }
+  .progress i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--sky), var(--indigo)); }
+  .next-line { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted-fg); margin-top: 7px; }
+
+  /* ---------- 小组件 + 通知 ---------- */
+  .homescreen {
+    position: relative; width: 100%; height: 100%;
+    background: radial-gradient(120% 90% at 20% 0%, #123a52, #0a1622 60%, #060d16);
+    color: #e8eef7; display: flex; flex-direction: column; padding: 0 16px 16px;
+  }
+  .clock { text-align: center; padding: 6px 0 2px; }
+  .clock .t { font-size: 46px; font-weight: 250; letter-spacing: -.03em; line-height: 1.05; }
+  .clock .d { font-size: 10.5px; opacity: .67; margin-top: 1px; }
+
+  .widget {
+    margin-top: 16px; border-radius: 22px; padding: 14px;
+    background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .14);
+    backdrop-filter: blur(14px);
+  }
+  .widget .whead { display: flex; align-items: center; justify-content: space-between; }
+  .widget .wbrand { font-size: 9px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; opacity: .6; }
+  .widget .wstreak {
+    display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 700;
+    padding: 3px 8px; border-radius: 999px; background: rgba(249, 115, 22, .2); color: #fdba74;
+  }
+  .widget .wbody { display: flex; align-items: center; gap: 13px; margin-top: 10px; }
+  .widget .wl { font-size: 25px; font-weight: 650; letter-spacing: -.02em; line-height: 1; font-variant-numeric: tabular-nums; }
+  .widget .wl small { font-size: 10px; font-weight: 500; opacity: .6; margin-left: 3px; }
+  .widget .ws { font-size: 10px; opacity: .6; margin-top: 4px; }
+  .widget .wbtns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 11px; }
+  .widget .wbtn {
+    border: 0; border-radius: 10px; padding: 9px 0; font: inherit; font-size: 11px; font-weight: 650;
+    background: rgba(56, 189, 248, .22); color: #bae6fd; cursor: pointer;
+  }
+  .widget .wbtn:active { transform: scale(.96); }
+
+  .notif {
+    margin-top: 14px; border-radius: 18px; padding: 12px 13px;
+    background: rgba(255, 255, 255, .11); border: 1px solid rgba(255, 255, 255, .13);
+    backdrop-filter: blur(14px);
+  }
+  .notif .nh { display: flex; align-items: center; gap: 6px; font-size: 10px; opacity: .7; }
+  .notif .nh .appdot { width: 12px; height: 12px; border-radius: 4px; background: linear-gradient(140deg, var(--sky), var(--indigo)); }
+  .notif .nt { font-size: 12.5px; font-weight: 650; margin-top: 6px; }
+  .notif .nb { font-size: 11px; opacity: .78; margin-top: 3px; line-height: 1.5; }
+  .notif .na { display: flex; gap: 6px; margin-top: 10px; }
+  .notif .na span {
+    flex: 1; text-align: center; font-size: 10.5px; font-weight: 650; padding: 6px 0;
+    border-radius: 9px; background: rgba(255, 255, 255, .12);
+  }
+  .notif.done { border-color: rgba(52, 211, 153, .35); background: rgba(16, 185, 129, .14); }
+  .notif.done .nt { color: #a7f3d0; }
+
+  /* ---------- 底部说明 ---------- */
+  .foot {
+    max-width: 1100px; margin: 34px 0 0; border-top: 1px solid var(--border); padding-top: 20px;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 40px;
+  }
+  .foot h4 { margin: 0 0 6px; font-size: 12.5px; }
+  .foot p, .foot li { margin: 0; font-size: 12px; line-height: 1.8; color: var(--muted-fg); }
+  .foot ol { margin: 0; padding-left: 18px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  }
+</style>
+</head>
+<body>
+
+<div class="head">
+  <p class="eyebrow">Shui · Mobile Feedback Layer</p>
+  <h1>手机端反馈层设计稿</h1>
+  <p>不做玩法，只补「记录—达标—连续」这条主线上缺的即时反馈。5 屏：今日页基线、达标瞬间、断连保护、里程碑解锁、桌面小组件与通知。</p>
+  <div class="toolbar">
+    <button class="toggle" id="themeBtn"><span class="dot"></span><span id="themeLabel">浅色</span></button>
+    <span class="hint-chip">第 1 屏可点杯量卡 → 试到达标</span>
+    <span class="hint-chip">第 3 屏可点「补签」</span>
+    <span class="hint-chip">第 4 屏可重播横幅</span>
+  </div>
+</div>
+
+<div class="principles">
+  <div><b>只增加满足感，不增加停留</b>所有新反馈都不需要用户多点击一次，也不新增可玩内容。</div>
+  <div><b>最长 2.6 秒，随时可打断</b>庆祝层自动消退，点任意位置立即关闭，绝不阻塞下一杯记录。</div>
+  <div><b>只读已有数据</b>streak、记录、目标全部来自 Rust 侧现有计算，不引入等级 / 货币 / 养成。</div>
+</div>
+
+<div class="board">
+
+  <!-- ============ 1. 今日页基线 ============ -->
+  <figure class="slot">
+    <div class="phone">
+      <div class="screen">
+        <div class="statusbar">
+          <span>9:41</span>
+          <span class="right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="battery"></span></span>
+        </div>
+        <div class="view">
+          <div class="app-head">
+            <p class="brand">Shui · 饮水提醒</p>
+            <div class="row">
+              <h2>今天</h2>
+              <div class="meta">
+                <span class="pill"><span class="flame">🔥</span>12 天</span>
+                <span class="date">11月27日 周四</span>
+              </div>
+            </div>
+            <p class="sub">每杯都算数，慢慢喝就好</p>
+          </div>
+
+          <div class="ring-wrap" id="ringWrap1">
+            <span class="pulse-ring" id="ringPulse1"></span>
+            <svg width="186" height="186" viewBox="0 0 200 200">
+              <defs>
+                <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#6366f1"/>
+                </linearGradient>
+              </defs>
+              <circle cx="100" cy="100" r="82" fill="none" stroke="var(--muted)" stroke-width="14"/>
+              <circle id="arc1" cx="100" cy="100" r="82" fill="none" stroke="url(#g1)" stroke-width="14"
+                stroke-linecap="round" stroke-dasharray="515.2" stroke-dashoffset="128.8"
+                transform="rotate(-90 100 100)" style="transition: stroke-dashoffset .5s ease"/>
+            </svg>
+            <div class="ring-center">
+              <span class="num" id="num1">1500</span>
+              <span class="of">/ 2000 ml</span>
+              <span class="state" id="state1">还差 500 ml</span>
+            </div>
+          </div>
+          <p class="goal-line" id="goalLine1">大约再喝 2 杯就达标</p>
+
+          <div class="cups" id="cups1">
+            <button class="cup" data-amount="200">
+              <span class="wave"></span>
+              <span class="done"><span class="tick">✓</span><span>已记录</span></span>
+              <span class="top"><span class="ico">💧</span><span class="plus">＋</span></span>
+              <span><span class="amt">+200<small>ml</small></span><span class="name">一小杯</span></span>
+            </button>
+            <button class="cup" data-amount="300">
+              <span class="wave"></span>
+              <span class="done"><span class="tick">✓</span><span>已记录</span></span>
+              <span class="top"><span class="ico">💧</span><span class="plus">＋</span></span>
+              <span><span class="amt">+300<small>ml</small></span><span class="name">一杯</span></span>
+            </button>
+            <button class="cup" data-amount="400">
+              <span class="wave"></span>
+              <span class="done"><span class="tick">✓</span><span>已记录</span></span>
+              <span class="top"><span class="ico">🥤</span><span class="plus">＋</span></span>
+              <span><span class="amt">+400<small>ml</small></span><span class="name">一大杯</span></span>
+            </button>
+            <button class="cup" data-amount="500">
+              <span class="wave"></span>
+              <span class="done"><span class="tick">✓</span><span>已记录</span></span>
+              <span class="top"><span class="ico">🥤</span><span class="plus">＋</span></span>
+              <span><span class="amt">+500<small>ml</small></span><span class="name">一整瓶</span></span>
+            </button>
+          </div>
+
+          <div class="block">
+            <div class="bh">提醒节奏</div>
+            <div class="rhythm">
+              <span class="ico">🕒</span>
+              <div>
+                <p class="t1" style="margin:0">每 45 分钟 · 09:00–21:00</p>
+                <p class="t2" style="margin:2px 0 0">预计下一杯 14:30，还有 12 分钟</p>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- 达标庆祝层 -->
+        <div class="celebrate" id="celebrate1">
+          <div class="halo">
+            <svg width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9.2 18 20 6.5"/></svg>
+          </div>
+          <h3>今日目标完成</h3>
+          <p class="sub">2000 ml · 不算勉强，刚刚好</p>
+          <div class="streak-chip"><span class="flame">🔥</span>连续 12 天</div>
+          <p class="next">明天 09:00 继续，第 13 天从这里开始</p>
+          <p class="tap">点击任意位置关闭</p>
+        </div>
+
+        <div class="tabbar">
+          <span class="tab on">💧<span>今天</span></span>
+          <span class="tab">🔔<span>提醒</span></span>
+          <span class="tab">📊<span>数据</span></span>
+          <span class="tab">👤<span>我的</span></span>
+        </div>
+      </div>
+    </div>
+    <figcaption class="cap">
+      <span class="tag fix">微调</span>
+      <h3>1. 今日页 · 基线</h3>
+      <p>结构不动，只补两处：进度环下加一行「还差几杯」的换算，杯量卡反馈沿用现有的水位上涨 + ✓ + 进度环脉冲。点上面的杯量卡可以直接试到达标。</p>
+    </figcaption>
+  </figure>
+
+  <!-- ============ 2. 达标瞬间 ============ -->
+  <figure class="slot">
+    <div class="phone">
+      <div class="screen">
+        <div class="statusbar">
+          <span>9:41</span>
+          <span class="right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="battery"></span></span>
+        </div>
+        <div class="view" style="opacity:.16;pointer-events:none">
+          <div class="app-head">
+            <p class="brand">Shui · 饮水提醒</p>
+            <div class="row">
+              <h2>今天</h2>
+              <div class="meta"><span class="pill"><span class="flame">🔥</span>12 天</span><span class="date">11月27日 周四</span></div>
+            </div>
+          </div>
+          <div class="ring-wrap">
+            <svg width="186" height="186" viewBox="0 0 200 200">
+              <circle cx="100" cy="100" r="82" fill="none" stroke="var(--muted)" stroke-width="14"/>
+              <circle cx="100" cy="100" r="82" fill="none" stroke="url(#g1)" stroke-width="14" stroke-linecap="round"
+                stroke-dasharray="515.2" stroke-dashoffset="0" transform="rotate(-90 100 100)"/>
+            </svg>
+            <div class="ring-center">
+              <span class="num">2000</span><span class="of">/ 2000 ml</span>
+              <span class="state ok">已达标</span>
+            </div>
+          </div>
+          <div class="block" style="height:96px"></div>
+          <div class="block" style="height:120px"></div>
+        </div>
+
+        <div class="celebrate show">
+          <div class="halo">
+            <svg width="62" height="62" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9.2 18 20 6.5"/></svg>
+          </div>
+          <h3>今日目标完成</h3>
+          <p class="sub">2000 ml · 不算勉强，刚刚好</p>
+          <div class="streak-chip"><span class="flame">🔥</span>连续 12 天</div>
+          <p class="next">明天 09:00 继续，第 13 天从这里开始</p>
+          <p class="tap">2.6 秒后自动消失 · 点击可立即关闭</p>
+        </div>
+
+        <div class="tabbar">
+          <span class="tab on">💧<span>今天</span></span>
+          <span class="tab">🔔<span>提醒</span></span>
+          <span class="tab">📊<span>数据</span></span>
+          <span class="tab">👤<span>我的</span></span>
+        </div>
+      </div>
+    </div>
+    <figcaption class="cap">
+      <span class="tag">新增</span>
+      <h3>2. 达标瞬间</h3>
+      <p>一天只有一次的「完成感」，现在只有一条 toast 就过去了。改成一整屏轻庆祝：✓ 波纹 + 目标数值 + 连续天数 + 明天的时间锚点，2.6 秒自动消退，点任意位置立刻关，配合一次轻震。</p>
+    </figcaption>
+  </figure>
+
+  <!-- ============ 3. 断连保护 ============ -->
+  <figure class="slot">
+    <div class="phone">
+      <div class="screen">
+        <div class="statusbar">
+          <span>9:41</span>
+          <span class="right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="battery"></span></span>
+        </div>
+        <div class="view">
+          <div class="app-head">
+            <p class="brand">Shui · 饮水提醒</p>
+            <div class="row">
+              <h2>今天</h2>
+              <div class="meta"><span class="pill"><span class="flame">🔥</span>11 天</span><span class="date">11月27日 周四</span></div>
+            </div>
+            <p class="sub">每杯都算数，慢慢喝就好</p>
+          </div>
+
+          <div class="protect" id="protect1">
+            <span class="shield">🛡</span>
+            <div>
+              <p class="pt" id="protectTitle">连续 11 天要断了</p>
+              <p class="ps" id="protectDesc">昨天只喝了 1420 / 2000 ml，差 580 ml</p>
+              <p class="quota" id="protectQuota">本月还剩 1 张补签卡</p>
+            </div>
+            <button class="act" id="protectBtn">补签</button>
+          </div>
+
+          <div class="ring-wrap">
+            <svg width="186" height="186" viewBox="0 0 200 200">
+              <circle cx="100" cy="100" r="82" fill="none" stroke="var(--muted)" stroke-width="14"/>
+              <circle cx="100" cy="100" r="82" fill="none" stroke="url(#g1)" stroke-width="14" stroke-linecap="round"
+                stroke-dasharray="515.2" stroke-dashoffset="72" transform="rotate(-90 100 100)"/>
+            </svg>
+            <div class="ring-center">
+              <span class="num">1720</span><span class="of">/ 2000 ml</span>
+              <span class="state">还差 280 ml</span>
+            </div>
+          </div>
+
+          <div class="cups">
+            <button class="cup" data-amount="200"><span class="top"><span class="ico">💧</span><span class="plus">＋</span></span>
+              <span><span class="amt">+200<small>ml</small></span><span class="name">一小杯</span></span></button>
+            <button class="cup" data-amount="300"><span class="top"><span class="ico">💧</span><span class="plus">＋</span></span>
+              <span><span class="amt">+300<small>ml</small></span><span class="name">一杯</span></span></button>
+            <button class="cup" data-amount="400"><span class="top"><span class="ico">🥤</span><span class="plus">＋</span></span>
+              <span><span class="amt">+400<small>ml</small></span><span class="name">一大杯</span></span></button>
+            <button class="cup" data-amount="500"><span class="top"><span class="ico">🥤</span><span class="plus">＋</span></span>
+              <span><span class="amt">+500<small>ml</small></span><span class="name">一整瓶</span></span></button>
+          </div>
+        </div>
+
+        <div class="tabbar">
+          <span class="tab on">💧<span>今天</span></span>
+          <span class="tab">🔔<span>提醒</span></span>
+          <span class="tab">📊<span>数据</span></span>
+          <span class="tab">👤<span>我的</span></span>
+        </div>
+      </div>
+    </div>
+    <figcaption class="cap">
+      <span class="tag">新增</span>
+      <h3>3. 断连保护（补签）</h3>
+      <p>streak 真正的流失点不是「没达标」，而是「断了之后不想再打开」。给一次挽回机会：每月 1 张补签卡，可补最近 3 天里缺的那一天，只修连续天数、不写入饮水量。这是整套里留存杠杆最大的一项。</p>
+    </figcaption>
+  </figure>
+
+  <!-- ============ 4. 里程碑解锁 ============ -->
+  <figure class="slot">
+    <div class="phone">
+      <div class="screen">
+        <div class="statusbar">
+          <span>9:41</span>
+          <span class="right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="battery"></span></span>
+        </div>
+        <div class="view" style="opacity:.35;pointer-events:none">
+          <div class="app-head">
+            <p class="brand">Shui · 饮水提醒</p>
+            <div class="row">
+              <h2>今天</h2>
+              <div class="meta"><span class="pill"><span class="flame">🔥</span>30 天</span><span class="date">11月27日 周四</span></div>
+            </div>
+            <p class="sub">每杯都算数，慢慢喝就好</p>
+          </div>
+          <div class="ring-wrap">
+            <svg width="186" height="186" viewBox="0 0 200 200">
+              <circle cx="100" cy="100" r="82" fill="none" stroke="var(--muted)" stroke-width="14"/>
+              <circle cx="100" cy="100" r="82" fill="none" stroke="url(#g1)" stroke-width="14" stroke-linecap="round"
+                stroke-dasharray="515.2" stroke-dashoffset="0" transform="rotate(-90 100 100)"/>
+            </svg>
+            <div class="ring-center">
+              <span class="num">2000</span><span class="of">/ 2000 ml</span>
+              <span class="state ok">已达标</span>
+            </div>
+          </div>
+          <div class="block" style="height:96px"></div>
+        </div>
+
+        <div class="dimmed"></div>
+
+        <div class="banner show" id="banner1">
+          <span class="medal">🏅</span>
+          <div>
+            <p class="bt" style="margin:0">解锁「30 天」里程碑</p>
+            <p class="bs" style="margin:2px 0 0">连续达标一个月，最长纪录已刷新</p>
+          </div>
+          <span class="gogo">查看</span>
+        </div>
+
+        <div class="sheet">
+          <div class="handle"></div>
+          <h3>连续达标</h3>
+          <p class="desc">每天达到目标即算一天；今天还没达标不算断，昨天没达标才归零。</p>
+          <div class="big-num"><span class="n">30</span><span class="u">天</span><span style="font-size:12px;color:#f97316;margin-bottom:5px">🔥</span></div>
+          <p class="best">最长纪录 30 天 · 已是你的最高值</p>
+          <div class="miles">
+            <div class="mile on"><p class="d">7 天</p><p class="s">已解锁</p></div>
+            <div class="mile on"><p class="d">30 天</p><p class="s">已解锁</p></div>
+            <div class="mile"><p class="d">100 天</p><p class="s">未解锁</p></div>
+          </div>
+          <div class="progress" style="margin-top:12px"><i style="width:30%"></i></div>
+          <div class="next-line"><span>下一个里程碑 100 天</span><span>还差 70 天</span></div>
+        </div>
+
+        <div class="tabbar" style="opacity:.35">
+          <span class="tab on">💧<span>今天</span></span>
+          <span class="tab">🔔<span>提醒</span></span>
+          <span class="tab">📊<span>数据</span></span>
+          <span class="tab">👤<span>我的</span></span>
+        </div>
+      </div>
+    </div>
+    <figcaption class="cap">
+      <span class="tag">改造</span>
+      <h3>4. 里程碑解锁</h3>
+      <p>现在只有一条 toast。改成从顶部滑入的横幅（2 秒后自动收起），点「查看」进 streak 面板；面板把「已解锁 / 还差多少」讲清楚，并用最长纪录做对照，比单纯一个数字更有意义。</p>
+    </figcaption>
+  </figure>
+
+  <!-- ============ 5. 小组件 + 通知 ============ -->
+  <figure class="slot">
+    <div class="phone">
+      <div class="screen">
+        <div class="homescreen">
+          <div class="clock">
+            <p class="t" style="margin:0">09:41</p>
+            <p class="d" style="margin:2px 0 0">周四 11月27日</p>
+          </div>
+
+          <div class="widget">
+            <div class="whead">
+              <span class="wbrand">Shui</span>
+              <span class="wstreak">🔥 12 天</span>
+            </div>
+            <div class="wbody">
+              <svg width="58" height="58" viewBox="0 0 200 200" style="flex:0 0 auto">
+                <circle cx="100" cy="100" r="82" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="16"/>
+                <circle cx="100" cy="100" r="82" fill="none" stroke="#7dd3fc" stroke-width="16" stroke-linecap="round"
+                  stroke-dasharray="515.2" stroke-dashoffset="128.8" transform="rotate(-90 100 100)"/>
+              </svg>
+              <div>
+                <p class="wl" style="margin:0">1500<small>ml</small></p>
+                <p class="ws" style="margin:3px 0 0">还差 500 ml · 约 2 杯</p>
+              </div>
+            </div>
+            <div class="wbtns">
+              <button class="wbtn">+200</button>
+              <button class="wbtn">+300</button>
+              <button class="wbtn">+400</button>
+            </div>
+          </div>
+
+          <div class="notif">
+            <div class="nh"><span class="appdot"></span>Shui · 1 分钟前</div>
+            <p class="nt" style="margin:6px 0 0">该喝水了</p>
+            <p class="nb" style="margin:3px 0 0">距离目标还差 500 ml · 已连续 12 天，今天别断</p>
+            <div class="na"><span>+200 ml</span><span>+300 ml</span><span>稍后</span></div>
+          </div>
+
+          <div class="notif done">
+            <div class="nh"><span class="appdot"></span>Shui · 刚刚</div>
+            <p class="nt" style="margin:6px 0 0">今日目标已完成 ✅</p>
+            <p class="nb" style="margin:3px 0 0">连续 13 天 · 明天 09:00 继续</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <figcaption class="cap">
+      <span class="tag keep">保留推进</span>
+      <h3>5. 小组件与通知</h3>
+      <p>手机端真正该投入的地方：不打开 App 也能看到 streak 和进度，直接记水。通知正文带上「已连续 N 天」，达标通知写清「连续 N 天 · 明天几点继续」，把满足感推到锁屏。</p>
+    </figcaption>
+  </figure>
+
+</div>
+
+<div class="foot">
+  <div>
+    <h4>建议实施顺序</h4>
+    <ol>
+      <li>达标瞬间（第 2 屏）：已完成 —— 整屏庆祝 + 自动消退，纯前端。</li>
+      <li>小组件 / 通知带上 streak（第 5 屏）：已完成 —— 含补签日期口径。</li>
+      <li>里程碑横幅（第 4 屏）：已完成 —— 复用 <code>streak.milestone</code> 通道。</li>
+      <li>补签（第 3 屏）：已完成 —— 每月 1 张、可补最近 3 天，Rust 侧只记日期。</li>
+    </ol>
+  </div>
+  <div>
+    <h4>明确不做</h4>
+    <p>等级、金币、商店、皮肤、每日签到、排行榜、好友、宠物养成、抽卡。理由一致：需要用户停留、内容成本随语言数翻倍、与「无广告无账号」的定位冲突，且可能触发 Play 的家庭政策。</p>
+  </div>
+</div>
+
+<script>
+  var root = document.documentElement;
+  var btn = document.getElementById('themeBtn');
+  var label = document.getElementById('themeLabel');
+  btn.addEventListener('click', function () {
+    var dark = root.getAttribute('data-theme') === 'dark';
+    root.setAttribute('data-theme', dark ? 'light' : 'dark');
+    label.textContent = dark ? '浅色' : '深色';
+  });
+
+  /* ---- 第 1 屏：点杯量卡 → 进度增长，达标触发庆祝层 ---- */
+  var total = 1500, goal = 2000;
+  var CIRC = 2 * Math.PI * 82;
+  var numEl = document.getElementById('num1');
+  var arcEl = document.getElementById('arc1');
+  var stateEl = document.getElementById('state1');
+  var lineEl = document.getElementById('goalLine1');
+  var pulseEl = document.getElementById('ringPulse1');
+  var celebrate = document.getElementById('celebrate1');
+  var celebrateTimer = null;
+
+  function render() {
+    var shown = Math.min(total, goal);
+    numEl.textContent = total;
+    arcEl.style.strokeDashoffset = CIRC * (1 - shown / goal);
+    var rest = Math.max(goal - total, 0);
+    if (rest === 0) {
+      stateEl.textContent = '已达标';
+      stateEl.classList.add('ok');
+      lineEl.textContent = '今天已经够了，不用勉强';
+    } else {
+      stateEl.textContent = '还差 ' + rest + ' ml';
+      lineEl.textContent = '大约再喝 ' + Math.ceil(rest / 300) + ' 杯就达标';
+    }
+  }
+
+  function pulse() {
+    pulseEl.classList.remove('play');
+    void pulseEl.offsetWidth;
+    pulseEl.classList.add('play');
+  }
+
+  function showCelebrate() {
+    celebrate.classList.add('show');
+    if (celebrateTimer) clearTimeout(celebrateTimer);
+    celebrateTimer = setTimeout(hideCelebrate, 2600);
+    if (navigator.vibrate) navigator.vibrate([12, 40, 18]);
+  }
+  function hideCelebrate() {
+    celebrate.classList.remove('show');
+    if (celebrateTimer) { clearTimeout(celebrateTimer); celebrateTimer = null; }
+  }
+  celebrate.addEventListener('click', hideCelebrate);
+
+  document.querySelectorAll('#cups1 .cup').forEach(function (cup) {
+    cup.addEventListener('click', function () {
+      var amount = Number(cup.dataset.amount);
+      if (total >= goal) { total = 1500; render(); }
+      var before = total;
+      total += amount;
+      render();
+      pulse();
+      cup.classList.remove('playing');
+      void cup.offsetWidth;
+      cup.classList.add('playing');
+      setTimeout(function () { cup.classList.remove('playing'); }, 1450);
+      if (before < goal && total >= goal) setTimeout(showCelebrate, 260);
+    });
+  });
+  render();
+
+  /* ---- 第 3 屏：补签 ---- */
+  var protect = document.getElementById('protect1');
+  var protectBtn = document.getElementById('protectBtn');
+  protectBtn.addEventListener('click', function () {
+    protect.classList.add('saved');
+    document.getElementById('protectTitle').textContent = '昨天已补上';
+    document.getElementById('protectDesc').innerHTML = '连续 12 天保住了。<br>今天再达标就是第 13 天。';
+    document.getElementById('protectQuota').textContent = '本月补签卡已用完，下月 1 日恢复';
+    protectBtn.remove();
+  });
+
+  /* ---- 第 4 屏：重播横幅 ---- */
+  var banner = document.getElementById('banner1');
+  banner.style.cursor = 'pointer';
+  banner.addEventListener('click', function () {
+    banner.classList.remove('show');
+    void banner.offsetWidth;
+    banner.classList.add('show');
+  });
+</script>
+</body>
+</html>

@@ -1,7 +1,11 @@
+import { normalizeDrinkType, type DrinkType } from "./drink-types";
+
 export interface DrinkEntry {
   requestId?: string;
   amount: number;
   timestamp: string;
+  /** 饮品类型；旧记录没有该字段，归一化后一律为 water。 */
+  type: DrinkType;
 }
 
 export interface DrinkDayRecord {
@@ -57,6 +61,7 @@ export function normalizeDrinkDay(
           ...(typeof entry.requestId === "string" ? { requestId: entry.requestId } : {}),
           amount: Number(entry.amount),
           timestamp: entry.timestamp,
+          type: normalizeDrinkType(entry.type),
         }))
       : [],
   };

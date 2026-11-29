@@ -51,6 +51,9 @@ key.properties
 # Firebase CLI 本地缓存（部署时自动生成）
 /.firebase/
 
+# 本地打包输出（apk/dmg 验证用，不入库）
+/release-out/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

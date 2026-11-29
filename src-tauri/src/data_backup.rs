@@ -1,4 +1,5 @@
 use crate::drink_store::{History, WRITER};
+use crate::localization::{format_message, t};
 use chrono::{DateTime, Local, NaiveDate};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -88,7 +89,7 @@ impl Pending {
         operation: impl FnOnce(&Days) -> Result<ImportReceipt, String>,
     ) -> Result<ImportReceipt, String> {
         if self.token != token {
-            return Err("预览已失效，请重新选择文件".into());
+            return Err(t("err.preview_stale").into());
         }
         if let Some(receipt) = &self.receipt {
             return Ok(ImportReceipt {
@@ -127,9 +128,9 @@ fn add_id(ids: &mut HashSet<String>, value: &Value) -> Result<(), String> {
     let id = value
         .as_str()
         .filter(|id| !id.is_empty() && id.len() <= 160 && id.is_ascii())
-        .ok_or("备份包含无效的记录标识")?;
+        .ok_or(t("err.backup_invalid_id"))?;
     if !ids.insert(id.to_owned()) {
-        return Err("备份包含重复或已撤销的记录标识".into());
+        return Err(t("err.backup_duplicate_id").into());
     }
     Ok(())
 }
@@ -138,36 +139,47 @@ fn validate_days(days: &Days) -> Result<HashSet<String>, String> {
     let mut ids = HashSet::new();
     for (key, value) in days {
         if !valid_date(key) {
-            return Err(format!("无效的记录日期：{key}"));
+            return Err(format_message(t("err.invalid_date"), &[("key", key.to_string())]));
         }
         if number(value).is_some() {
             continue;
         }
         if value["schemaVersion"] != 1 {
-            return Err(format!("{key} 的记录格式不受支持"));
+            return Err(format_message(
+                t("err.unsupported_entry_format"),
+                &[("key", key.to_string())],
+            ));
         }
-        let total = number(&value["total"]).ok_or("备份包含无效的每日总量")?;
+        let total = number(&value["total"]).ok_or(t("err.backup_invalid_total"))?;
         if number(&value["goal"]).filter(|n| *n > 0).is_none() {
-            return Err("备份包含无效的历史目标".into());
+            return Err(t("err.backup_invalid_goal").into());
         }
-        let entries = value["entries"].as_array().ok_or("备份缺少逐笔记录列表")?;
+        let entries = value["entries"]
+            .as_array()
+            .ok_or(t("err.backup_missing_entries"))?;
         let mut sum = 0_u64;
         for entry in entries {
             let amount = number(&entry["amount"])
                 .filter(|n| *n > 0)
-                .ok_or("备份包含无效的单次饮水量")?;
-            sum = sum.checked_add(amount).ok_or("备份饮水量超出范围")?;
-            let timestamp = entry["timestamp"].as_str().ok_or("备份缺少记录时间")?;
-            DateTime::parse_from_rfc3339(timestamp).map_err(|_| "备份包含无效的记录时间")?;
+                .ok_or(t("err.backup_invalid_amount"))?;
+            sum = sum.checked_add(amount).ok_or(t("err.backup_amount_out_of_range"))?;
+            let timestamp = entry["timestamp"].as_str().ok_or(t("err.backup_missing_timestamp"))?;
+            DateTime::parse_from_rfc3339(timestamp).map_err(|_| t("err.backup_invalid_timestamp"))?;
             if let Some(id) = entry.get("requestId") {
                 add_id(&mut ids, id)?;
             }
         }
         if sum > total {
-            return Err(format!("{key} 的逐笔水量超过每日总量"));
+            return Err(format_message(
+                t("err.backup_entries_exceed_total"),
+                &[("key", key.to_string())],
+            ));
         }
         if let Some(revoked) = value.get("revokedRequestIds") {
-            for id in revoked.as_array().ok_or("备份撤销标识格式错误")? {
+            for id in revoked
+                .as_array()
+                .ok_or(t("err.backup_invalid_revoked"))?
+            {
                 add_id(&mut ids, id)?;
             }
         }
@@ -177,17 +189,17 @@ fn validate_days(days: &Days) -> Result<HashSet<String>, String> {
 
 fn parse_backup(bytes: &[u8]) -> Result<Backup, String> {
     if bytes.len() as u64 > MAX_BYTES {
-        return Err("备份文件不能超过 16 MB".into());
+        return Err(t("err.backup_too_large").into());
     }
     let backup: Backup =
         serde_json::from_slice(bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes))
-            .map_err(|_| "文件不是有效的 Shui JSON 备份")?;
+            .map_err(|_| t("err.not_shui_backup"))?;
     if backup.format != FORMAT || backup.version != 1 {
-        return Err("不支持此备份格式或版本".into());
+        return Err(t("err.unsupported_backup_version").into());
     }
-    DateTime::parse_from_rfc3339(&backup.exported_at).map_err(|_| "备份生成时间无效")?;
+    DateTime::parse_from_rfc3339(&backup.exported_at).map_err(|_| t("err.invalid_exported_at"))?;
     if backup.drink_history.is_empty() {
-        return Err("备份中没有饮水记录".into());
+        return Err(t("err.backup_empty").into());
     }
     validate_days(&backup.drink_history)?;
     Ok(backup)
@@ -210,12 +222,12 @@ fn merge_missing(current: &Days, incoming: &Days) -> Result<(Days, ImportReceipt
         result.imported_days += 1;
         let amount = number(value)
             .or_else(|| number(&value["total"]))
-            .ok_or("备份包含无效的每日总量")?;
+            .ok_or(t("err.backup_invalid_total"))?;
         result.imported_amount = result
             .imported_amount
             .checked_add(amount)
             .filter(|n| *n <= MAX_NUMBER)
-            .ok_or("导入总量超出范围")?;
+            .ok_or(t("err.import_total_out_of_range"))?;
     }
     // Validate the union too: a missing day can still carry an ID already used
     // or revoked on another date. Never resurrect those requests by importing.
@@ -226,12 +238,12 @@ fn merge_missing(current: &Days, incoming: &Days) -> Result<(Days, ImportReceipt
 fn read_limited(path: &Path) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     File::open(path)
-        .map_err(|e| format!("无法读取文件：{e}"))?
+        .map_err(|e| format_message(t("err.read_file_failed"), &[("error", e.to_string())]))?
         .take(MAX_BYTES + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| format!("读取文件失败：{e}"))?;
+        .map_err(|e| format_message(t("err.read_file_failed"), &[("error", e.to_string())]))?;
     if bytes.len() as u64 > MAX_BYTES {
-        return Err("备份文件不能超过 16 MB".into());
+        return Err(t("err.backup_too_large").into());
     }
     Ok(bytes)
 }
@@ -240,8 +252,9 @@ fn atomic_write_with(
     path: &Path,
     write: impl FnOnce(&mut File) -> std::io::Result<()>,
 ) -> Result<(), String> {
-    let parent = path.parent().ok_or("文件位置无效")?;
-    fs::create_dir_all(parent).map_err(|e| format!("无法创建目录：{e}"))?;
+    let parent = path.parent().ok_or(t("err.invalid_file_location"))?;
+    fs::create_dir_all(parent)
+        .map_err(|e| format_message(t("err.mkdir_failed"), &[("error", e.to_string())]))?;
     let mut temporary = None;
     for _ in 0..32 {
         let candidate = parent.join(format!(
@@ -265,17 +278,24 @@ fn atomic_write_with(
             }
             // A crash can leave an old temp file; do not overwrite or remove it.
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(format!("无法创建临时文件：{error}")),
+            Err(error) => {
+                return Err(format_message(
+                    t("err.temp_create_failed"),
+                    &[("error", error.to_string())],
+                ))
+            }
         }
     }
-    let (temp, mut file) = temporary.ok_or("无法创建独立的临时文件，请重试")?;
+    let (temp, mut file) = temporary.ok_or(t("err.temp_unique_failed"))?;
     let _cleanup = scopeguard::guard(temp.clone(), |path| {
         let _ = fs::remove_file(path);
     });
     let written = write(&mut file).and_then(|_| file.sync_all());
     drop(file);
-    written.map_err(|e| format!("写入失败，原文件未替换：{e}"))?;
-    fs::rename(&temp, path).map_err(|e| format!("替换文件失败，原文件未修改：{e}"))?;
+    written
+        .map_err(|e| format_message(t("err.write_replace_failed"), &[("error", e.to_string())]))?;
+    fs::rename(&temp, path)
+        .map_err(|e| format_message(t("err.replace_failed"), &[("error", e.to_string())]))?;
     Ok(())
 }
 
@@ -289,7 +309,7 @@ fn check_export_path(selected: &Path, protected: &[std::path::PathBuf]) -> Resul
         .iter()
         .any(|path| fs::canonicalize(path).unwrap_or_else(|_| path.clone()) == resolved)
     {
-        return Err("不能覆盖应用正在使用的数据文件，请选择其他位置".into());
+        return Err(t("err.overwrite_active_file").into());
     }
     Ok(())
 }
@@ -298,18 +318,18 @@ fn persist_import(path: &Path, current: &Days, merged: &Days) -> Result<(), Stri
     // Store's loader ignores malformed-file errors. Protect unreadable or stale
     // on-disk data instead of replacing it with a possibly empty cache.
     let disk: Days = match fs::read(path) {
-        Ok(bytes) => {
-            serde_json::from_slice(&bytes).map_err(|_| "本地记录文件无法解析，导入已停止")?
-        }
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| t("err.local_parse_failed"))?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Days::new(),
-        Err(e) => return Err(format!("无法读取本地记录：{e}")),
+        Err(e) => {
+            return Err(format_message(t("err.local_read_failed"), &[("error", e.to_string())]))
+        }
     };
     if &disk != current {
-        return Err("本地记录已发生变化，请重启应用后重试".into());
+        return Err(t("err.local_changed").into());
     }
     let bytes = serde_json::to_vec(merged).map_err(|e| e.to_string())?;
     if bytes.len() as u64 > MAX_BYTES {
-        return Err("合并后的记录超过 16 MB，导入已停止".into());
+        return Err(t("err.merged_too_large").into());
     }
     atomic_write(path, &bytes)
 }
@@ -340,11 +360,11 @@ fn apply_import(
 
 /// 生成备份字节。桌面走系统保存对话框，Android 走 SAF 分享，共用同一份数据口径。
 pub fn build_backup_bytes(app_handle: &AppHandle) -> Result<Vec<u8>, String> {
-    let _writer = WRITER.lock().map_err(|_| "饮水数据暂不可用")?;
+    let _writer = WRITER.lock().map_err(|_| t("err.store_unavailable"))?;
     let store = app_handle.store(HISTORY).map_err(|e| e.to_string())?;
     let days = snapshot(store.as_ref());
     if days.is_empty() {
-        return Err("还没有可备份的饮水记录".into());
+        return Err(t("err.nothing_to_backup").into());
     }
     validate_days(&days)?;
     let bytes = serde_json::to_vec_pretty(&Backup {
@@ -355,7 +375,7 @@ pub fn build_backup_bytes(app_handle: &AppHandle) -> Result<Vec<u8>, String> {
     })
     .map_err(|e| e.to_string())?;
     if bytes.len() as u64 > MAX_BYTES {
-        return Err("备份超过 16 MB，暂不支持导出".into());
+        return Err(t("err.export_too_large").into());
     }
     Ok(bytes)
 }
@@ -393,7 +413,7 @@ pub async fn export_drink_backup(app_handle: AppHandle) -> Result<Option<String>
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn preview_drink_import(app_handle: AppHandle) -> Result<Option<ImportPreview>, String> {
-    *PENDING.lock().map_err(|_| "导入状态不可用")? = None;
+    *PENDING.lock().map_err(|_| t("err.import_state_unavailable"))? = None;
     let file = app_handle
         .dialog()
         .file()
@@ -415,7 +435,7 @@ pub fn preview_backup_from_path(
 ) -> Result<Option<ImportPreview>, String> {
     let backup = parse_backup(&read_limited(&path)?)?;
     let (_, result) = {
-        let _writer = WRITER.lock().map_err(|_| "饮水数据暂不可用")?;
+        let _writer = WRITER.lock().map_err(|_| t("err.store_unavailable"))?;
         let store = app_handle.store(HISTORY).map_err(|e| e.to_string())?;
         merge_missing(&snapshot(store.as_ref()), &backup.drink_history)?
     };
@@ -444,7 +464,7 @@ pub fn preview_backup_from_path(
         first_date: backup.drink_history.keys().next().unwrap().clone(),
         last_date: backup.drink_history.keys().next_back().unwrap().clone(),
     };
-    *PENDING.lock().map_err(|_| "导入状态不可用")? = Some(Pending {
+    *PENDING.lock().map_err(|_| t("err.import_state_unavailable"))? = Some(Pending {
         token,
         backup,
         receipt: None,
@@ -457,10 +477,10 @@ pub async fn confirm_drink_import(
     app_handle: AppHandle,
     token: String,
 ) -> Result<ImportReceipt, String> {
-    let mut pending = PENDING.lock().map_err(|_| "导入状态不可用")?;
-    let pending = pending.as_mut().ok_or("预览已失效，请重新选择文件")?;
+    let mut pending = PENDING.lock().map_err(|_| t("err.import_state_unavailable"))?;
+    let pending = pending.as_mut().ok_or(t("err.preview_stale"))?;
     pending.confirm(&token, |incoming| {
-        let _writer = WRITER.lock().map_err(|_| "饮水数据暂不可用")?;
+        let _writer = WRITER.lock().map_err(|_| t("err.store_unavailable"))?;
         let store = app_handle.store(HISTORY).map_err(|e| e.to_string())?;
         let path = tauri_plugin_store::resolve_store_path(&app_handle, HISTORY)
             .map_err(|e| e.to_string())?;
@@ -737,11 +757,11 @@ mod tests {
         )
         .unwrap();
         assert!(
-            !record(&store, 100, "manual:one", 1000, now())
+            !record(&store, 100, "manual:one", "water", 1000, now())
                 .unwrap()
                 .added
         );
-        assert!(record(&store, 100, "manual:revoked", 1000, now()).is_err());
+        assert!(record(&store, 100, "manual:revoked", "water", 1000, now()).is_err());
     }
 
     #[test]
@@ -779,7 +799,7 @@ mod tests {
         let date = now().format("%Y%m%d").to_string();
         apply_import(&store, &Days::from([(date.clone(), day())]), |_| Ok(())).unwrap();
         assert_eq!(
-            record(&store, 50, "new-after-import", 1500, now())
+            record(&store, 50, "new-after-import", "water", 1500, now())
                 .unwrap()
                 .total,
             950
@@ -841,7 +861,7 @@ mod tests {
                     )
                     .unwrap();
                 } else {
-                    record(store.as_ref(), 50, &format!("concurrent-{i}"), 1000, now()).unwrap();
+                    record(store.as_ref(), 50, &format!("concurrent-{i}"), "water", 1000, now()).unwrap();
                 }
             }));
         }

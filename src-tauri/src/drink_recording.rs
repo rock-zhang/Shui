@@ -1,4 +1,5 @@
-use crate::drink_store::{save_drink, History, Receipt, WRITER};
+use crate::drink_store::{save_drink_with_type, History, Receipt, WRITER};
+use crate::localization::{format_message, t};
 use serde::Serialize;
 use serde_json::json;
 use tauri_plugin_store::StoreExt;
@@ -10,27 +11,27 @@ pub struct UndoReceipt {
 }
 
 fn undo<S: History>(store: &S, date: &str, request_id: &str) -> Result<UndoReceipt, String> {
-    let _guard = WRITER.lock().map_err(|_| "饮水写入暂不可用")?;
+    let _guard = WRITER.lock().map_err(|_| t("err.write_unavailable"))?;
     if date.len() != 8
         || !date.bytes().all(|b| b.is_ascii_digit())
         || request_id.is_empty()
         || request_id.len() > 160
         || !request_id.is_ascii()
     {
-        return Err("无效的记录标识".into());
+        return Err(t("err.invalid_request_id").into());
     }
-    let previous = store.get(date).ok_or("记录不存在")?;
+    let previous = store.get(date).ok_or(t("err.record_not_found"))?;
     if previous["schemaVersion"] != 1 || !previous["entries"].is_array() {
-        return Err("旧版总量或未知格式不能逐笔撤销".into());
+        return Err(t("err.legacy_total_undo").into());
     }
-    let total = previous["total"].as_u64().ok_or("无效的饮水总量")?;
+    let total = previous["total"].as_u64().ok_or(t("err.invalid_total"))?;
     let mut next = previous.clone();
     if next.get("revokedRequestIds").is_none() {
         next["revokedRequestIds"] = json!([]);
     }
     let revoked = next["revokedRequestIds"]
         .as_array_mut()
-        .ok_or("撤销记录格式错误")?;
+        .ok_or(t("err.invalid_undo_format"))?;
     if revoked.iter().any(|id| id.as_str() == Some(request_id)) {
         return Ok(UndoReceipt {
             total,
@@ -46,22 +47,22 @@ fn undo<S: History>(store: &S, date: &str, request_id: &str) -> Result<UndoRecei
         .map(|(i, _)| i)
         .collect();
     if matches.len() != 1 {
-        return Err("记录不存在或标识不唯一，原数据未修改".into());
+        return Err(t("err.record_not_unique").into());
     }
     let index = matches[0];
     let amount = entries[index]["amount"]
         .as_u64()
         .filter(|n| *n > 0)
-        .ok_or("无效的饮水量")?;
+        .ok_or(t("err.invalid_amount"))?;
     let total = total
         .checked_sub(amount)
-        .ok_or("饮水总量不一致，原数据未修改")?;
+        .ok_or(t("err.total_mismatch"))?;
     entries.remove(index);
     next["total"] = json!(total);
     store.set(date, next);
     if let Err(error) = store.save() {
         store.set(date, previous);
-        return Err(format!("撤销保存失败，请重试：{error}"));
+        return Err(format_message(t("err.undo_save_failed"), &[("error", error)]));
     }
     Ok(UndoReceipt {
         total,
@@ -90,10 +91,10 @@ mod tests {
         let store = Memory::default();
         let date = now().format("%Y%m%d").to_string();
         store.set(&date, json!(800));
-        record(&store, 200, "one", 1000, now()).unwrap();
+        record(&store, 200, "one", "water", 1000, now()).unwrap();
         assert_eq!(undo(&store, &date, "one").unwrap().total, 800);
         assert!(!undo(&store, &date, "one").unwrap().undone);
-        assert!(record(&store, 200, "one", 1000, now() + chrono::Duration::days(1)).is_err());
+        assert!(record(&store, 200, "one", "water", 1000, now() + chrono::Duration::days(1)).is_err());
         let saved = store.get(&date).unwrap();
         assert_eq!(saved["goal"], 1000);
         assert_eq!(saved["entries"], json!([]));
@@ -101,9 +102,9 @@ mod tests {
         // A fresh store instance models reload of the persisted tombstone.
         let reloaded = Memory::default();
         reloaded.set(&date, saved);
-        assert!(record(&reloaded, 200, "one", 1000, now()).is_err());
+        assert!(record(&reloaded, 200, "one", "water", 1000, now()).is_err());
         assert_eq!(
-            record(&reloaded, 100, "new", 1000, now()).unwrap().total,
+            record(&reloaded, 100, "new", "water", 1000, now()).unwrap().total,
             900
         );
     }
@@ -112,7 +113,7 @@ mod tests {
     fn failed_undo_restores_data_and_can_retry() {
         let store = Memory::default();
         let date = now().format("%Y%m%d").to_string();
-        record(&store, 200, "one", 1000, now()).unwrap();
+        record(&store, 200, "one", "water", 1000, now()).unwrap();
         let before = store.get(&date);
         store.fail.store(true, Ordering::SeqCst);
         assert!(undo(&store, &date, "one").is_err());
@@ -125,7 +126,7 @@ mod tests {
     fn concurrent_undo_and_add_do_not_double_subtract_or_lose_updates() {
         let store = Arc::new(Memory::default());
         let date = now().format("%Y%m%d").to_string();
-        record(store.as_ref(), 200, "one", 1000, now()).unwrap();
+        record(store.as_ref(), 200, "one", "water", 1000, now()).unwrap();
         let threads: Vec<_> = (0..20)
             .map(|i| {
                 let store = store.clone();
@@ -134,7 +135,7 @@ mod tests {
                     if i % 2 == 0 {
                         usize::from(undo(store.as_ref(), &date, "one").unwrap().undone)
                     } else {
-                        record(store.as_ref(), 50, &format!("new-{i}"), 1000, now()).unwrap();
+                        record(store.as_ref(), 50, &format!("new-{i}"), "water", 1000, now()).unwrap();
                         0
                     }
                 })
@@ -174,12 +175,22 @@ pub async fn record_drink(
     app_handle: tauri::AppHandle,
     amount: u64,
     request_id: String,
+    drink_type: Option<String>,
 ) -> Result<Receipt, String> {
     if request_id.is_empty() || request_id.len() > 128 || !request_id.is_ascii() {
-        return Err("无效的请求标识".into());
+        return Err(t("err.invalid_request_id").into());
     }
+    // 未传或传空按水处理：桌面/移动端旧版本前端仍可直接调用。
+    let drink_type = drink_type
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "water".into());
     #[allow(unused_mut)]
-    let mut receipt = save_drink(&app_handle, amount, &format!("manual:{request_id}"))?;
+    let mut receipt = save_drink_with_type(
+        &app_handle,
+        amount,
+        &format!("manual:{request_id}"),
+        &drink_type,
+    )?;
     // 实际新增一笔才重置节奏；requestId 幂等命中（重复点同一按钮）不动闹钟，
     // 否则连点会把「预计下一杯」无限往后推。
     #[cfg(target_os = "android")]

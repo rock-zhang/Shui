@@ -1,88 +1,107 @@
-# 安卓桌面小组件（待实现）
+# 安卓桌面小组件（已实现）
 
-> 状态：设计已确认方向，尚未开发。后续有空按本文档的清单实现。
+> 2026-11-25 按设计稿重做三档布局与渲染，替换首版实现。真机观感项见文末验收清单。
 
 ## 目标
 
 在安卓桌面提供 Shui 的饮水小组件，围绕「今日进度 + 快捷记录 + 下一杯」三件事，复用今日页与通知栏已有的口径，不引入第二套数据来源。
 
-## 设计稿
-
-三档尺寸，主推 4×2：
+## 三档尺寸
 
 | 尺寸 | 内容 | 定位 |
 |---|---|---|
-| **4×2**（主推） | 进度环 + 今日总量 / 目标 + 下一杯时间 + `+50/+100/+200` | 信息完整 |
-| **2×2** | 大进度环 + 总量 / 目标 + 下一杯时间 | 只占一格，看进度 |
-| **4×1** | 水滴图标 + 总量 + 细进度条 + `+100/+200` | 极简横条，不挡桌面 |
+| **4×2**（主推） | 左：今日 + 总量大字 + 还差 + 目标 + 下一杯；右：贴边进度环（百分比）；底部 `+50/+100/+200` | 信息完整 |
+| **2×2** | 顶部「今日」+ 状态徽章 / 水滴 + 大进度环（百分比 + 已喝/目标）+ 下一杯 | 只占一格，看进度 |
+| **4×1** | 水滴 + 今日总量 + 细进度条 + `+100/+200` | 极简横条，不挡桌面 |
 
 视觉要点：
 
 - 品牌水蓝：亮色 `#0EA5E9`，深色 `#38BDF8`；进度环轨道用中性灰。
-- 达标时环变绿（`#10B981`）并显示「已达成」徽章。
-- 小组件跟随**系统**深浅色，而不是 App 内手动选择的主题——App 深色 + 系统浅色时，桌面仍显示浅色。
-- 圆角、间距、字号按启动器实际 dp 适配（4×2 ≈ 250×110dp），预览图需提供 `targetCellWidth/Height`。
+- 达标时环变绿（`#10B981`）并显示「已达成」徽章；环封顶 100%，不显示 120%。
+- 小组件跟随**系统**深浅色（`values-night`），而不是 App 内手动选择的主题。
+- 快捷按钮为胶囊样式，中间档用水蓝描边强调；按钮文案只写 `+N`，窄屏不换行。
 
 ## 状态与边界
 
-- 三种主状态：进行中 / 已达标 / 提醒已暂停（灰环 + 「已暂停」）。
-- 跨天：快照带 `dateKey`，零点后首次渲染自动归零，不依赖闹钟。
+- 三种状态：进行中 / 已达标 / 提醒已暂停（灰环 + 「已暂停」）。
+  暂停只认 `isPaused`，系统通知开关关闭不算暂停。
+- 跨天：直接按 `yyyyMMdd` 读 store，跨天自然归零；系统 `updatePeriodMillis` 30 分钟兜底纠偏。
+- 未设置目标：环区隐藏，目标行显示「先设置每日目标」，不显示 0/0。
+- 暂停 / 达标时隐藏「下一杯」行，避免文案与真实排期矛盾。
 - 点击区域：整卡点击进今日页；`+` 按钮只记录，不拉起 App。
-- 未设置目标：显示「先设置每日目标」入口，不显示 0/0。
 
 ## 数据与刷新
 
 必须遵守项目已有的硬约束：**小组件不自己算下一次提醒时间**，只展示原生已排定的绝对时间。
 
-1. 快照：Rust 侧在记录饮水、保存配置、drain 通知记水后，把以下字段写入 SharedPreferences（或 `app_data_dir/widget_snapshot.json`）：
+1. 数据直读 `ReminderScheduler`，不额外落快照文件：
 
-   ```json
-   {
-     "dateKey": "20261118",
-     "todayTotal": 1200,
-     "goal": 1600,
-     "nextAt": 0,
-     "paused": false,
-     "goalReached": false,
-     "streak": 0
-   }
-   ```
+   - 今日总量 = store 落盘 + `pending_drinks.json` 队列（与通知进度同口径）；
+   - 目标 / 暂停 = `config` 配置快照；
+   - 下一杯 = `nextReminderAt` 的绝对时间戳。
 
-   `nextAt` 取原生 `ReminderScheduler.nextReminderAt()` 的绝对时间戳，与今日页「预计下一杯」同源。
+2. 下一杯只显示绝对时间（如「下一杯 15:40」），**不显示「还差 N 分钟」**：
+   静态小组件最长 30 分钟才刷新一次，相对时间必然过期。
 
-2. 刷新：仅在记录饮水、配置变更、跨天三个时机调用 `AppWidgetManager.updateAppWidget()`，**不做定时轮询**。
+3. 刷新时机（谁改数据谁刷新）：
 
-3. 快捷按钮：
-   - 点击后写入现有 `pending_drinks.json` 队列（与通知栏 Action 同一套结构），并做本地乐观累加，界面立即 +N。
-   - Rust 的 `drain_pending_drinks` 落库后写新快照，小组件再对齐。
-   - **已知取舍**：App 进程完全被杀时，点击只能排队，下次打开 App 才真正入库。推荐保持此行为（不拉起界面）；若要即时入库，需按钮拉起 App，代价是界面闪一下。
+   - App 内记水 / 撤销 / 通知回灌 → Rust `reanchor_after_drink` → `updateWidget` 命令；
+   - 配置变更（目标、暂停、快捷杯量）→ `saveConfig` → `updateAll`；
+   - 重排闹钟（`schedule`）、跳过提醒、开机重排 → `updateAll`；
+   - 通知 Action 记水、小组件按钮记水 → `updateAll`；
+   - App 冷启动 → `ReminderPlugin.load` 里 `updateAll`。
 
-4. 实现方式：传统 `RemoteViews` + Kotlin 侧 `Canvas.drawArc` 自绘进度环 Bitmap，不引入 Glance / Compose，控制包体与 ROM 兼容性。快捷按钮用 `PendingIntent` 指向 `BroadcastReceiver`，复用静默写队列逻辑。
+4. 快捷按钮：写入 `pending_drinks.json`（与通知 Action 同一条静默队列），
+   由 Rust drain 线程回灌 store。App 进程被杀时按钮仍可排队，下次打开 App 补记；
+   期间小组件显示的总量已含 pending，不会看起来「点了没反应」。
 
-## 待确认（实现前先定）
+5. 实现方式：传统 `RemoteViews` + Kotlin `Canvas.drawArc` 自绘进度环 Bitmap，
+   不引入 Glance / Compose。
 
-- [ ] 默认主推尺寸：4×2 / 2×2 / 4×1（建议 4×2，其余同时提供）
-- [ ] 快捷水量：固定 `50/100/200`（与通知栏一致）还是 `50/100/200/300`（与今日页一致）
-- [ ] 是否显示连续打卡天数（「连续 N 天」）
-- [ ] 4×1 是否保留 `+` 按钮，或只做纯展示
-- [ ] 达标后环是否封顶 100%（建议封顶 + 绿色对勾，不显示 120%）
+## 真机反馈记录
 
-## 实现清单
+- **2026-11-25 第一轮**：字偏小、留白多 → 只把 dp / sp 调大一档，未根治。
+- **2026-11-25 第二轮**：4×2 文字右侧空白大、字小、环小，2×2 同类问题。根因是结构性的，不是数值问题：
+  - 信息列占满剩余宽度，但文字全部 `wrap_content` 左对齐，右半截没人用；
+  - 环写死 66dp / 72dp，不跟格子高度走。
 
-- [ ] 定稿上述 5 个待确认项
-- [ ] 定义小组件快照结构，Rust 侧在记录 / 保存配置 / drain 后的统一出口写快照
-      （参考 `src-tauri/src/mobile.rs` 的 `schedule_payload`、`reanchor_after_drink`、`drain_pending_drinks`）
-- [ ] 新增 `DrinkWidgetProvider`（AppWidgetProvider）+ `widget_info.xml` + 三档布局与预览图
-- [ ] 自绘进度环 Bitmap（含达标绿、暂停灰、深色适配）
-- [ ] 快捷按钮 `BroadcastReceiver`：写 `pending_drinks.json` + 本地乐观累加 + 触发刷新
-- [ ] 整卡点击跳今日页；跨天自动归零
-- [ ] 在 `AndroidManifest.xml` 注册 provider（含 `android:exported="false"` 与 `APPWIDGET_UPDATE`）
-- [ ] 设置页「快捷方式」补一条添加指引（长按桌面 → 小组件 → 找到 Shui）
-- [ ] 验收：记录饮水后 1 秒内小组件同步；杀进程后点 `+` 再打开 App 能正确补记；零点后归零；深浅色与三种状态显示正确
+  改法：
+
+  - **4×2 环贴右、高度撑满主行**：容器 `wrap_content` × `match_parent`，ImageView 开 `adjustViewBounds` 让宽度跟着高度走。右侧宽度交给环，不再空着。
+  - **4×2 信息列每行两端对齐**：`今日 · 徽章` / `总量 · 还差` / `目标 · 下一杯`。`还差` 从目标行拆出来（新增词条 `widget.remaining`），放到总量大字同行右端。
+  - **环心只留百分比**（24sp）：总量已是左侧大字，不再重复一行小字。
+  - **2×2 环占满头行与尾行之间的全部高度**，头行「今日」左、水滴 / 徽章右。
+  - **环 Bitmap 按实例尺寸画**：`AppWidgetManager.OPTION_APPWIDGET_SIZES`（API 31+）取当前包围盒，扣掉按钮行 / 头尾行后作为直径；拿不到时退回经验值。每个实例单独出一套 RemoteViews，并实现 `onAppWidgetOptionsChanged` 在拖拽缩放后重画。
+
+  字号：4×2 今日 14sp / 总量 32sp / 还差 14sp / 目标 14sp / 下一杯 13sp / 环心 24sp / 按钮 14sp；2×2 今日 14sp / 百分比 24sp / 已喝目标 12sp / 下一杯 13sp。
+
+## 定稿记录
+
+- [x] 主推尺寸 **4×2**，三档（4×2 / 2×2 / 4×1）同时提供，各注册独立 provider
+- [x] 快捷水量沿用通知栏 `quickAmounts` 配置（升序前三档）；4×1 取最大两档
+- [x] 连续打卡天数：2026-11-28 起恢复展示（补签日期计入），4×2 与 2×2 头行橙色胶囊，通知副标题与达标正文同步展示
+- [x] 4×1 **保留** `+100/+200` 快捷按钮
+- [x] 达标封顶 100% + 绿色 + 「已达成」徽章
+- [x] 数据直读 `ReminderScheduler`，未引入第二份缓存文件
+
+## 验收清单
+
+- [x] Kotlin 编译通过（`:app:compileUniversalDebugKotlin`）
+- [x] 资源编译通过（`:app:processUniversalDebugResources`）
+- [x] 真机：4×2 第二轮排版在主流桌面（4×2 约 150-180dp 高）上环是否贴右撑满、右端无死空白（2026-11-26 验收通过）
+- [x] 真机：4×2 在 110dp 最小高度下不被裁切（尤其德语长文案）——总量行加高后比第一轮更容易裁，需要重点看
+- [x] 真机：拖拽缩放小组件后环按新尺寸重画、不发糊
+- [x] 真机：2×2 环内「已喝/目标」在窄屏不溢出
+- [x] 真机：深浅色切换、达标绿色、暂停灰环三种状态
+- [x] 真机：杀进程后点 `+`，再打开 App 能正确补记且总量不重复
+- [x] 真机：各启动器（MIUI / ColorOS / 原生）添加与缩放小组件
 
 ## 相关文件
 
-- 原生通知与静默记账：`src-tauri/gen/android/app/src/main/java/com/shui/app/ReminderReceiver.kt`
-- 原生插件（配置快照 / 排期）：`src-tauri/gen/android/app/src/main/java/com/shui/app/ReminderPlugin.kt`
-- Rust 侧 Android 桥接与 pending 队列：`src-tauri/src/mobile.rs`
-- 今日页视觉参考：`src/components/mobile/today-tab.tsx`
+- 渲染与状态机：`src-tauri/gen/android/app/src/main/java/com/shui/app/ShuiWidgetProvider.kt`
+- 进度环绘制：`src-tauri/gen/android/app/src/main/java/com/shui/app/WidgetRingRenderer.kt`
+- 布局：`res/layout/shui_widget.xml` / `shui_widget_small.xml` / `shui_widget_bar.xml`
+- 小组件描述：`res/xml/shui_widget_info*.xml`（清单注册在 `AndroidManifest.xml`）
+- 文案：`Localization.kt`（`widget.*` 九种语言）
+- 数据源与静默记账：`ReminderReceiver.kt`（`ReminderScheduler`）、`src-tauri/src/mobile.rs`
+- 今日页引导：`src/components/mobile/widget-guide-nudge.tsx`

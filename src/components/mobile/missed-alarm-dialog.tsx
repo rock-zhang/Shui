@@ -37,11 +37,20 @@ function clockLabel(ms: number, locale: string): string {
  * 国产 ROM 从多任务划掉 App 走 force-stop，会把本包所有 AlarmManager 闹钟
  * 一起清掉，此后一条都收不到；这个弹窗就是那次失败的唯一可见证据。
  */
-export function MissedAlarmDialog() {
+export function MissedAlarmDialog({
+  onVisibleChange,
+}: {
+  /** 把「是否正在弹窗」透出去，供评分弹窗等需要避让的时机判断。 */
+  onVisibleChange?: (visible: boolean) => void;
+} = {}) {
   const { t, locale } = useI18n();
   const { general, alert, hydrated } = useMobileConfig();
   const [open, setOpen] = useState(false);
   const [missedAt, setMissedAt] = useState(0);
+
+  useEffect(() => {
+    onVisibleChange?.(open);
+  }, [open, onVisibleChange]);
   // 当前弹窗对应的漏报时刻，供 close() 记确认用；不进 state，避免 close 依赖它重建。
   const currentAtRef = useRef(0);
   // 本会话已确认的时刻。只挡同一条，冷启动即失效，不会像旧 localStorage 方案

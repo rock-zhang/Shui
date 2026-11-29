@@ -26,8 +26,10 @@ Shui 是一个 Tauri + Next.js 的喝水提醒 App。本文件是公开/私有�
 
 ## 付费功能接入
 
-- 前端入口统一从 `@/pro` 的 `proModule` 读取；公开仓里它是 `null`。
-- 私有仓替换 `src/pro/index.ts` 并在构建时设置 `NEXT_PUBLIC_EDITION=pro`。
+- 前端入口统一从 `@/pro` 的 `proModule` 读取；公开仓里 `SyncCard` 是 `null`，
+  共享页面渲染公开的「升级 Pro」提示，不得直接 import `src/pro/` 实现。
+- 私有仓替换 `src/pro/index.ts` 并在构建时设置 `NEXT_PUBLIC_EDITION=pro`；
+  Pro 桌面版还需 Rust `--features pro` 才会注册同步命令。
 - `src/lib/edition.ts` 的 `isProEdition` 只用于展示，**不能做权益校验**；付费判定必须由服务端返回。
 - Rust 付费模块放私有仓 crate，公开仓只保留 stub/trait，避免引用不存在的依赖。
 
@@ -65,7 +67,9 @@ node scripts/version.mjs check
 
 - `src/app/` Next.js 路由（桌面设置页、反馈页）
 - `src/components/mobile/` Android 端界面
+- `src/pro/sync/` 跨设备同步（Firebase / presence / 主设备裁决，仅私有仓）
 - `src-tauri/src/` Rust 业务与原生能力
+- `src-tauri/crates/pro/` 付费同步内核（仅私有仓，`--features pro` 编译）
 - `src/lib/i18n/dictionaries/` 8 种语言词典，新增 key 必须全语言对齐
 
 ## 其他

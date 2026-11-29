@@ -24,6 +24,8 @@ import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
@@ -54,6 +56,9 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
     override fun load(webView: WebView) {
         super.load(webView)
         this.webView = webView
+        // 冷启动刷新小组件：跨天后桌面上的进度由这里第一时间纠偏，
+        // 不必等系统 updatePeriodMillis 的 30 分钟兜底唤醒。
+        WidgetViews.updateAll(activity)
         // 冷启动时 WebView 还没执行到 JS 的监听注册，延后一拍再投事件；
         // 即使这一步丢了，前端启动/恢复时还会主动查询 reminderPending。
         pendingIntent?.let { intent ->
@@ -133,6 +138,29 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /**
+     * Rust 侧水量变化后（App 内记水 / 撤销 / 通知回灌）刷新桌面小组件。
+     * 刷新是纯展示操作，失败不影响记账。
+     */
+    @Suppress("UNUSED_PARAMETER")
+    @Command
+    fun updateWidget(invoke: Invoke) {
+        WidgetViews.updateAll(activity)
+        invoke.resolve()
+    }
+
+    /**
+     * 桌面上是否已添加任意一个 Shui 小组件（4x2 或 2x2）。
+     * 供今日页「添加小组件」引导卡判断显隐——用户加完回到 App，卡片自动消失。
+     */
+    @Suppress("UNUSED_PARAMETER")
+    @Command
+    fun widgetStatus(invoke: Invoke) {
+        val payload = JSObject()
+        payload.put("installed", WidgetViews.anyInstalled(activity))
+        invoke.resolve(payload)
+    }
+
+    /**
      * Rust 前台计时到点后由原生裁决提醒通道：
      * 只有「App 在前台 + 亮屏 + 未锁屏」才允许 WebView 弹全屏，
      * 其余情况直接走通知，避免全屏页在解锁后才迟到弹出。
@@ -178,7 +206,7 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
             ReminderReceiver().showNotification(activity, "test")
             invoke.resolve()
         } catch (error: Exception) {
-            invoke.reject("发送通知失败：${error.message}")
+            invoke.reject(AppStrings.notificationSendFailed(activity))
         }
     }
 
@@ -196,7 +224,7 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
             val total = args.optLong("total", 0L)
             val goal = args.optLong("goal", 0L)
             if (goal <= 0) {
-                invoke.reject("目标值无效，无法生成达标通知")
+                invoke.reject(AppStrings.invalidGoal(activity))
                 return
             }
             val delivered = ReminderReceiver().showGoalNotification(activity, total, goal, "foreground_record")
@@ -204,7 +232,7 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
             if (delivered) ReminderScheduler.markGoalNotified(activity)
             invoke.resolve()
         } catch (error: Exception) {
-            invoke.reject("发送达标通知失败：${error.message}")
+            invoke.reject(AppStrings.goalNotificationSendFailed(activity))
         }
     }
 
@@ -452,7 +480,7 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
             }
         }
         if (!startApplicationDetails()) {
-            invoke.reject("无法打开自启动设置，请手动进入系统设置 → 应用")
+            invoke.reject(AppStrings.openAutoStartFailed(activity))
             return
         }
         invoke.resolve()
@@ -602,7 +630,39 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
         // 上次冷启动时的快照：闹钟句柄是否已被 force-stop 删除。
         // 用快照而不是实时查，因为启动时已经重排过，实时查永远是「还在」。
         payload.put("alarmCleared", ReminderScheduler.alarmHandleWasCleared(activity))
+        // 达标通知取证：今日总量/目标、今日是否已播报、最近一次尝试的结论。
+        payload.put("goalAmount", ReminderScheduler.goalAmount(activity))
+        payload.put("goalTotal", ReminderScheduler.todayAmount(activity))
+        payload.put("goalNotifiedToday", ReminderScheduler.goalNotifiedToday(activity))
+        payload.put("goalAlertsEnabled", ReminderScheduler.alertsEnabled(activity))
+        payload.put("goalCanPost", ReminderScheduler.canPostNotifications(activity))
+        payload.put("goalNotifyAt", ReminderScheduler.lastGoalNotifyAt(activity))
+        payload.put("goalNotifyResult", ReminderScheduler.lastGoalNotifyResult(activity))
         payload.put("appVersion", appVersion())
+        invoke.resolve(payload)
+    }
+
+    /**
+     * 「通知体检」里的达标通知自检：用与真实达标完全相同的构建逻辑发一条，
+     * 但不写入「今日已发」标记，避免自检把当天真正该发的那条顶掉。
+     */
+    @Command
+    fun testGoalNotification(invoke: Invoke) {
+        val goal = ReminderScheduler.goalAmount(activity).takeIf { it > 0 } ?: 1500L
+        val total = maxOf(ReminderScheduler.todayAmount(activity), goal)
+        val delivered = ReminderReceiver().showGoalNotification(activity, total, goal, "self_test")
+        ReminderScheduler.recordGoalAttempt(
+            activity,
+            if (delivered) "self_test_posted" else "self_test_failed",
+            total,
+            goal
+        )
+        val payload = JSObject()
+        payload.put("delivered", delivered)
+        payload.put("goal", goal)
+        payload.put("total", total)
+        payload.put("alertsEnabled", ReminderScheduler.alertsEnabled(activity))
+        payload.put("canPost", ReminderScheduler.canPostNotifications(activity))
         invoke.resolve(payload)
     }
 
@@ -625,7 +685,7 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun openAppSettings(invoke: Invoke) {
         if (!startApplicationDetails()) {
-            invoke.reject("无法打开应用设置")
+            invoke.reject(AppStrings.openAppSettingsFailed(activity))
             return
         }
         invoke.resolve()
@@ -649,7 +709,7 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
         val mime = args.optString("mime", "application/octet-stream")
         val file = File(path)
         if (path.isEmpty() || !file.exists()) {
-            invoke.reject("要分享的文件不存在")
+            invoke.reject(AppStrings.shareFileMissing(activity))
             return
         }
         try {
@@ -663,11 +723,11 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            val chooserTitle = if (AppLocale.isEnglish(activity)) "Share Shui file" else "分享 Shui 文件"
+            val chooserTitle = AppStrings.shareChooserTitle(activity)
             activity.startActivity(Intent.createChooser(share, chooserTitle))
             invoke.resolve()
         } catch (error: Exception) {
-            invoke.reject("分享失败：${error.message}")
+            invoke.reject(AppStrings.shareFailed(activity))
         }
     }
 
@@ -686,7 +746,7 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
         try {
             startActivityForResult(invoke, intent, "pickBackupResult")
         } catch (error: Exception) {
-            invoke.reject("无法打开系统文件选择器：${error.message}")
+            invoke.reject(AppStrings.pickerOpenFailed(activity))
         }
     }
 
@@ -703,12 +763,12 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
             activity.contentResolver.openInputStream(uri)?.use { input ->
                 out.outputStream().use { target -> input.copyTo(target) }
             } ?: run {
-                invoke.reject("无法读取所选文件")
+                invoke.reject(AppStrings.readFileFailed(activity))
                 return
             }
             invoke.resolveObject(out.absolutePath)
         } catch (error: Exception) {
-            invoke.reject("读取备份失败：${error.message}")
+            invoke.reject(AppStrings.importFailed(activity))
         }
     }
 
@@ -724,6 +784,36 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
         systemBarDark = dark
         activity.runOnUiThread { applySystemBarTheme(activity) }
         invoke.resolve()
+    }
+
+    /**
+     * 状态栏高度（CSS px，WebView 里 1 CSS px = 1 dp）。
+     *
+     * edge-to-edge 下 WebView 铺到状态栏底下，前端靠
+     * `env(safe-area-inset-top)` 让位，但 Android WebView 的这个 env 只反映
+     * 屏幕挖孔深度：没有刘海/挖孔的设备（典型是模拟器）恒为 0，页面顶栏就会
+     * 和状态栏文字叠在一起。这里把 WindowInsets 里的真实高度交给前端，
+     * CSS 取两者最大值即可同时兼容刘海机与普通屏。
+     */
+    @Command
+    fun statusBarInset(invoke: Invoke) {
+        val root = activity.window.decorView
+        val density = activity.resources.displayMetrics.density.coerceAtLeast(1f)
+        val fromInsets =
+            ViewCompat.getRootWindowInsets(root)
+                ?.getInsets(WindowInsetsCompat.Type.statusBars())
+                ?.top ?: 0
+        // 首帧 WebView 还没完成布局时 rootWindowInsets 可能为空，回落到
+        // 系统资源里的标准状态栏高度，避免这一次调用返回 0。
+        val px = if (fromInsets > 0) {
+            fromInsets
+        } else {
+            val id = activity.resources.getIdentifier("status_bar_height", "dimen", "android")
+            if (id > 0) activity.resources.getDimensionPixelSize(id) else 0
+        }
+        val payload = JSObject()
+        payload.put("top", px / density.toDouble())
+        invoke.resolve(payload)
     }
 
     /**

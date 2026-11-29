@@ -264,6 +264,36 @@ export interface Diagnostics {
   manufacturer: string;
   brand: string;
   appVersion: string;
+  /** 达标通知取证：今日目标 / 已喝总量 / 是否已播报 / 最近一次尝试的结论。 */
+  goalAmount: number;
+  goalTotal: number;
+  goalNotifiedToday: boolean;
+  goalAlertsEnabled: boolean;
+  goalCanPost: boolean;
+  goalNotifyAt: number;
+  goalNotifyResult: string;
+}
+
+/** 达标通知自检的返回：是否真正投递，以及当时的开关状态。 */
+export interface GoalNotificationTestResult {
+  delivered: boolean;
+  goal: number;
+  total: number;
+  alertsEnabled: boolean;
+  canPost: boolean;
+}
+
+/**
+ * 通知体检里的「发送测试达标通知」：走与真实达标相同的原生投递逻辑，
+ * 用于在没达标的时刻验证这条通道通不通，不影响今日已播报标记。
+ */
+export async function testGoalNotification(): Promise<GoalNotificationTestResult | null> {
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return await invoke<GoalNotificationTestResult>("test_goal_notification");
+  } catch {
+    return null;
+  }
 }
 
 export async function readDiagnostics(): Promise<Diagnostics | null> {

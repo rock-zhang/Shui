@@ -77,6 +77,21 @@ error[E0599]: no associated function or constant named `default` found for struc
 
 根 `Cargo.toml` 的 `[workspace.dependencies]` 里 `tauri` / `fs_extra` / `log` / `cocoa` / `tauri-plugin` 从未被任何 crate 用 `xxx.workspace = true` 继承（cargo 一直在报 `unused workspace dependency`）。托盘依赖的真实声明在 `src-tauri/Cargo.toml`，两处都带 `tray-icon`，未受影响。
 
+### 8. 🟠 全屏提醒第一次只有透明层，整屏点不动（dev 模式必现）
+
+现象：`yarn tauri dev` 下第一次到点提醒时没有页面内容，只有一层透明、拦截所有点击的全屏窗口；按 Esc 或等满 30 秒超时才解除，第二次及以后正常。
+
+根因：提醒窗口是「到点才创建」（`core/window/macos.rs::show_reminder` 里 `get_webview_panel` 的 `Err(_)` 分支），而 `WebviewWindowBuilder::build()` 默认 `visible = true`，窗口会在页面首帧绘制之前就铺满全屏并置顶（level 26）。dev 模式下提醒页来自 `http://localhost:3000/reminder/`，Next 15 + Turbopack 按需编译该路由要数秒，这段时间屏幕上只有一块空白透明窗口。生产包是预构建静态资源、加载快得多，但「窗口先于首帧出现」的竞态同样存在，冷启动或低配机上仍可能闪一下并吞掉点击。
+
+修复（仅 macOS；Windows / Linux 保持按需创建，避免动未验证的 GTK / Win32 全屏路径）：
+
+- `create_reminder_panel` 加 `.visible(false)`，创建后不再自动上屏，并返回面板句柄；
+- 新增 `prewarm_reminder`，在 `setup`（`src-tauri/src/lib.rs`）里启动时按显示器预创建 `reminder_{index}` 并保持隐藏；
+- `show_reminder` 改为「取已有面板 → 更新尺寸位置 → `show()`」，只有显示器热插拔产生的新下标才现场补建；
+- 前端配套（`src/app/reminder/page.tsx`）：页面常驻后不在挂载时上报 `fullscreen_reminder_shown`，改为存在进行中 session 时才计一次；收到新一轮 `countdown = 30` 时强制重读 store，避免首帧显示启动时的旧饮水量与旧快捷杯量。
+
+代价：启动时常驻 N 个提醒 webview（N = 显示器数量），额外内存占用换首帧无空白。
+
 ## 三、运行时验证证据（native smoke，17/17）
 
 `tests/native/startup_smoke.py` 用独立 identifier（`com.shui.native-smoke`）与独立数据目录，跑真实 WebView + Tauri 环境，不触碰本机已安装的 App 与真实数据。通过项：
@@ -145,6 +160,7 @@ error[E0599]: no associated function or constant named `default` found for struc
 - [ ] 记水确认音的实际音量（`confirm_ding.wav`，`volume = 0.5`，跟随「提醒音效」开关）
 - [ ] macOS 标题栏拖拽区、红绿灯位置（`usePlatform` 首帧 `isMacOS` 已由冒烟间接证明，但视觉留白需目视）
 - [ ] 全屏提醒的实际视觉与多显示器落位
+- [ ] 启动后 `reminder_*` 窗口已存在但不可见（`reminder_0` 起按屏预创建），第一次到点直接出页面、无透明遮挡、无点击被吞；dev 与生产各验一次
 - [ ] 深浅色切换后的即时视觉、同源多窗口同步
 - [ ] 息屏 / 锁屏自动暂停——**已观察到「系统锁屏，停止计时」日志，行为正确**，但解锁唤醒后的恢复未验
 - [ ] 自动更新端到端（依赖线上 updater Release 状态）

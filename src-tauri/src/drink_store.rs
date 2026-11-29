@@ -4,7 +4,33 @@ use serde_json::{json, Value};
 use std::sync::Mutex;
 use tauri_plugin_store::{Store, StoreExt};
 
+use crate::localization::t;
+
 pub(crate) static WRITER: Mutex<()> = Mutex::new(());
+
+/// 记录支持的饮品类型，必须与前端 `src/lib/drink-types.ts` 的 DRINK_TYPES 一致。
+pub(crate) const DRINK_TYPES: [&str; 16] = [
+    "water",
+    "sparkling",
+    "tea",
+    "coffee",
+    "milk",
+    "yogurt",
+    "soy_milk",
+    "coconut",
+    "juice",
+    "soda",
+    "bubble_tea",
+    "energy",
+    "beer",
+    "wine",
+    "soup",
+    "other",
+];
+
+pub(crate) fn is_drink_type(value: &str) -> bool {
+    DRINK_TYPES.contains(&value)
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,19 +76,23 @@ pub(crate) fn record<S: History>(
     store: &S,
     amount: u64,
     request_id: &str,
+    drink_type: &str,
     goal: u64,
     now: DateTime<Local>,
 ) -> Result<Receipt, String> {
-    let _guard = WRITER.lock().map_err(|_| "饮水写入暂不可用")?;
+    let _guard = WRITER.lock().map_err(|_| t("err.write_unavailable"))?;
     // 单笔允许 10~1000ml 且为 10 的倍数，与前端 normalizeQuickAmounts 和
     // Android ReminderScheduler.drinkActions 的档位规则一致。不能写死
     // [50,100,200,300]：用户长按卡片自定义杯量（如 60/120ml）后，写死的
     // 白名单会把整笔记录拒绝，前端表现为「保存未确认」。
     if !(10..=1000).contains(&amount) || amount % 10 != 0 {
-        return Err("不支持的饮水量".into());
+        return Err(t("err.unsupported_amount").into());
+    }
+    if !is_drink_type(drink_type) {
+        return Err(t("err.unsupported_drink_type").into());
     }
     if request_id.is_empty() || request_id.len() > 160 || !request_id.is_ascii() {
-        return Err("无效的请求标识".into());
+        return Err(t("err.invalid_request_id").into());
     }
     // Search persisted IDs across days as retries can arrive after midnight/restart.
     for (date, value) in store.entries() {
@@ -70,7 +100,7 @@ pub(crate) fn record<S: History>(
             .as_array()
             .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(request_id)))
         {
-            return Err("该记录已撤销，不能重试添加；请创建新记录".into());
+            return Err(t("err.already_undone").into());
         }
         if let Some(entries) = value.get("entries").and_then(Value::as_array) {
             if entries
@@ -79,7 +109,7 @@ pub(crate) fn record<S: History>(
             {
                 return Ok(Receipt {
                     date,
-                    total: value["total"].as_u64().ok_or("饮水记录格式错误")?,
+                    total: value["total"].as_u64().ok_or(t("err.invalid_record_format"))?,
                     goal,
                     added: false,
                     goal_reached: false,
@@ -102,17 +132,18 @@ pub(crate) fn record<S: History>(
         {
             value.clone()
         }
-        _ => return Err("饮水记录格式不受支持，原数据未修改".into()),
+        _ => return Err(t("err.unsupported_record_format").into()),
     };
-    let before = next["total"].as_u64().ok_or("无效的饮水总量")?;
+    let before = next["total"].as_u64().ok_or(t("err.invalid_total"))?;
     let total = before
         .checked_add(amount)
         .filter(|n| *n <= 9_007_199_254_740_991)
-        .ok_or("饮水总量超出范围")?;
+        .ok_or(t("err.total_out_of_range"))?;
     next["total"] = json!(total);
     next["goal"] = json!(goal);
     next["entries"].as_array_mut().unwrap().push(json!({
         "amount": amount, "timestamp": now.to_rfc3339(), "requestId": request_id,
+        "type": drink_type,
     }));
     store.set(&date, next);
     if let Err(error) = store.save() {
@@ -120,7 +151,10 @@ pub(crate) fn record<S: History>(
             Some(value) => store.set(&date, value),
             None => store.delete(&date),
         }
-        return Err(format!("保存失败，请重试：{error}"));
+        return Err(crate::localization::format_message(
+            t("err.save_failed"),
+            &[("error", error)],
+        ));
     }
     Ok(Receipt {
         date,
@@ -151,11 +185,31 @@ pub(crate) fn save_drink_at(
     request_id: &str,
     now: DateTime<Local>,
 ) -> Result<Receipt, String> {
+    save_drink_typed(app, amount, request_id, "water", now)
+}
+
+/// 带饮品类型写入；快捷通道（通知栏、托盘、全屏提醒）仍走上面的默认水。
+pub(crate) fn save_drink_with_type(
+    app: &tauri::AppHandle,
+    amount: u64,
+    request_id: &str,
+    drink_type: &str,
+) -> Result<Receipt, String> {
+    save_drink_typed(app, amount, request_id, drink_type, Local::now())
+}
+
+fn save_drink_typed(
+    app: &tauri::AppHandle,
+    amount: u64,
+    request_id: &str,
+    drink_type: &str,
+    now: DateTime<Local>,
+) -> Result<Receipt, String> {
     let goal = goal_amount(app);
     let store = app
         .store("drink_history_store.json")
         .map_err(|e| e.to_string())?;
-    record(store.as_ref(), amount, request_id, goal, now)
+    record(store.as_ref(), amount, request_id, drink_type, goal, now)
 }
 
 /// 每日目标；读不到时与 `record` 的兜底保持一致。
@@ -248,11 +302,11 @@ mod tests {
         let store = Memory::default();
         let date = now().format("%Y%m%d").to_string();
         store.set(&date, json!(800));
-        let result = record(&store, 200, "one", 1000, now()).unwrap();
+        let result = record(&store, 200, "one", "water", 1000, now()).unwrap();
         assert_eq!(result.total, 1000);
         assert!(result.goal_reached);
         assert!(
-            !record(&store, 100, "two", 1000, now())
+            !record(&store, 100, "two", "water", 1000, now())
                 .unwrap()
                 .goal_reached
         );
@@ -271,7 +325,7 @@ mod tests {
             .map(|i| {
                 let store = store.clone();
                 std::thread::spawn(move || {
-                    record(store.as_ref(), 50, &format!("id-{i}"), 1000, now()).unwrap()
+                    record(store.as_ref(), 50, &format!("id-{i}"), "water", 1000, now()).unwrap()
                 })
             })
             .collect();
@@ -290,7 +344,7 @@ mod tests {
             .map(|_| {
                 let store = store.clone();
                 std::thread::spawn(move || {
-                    record(store.as_ref(), 100, "reminder-session", 1000, now())
+                    record(store.as_ref(), 100, "reminder-session", "water", 1000, now())
                         .unwrap()
                         .added
                 })
@@ -306,6 +360,7 @@ mod tests {
                 store.as_ref(),
                 100,
                 "reminder-session",
+                "water",
                 1000,
                 now() + chrono::Duration::days(1)
             )
@@ -319,23 +374,23 @@ mod tests {
         let date = now().format("%Y%m%d").to_string();
         store.set(&date, json!(500));
         store.fail.store(true, Ordering::SeqCst);
-        assert!(record(&store, 100, "retry", 1000, now()).is_err());
+        assert!(record(&store, 100, "retry", "water", 1000, now()).is_err());
         assert_eq!(store.get(&date), Some(json!(500)));
         store.fail.store(false, Ordering::SeqCst);
         assert_eq!(
-            record(&store, 100, "retry", 1000, now()).unwrap().total,
+            record(&store, 100, "retry", "water", 1000, now()).unwrap().total,
             600
         );
     }
     #[test]
     fn invalid_inputs_and_unknown_schema_leave_data_intact() {
         let store = Memory::default();
-        assert!(record(&store, 0, "id", 1000, now()).is_err());
-        assert!(record(&store, 100, "", 1000, now()).is_err());
+        assert!(record(&store, 0, "id", "water", 1000, now()).is_err());
+        assert!(record(&store, 100, "", "water", 1000, now()).is_err());
         let date = now().format("%Y%m%d").to_string();
         let bad = json!({ "schemaVersion": 9, "total": 500 });
         store.set(&date, bad.clone());
-        assert!(record(&store, 100, "id", 1000, now()).is_err());
+        assert!(record(&store, 100, "id", "water", 1000, now()).is_err());
         assert_eq!(store.get(&date), Some(bad));
     }
 
@@ -345,7 +400,7 @@ mod tests {
         // 用户自定义的杯量（10~1000、10 的倍数）必须能记账，默认四档也照常。
         for amount in [10, 50, 60, 120, 200, 300, 750, 1000] {
             assert!(
-                record(&store, amount, &format!("custom-{amount}"), 1000, now()).is_ok(),
+                record(&store, amount, &format!("custom-{amount}"), "water", 1000, now()).is_ok(),
                 "自定义杯量 {amount} 应被接受"
             );
         }
@@ -353,8 +408,22 @@ mod tests {
         let date = now().format("%Y%m%d").to_string();
         let before = store.get(&date);
         for amount in [0u64, 5, 15, 1005, 1010] {
-            assert!(record(&store, amount, "bad", 1000, now()).is_err());
+            assert!(record(&store, amount, "bad", "water", 1000, now()).is_err());
         }
+        assert_eq!(store.get(&date), before);
+    }
+
+    #[test]
+    fn stores_drink_type_and_rejects_unknown_type() {
+        let store = Memory::default();
+        record(&store, 200, "coffee-one", "coffee", 1000, now()).unwrap();
+        let date = now().format("%Y%m%d").to_string();
+        assert_eq!(
+            store.get(&date).unwrap()["entries"][0]["type"],
+            "coffee"
+        );
+        let before = store.get(&date);
+        assert!(record(&store, 100, "bad-type", "unknown", 1000, now()).is_err());
         assert_eq!(store.get(&date), before);
     }
 }

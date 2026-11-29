@@ -26,9 +26,14 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Android 11+ 的包可见性：不声明时 resolveActivity 一律返回 null，
-         引导按钮会全部静默退化成「应用详情页」。这里只列出各厂商存放
-         自启动 / 后台管理的系统包，不涉及读取用户数据。 -->
+         引导按钮会全部静默退化成「应用详情页」。这里列出各厂商存放
+         自启动 / 后台管理的系统包，以及反馈页拉起邮件客户端所需的
+         mailto 能力，不涉及读取用户数据。 -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="mailto" />
+        </intent>
         <package android:name="com.miui.securitycenter" />
         <package android:name="com.huawei.systemmanager" />
         <package android:name="com.coloros.safecenter" />
@@ -96,6 +101,33 @@
 
         <!-- 精确闹钟 + 通知 Action 的接收端 -->
         <receiver android:name=".ReminderReceiver" android:exported="false" />
+        <!-- 桌面小组件：APPWIDGET_UPDATE 由系统发出，exported=false 即可送达。
+             三个变体共用 WidgetViews 的渲染与记水逻辑，只差布局与格子数。 -->
+        <receiver android:name=".ShuiWidgetProvider" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/shui_widget_info" />
+        </receiver>
+        <receiver android:name=".ShuiWidgetSmallProvider" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/shui_widget_info_small" />
+        </receiver>
+        <!-- 4x1 极简横条：总量 + 进度条 + 两档快捷按钮 -->
+        <receiver android:name=".ShuiWidgetBarProvider" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/shui_widget_info_bar" />
+        </receiver>
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

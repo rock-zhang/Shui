@@ -236,7 +236,7 @@ export function FullscreenReminder({
 
   return (
     <div
-      className="mobile-root fixed inset-0 z-50 flex items-center justify-center px-5 transition-opacity duration-300"
+      className="mobile-root mobile-overlay-x fixed inset-0 z-50 flex items-center justify-center transition-opacity duration-300"
       style={{ background: BACKDROP, opacity: closing ? 0 : 1 }}
       role="dialog"
       aria-modal="true"

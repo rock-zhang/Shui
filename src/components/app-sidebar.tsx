@@ -1,7 +1,6 @@
 "use client";
 import {
   AlarmClock,
-  Keyboard,
   Settings,
   Info,
   Droplets,
@@ -30,8 +29,8 @@ import { useUpdate } from "@/components/update-provider";
 import { UpdateDot } from "@/components/ui/update-dot";
 
 /**
- * 免费桌面版没有同步实现，这里显示「升级 Pro」入口；
- * Pro 桌面版（NEXT_PUBLIC_EDITION=pro）则指向真实同步页。
+ * 免费桌面版没有同步实现，这里改成「升级 Pro」入口；
+ * Pro 桌面版（NEXT_PUBLIC_EDITION=pro）继续指向真实同步页。
  */
 const proEntry: { titleKey: MessageKey; url: string; icon: typeof Settings } =
   isProEdition
@@ -64,19 +63,14 @@ const items: Array<{ titleKey: MessageKey; url: string; icon: typeof Settings }>
   },
   proEntry,
   {
-    titleKey: "settings.nav.shortcut",
-    url: "/setting/shortcut/",
-    icon: Keyboard, // 使用 Keyboard 图标替换 Search
+    titleKey: "settings.nav.statistics",
+    url: "/setting/statistics/",
+    icon: ChartNoAxesCombined,
   },
   {
     titleKey: "settings.nav.data",
     url: "/setting/data/",
     icon: DatabaseBackup,
-  },
-  {
-    titleKey: "settings.nav.statistics",
-    url: "/setting/statistics/",
-    icon: ChartNoAxesCombined,
   },
   {
     titleKey: "settings.nav.about",

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 达标徽章底色：绿色胶囊，文字「已达成」白色 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/widget_success" />
+    <corners android:radius="8dp" />
+</shape>

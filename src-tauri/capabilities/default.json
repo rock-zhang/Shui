@@ -9,6 +9,7 @@
   ],
   "windows": [
     "main",
+    "desktop_widget",
     "reminder_0",
     "reminder_1",
     "reminder_2",

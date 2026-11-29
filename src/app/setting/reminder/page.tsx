@@ -9,11 +9,21 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { load } from "@tauri-apps/plugin-store";
 import { invoke } from "@tauri-apps/api/core";
 import { STORE_NAME } from "@/lib/constants";
-import { emitRefresh } from "@/lib/mobile";
+import { emitRefresh, onRefresh } from "@/lib/mobile";
+import { Switch } from "@/components/ui/switch";
+import { SectionHeading } from "@/components/ui/section-heading";
+import { AlertTriangle, ExternalLink, SendHorizontal } from "lucide-react";
+import { toast } from "sonner";
+import {
+  getDesktopNotificationState,
+  openNotificationSettings,
+  sendTestNotification,
+  type DesktopNotificationStatus,
+} from "@/utils/notification";
 import {
   Command,
   CommandEmpty,
@@ -44,6 +54,13 @@ const gapList = ["10", "20", "30", "45", "60"];
 /** 星期缩写与全称共用一份映射，避免此处再手抄七行 key。 */
 const weekdayKeys = WEEKDAY_SHORT_KEYS;
 
+/** 与 Android config-context 的 setting_changed 参数名保持一致。 */
+const GENERAL_ANALYTICS_KEYS: Record<string, string> = {
+  isCountDown: "countdown",
+  isFullScreen: "is_full_screen",
+  isSound: "is_sound",
+};
+
 if (process.env.NODE_ENV === "development") {
   gapList.unshift("1");
 }
@@ -53,13 +70,24 @@ export default function Home() {
   const [config, setConfig] = useState({
     gold: "1500",
     gap: gapList[0],
-    weekdays: [] as number[],
+    weekdays: [0, 1, 2, 3, 4, 5, 6] as number[],
     timeStart: "09:00",
     timeEnd: "18:00",
     whitelist_apps: [] as string[],
   });
+  // 提醒的呈现方式（倒计时 / 全屏 / 音效）存在 general 里，与提醒节奏分开。
+  const [general, setGeneral] = useState({
+    isCountDown: false,
+    isFullScreen: false,
+    fullScreenScope: "all",
+    isSound: true,
+  });
+  const [generalLoaded, setGeneralLoaded] = useState(false);
+  const [notificationStatus, setNotificationStatus] =
+    useState<DesktopNotificationStatus | null>(null);
+  const [testPending, setTestPending] = useState(false);
   const [installedApps, setInstalledApps] = useState<string[]>([]);
-  const { isMacOS } = usePlatform();
+  const { isMacOS, isWindows, isTauri, isMobile } = usePlatform();
 
   useEffect(() => {
     // 加载已安装应用列表
@@ -68,33 +96,158 @@ export default function Home() {
     }
   }, [isMacOS]);
 
-  useEffect(() => {
-    async function loadConfig() {
-      const store = await load(STORE_NAME.config, { autoSave: false });
-      const val = await store.get<{
+  /**
+   * 读本机配置。远端配置落盘后同步层会 emitRefresh，这里必须跟着重读，
+   * 否则手机上改了提醒设置，桌面这一页要重启才显示新值。
+   */
+  const loadConfig = useCallback(async () => {
+    const store = await load(STORE_NAME.config, { autoSave: false });
+    const [val, savedGeneral] = await Promise.all([
+      store.get<{
         gold: string;
         gap: string;
         weekdays: number[];
         timeStart: string;
         timeEnd: string;
-      }>("alert");
-      // 正式包的 gapList 不含 1 分钟测试档。旧 debug 配置若残留 gap="1"，
-      // 下拉会显示空白、原生仍按 1 分钟提醒；归一到合法值并写回。
-      if (val?.gap && !gapList.includes(val.gap)) {
-        const normalized = { ...val, gap: "20" };
-        await store.set("alert", normalized);
-        await store.save();
-        setConfig({ ...config, ...normalized });
-        return;
-      }
-      setConfig({
-        ...config,
-        ...val,
-      });
-    }
+      }>("alert"),
+      store.get<Record<string, unknown>>("general"),
+    ]);
 
-    loadConfig();
+    setGeneral({
+      isCountDown: savedGeneral?.isCountDown === true,
+      isFullScreen: savedGeneral?.isFullScreen === true,
+      // 旧版本没有这个字段：默认所有屏都铺，与 Rust 侧口径一致。
+      fullScreenScope: (savedGeneral?.fullScreenScope as string) ?? "all",
+      // 旧版本没有这个字段：默认开启，与移动端口径一致。
+      isSound: savedGeneral?.isSound !== false,
+    });
+    setGeneralLoaded(true);
+
+    // 正式包的 gapList 不含 1 分钟测试档。旧 debug 配置若残留 gap="1"，
+    // 下拉会显示空白、原生仍按 1 分钟提醒；归一到合法值并写回。
+    if (val?.gap && !gapList.includes(val.gap)) {
+      const normalized = { ...val, gap: "20" };
+      await store.set("alert", normalized);
+      await store.save();
+      setConfig((current) => ({ ...current, ...normalized }));
+      return;
+    }
+    setConfig((current) => ({ ...current, ...val }));
   }, []);
+
+  useEffect(() => {
+    void loadConfig();
+    return onRefresh(() => void loadConfig());
+  }, [loadConfig]);
+
+  /** 写 general：提醒呈现方式的开关，不重排闹钟（音效除外同样不涉及节奏）。 */
+  const saveGeneral = async (field: string, value: boolean | string) => {
+    const store = await load(STORE_NAME.config, { autoSave: false });
+    const oldConfig = await store.get<Record<string, unknown>>("general");
+
+    track("setting_changed", {
+      key:
+        field === "fullScreenScope"
+          ? "full_screen_scope"
+          : GENERAL_ANALYTICS_KEYS[field] ?? field,
+      from: String(
+        (general as unknown as Record<string, unknown>)[field]
+      ),
+      to: String(value),
+      reschedule: false,
+    });
+
+    setGeneral((current) => ({ ...current, [field]: value }));
+
+    await store.set("general", {
+      ...oldConfig,
+      [field]: value,
+    });
+    await store.save();
+  };
+
+  // 全屏提醒关闭后能否收到提醒，取决于系统设置里有没有给 Shui 授权。
+  // 桌面端由 Rust 读取真实状态（macOS 走 UserNotifications，Windows 读注册表，
+  // Linux 无统一接口只能 unknown），打开设置时也由 Rust 拼好深链。
+  const goToNotificationSettings = async () => {
+    try {
+      await openNotificationSettings();
+      track("settings_opened", {
+        target: "notification",
+        source: "reminder_page",
+      });
+    } catch {
+      toast.info(
+        isMacOS
+          ? t("settings.general.notification.openHintMac")
+          : isWindows
+            ? t("settings.general.notification.openHintWindows")
+            : t("settings.general.notification.openHintLinux")
+      );
+    }
+  };
+
+  // 发一条测试通知：macOS 会顺带请求一次授权，用户从系统弹窗回来后靠
+  // window focus 重新读取状态，警告卡片会自动消失。
+  const sendTest = async () => {
+    setTestPending(true);
+    try {
+      await sendTestNotification();
+      track("test_notification_click", {
+        success: true,
+        surface: "desktop_settings",
+      });
+      toast.info(t("settings.general.notification.testSent"), {
+        duration: 6000,
+      });
+    } catch {
+      track("test_notification_click", {
+        success: false,
+        surface: "desktop_settings",
+      });
+      toast.error(t("settings.general.notification.testFailed"));
+    } finally {
+      setTestPending(false);
+    }
+  };
+
+  // 用户从系统设置切回来时窗口会重新聚焦，这时再读一次，
+  // 不必关掉设置页重开。移动端与浏览器预览没有这条命令。
+  const refreshNotificationStatus = useCallback(async () => {
+    if (!isTauri || isMobile) return;
+    try {
+      const state = await getDesktopNotificationState();
+      setNotificationStatus(state.status);
+    } catch (error) {
+      console.warn("读取系统通知授权状态失败", error);
+      setNotificationStatus(null);
+    }
+  }, [isTauri, isMobile]);
+
+  useEffect(() => {
+    void refreshNotificationStatus();
+    const onFocus = () => void refreshNotificationStatus();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refreshNotificationStatus]);
+
+  // 有权限时整块提示都不展示，只有 denied / unknown 才需要提醒用户去授权。
+  const notificationCard =
+    notificationStatus === "denied"
+      ? {
+          tone: "border-destructive/40 bg-destructive/5",
+          icon: "text-destructive",
+          title: "text-destructive",
+          titleText: t("settings.general.notification.deniedTitle"),
+          description: t("settings.general.notification.deniedDescription"),
+        }
+      : {
+          tone: "border-amber-500/40 bg-amber-50 dark:bg-amber-950/20",
+          icon: "text-amber-600 dark:text-amber-400",
+          title: "text-amber-800 dark:text-amber-300",
+          titleText: t("settings.general.notification.unknownTitle"),
+          description: t("settings.general.notification.unknownDescription"),
+        };
 
   const saveConfig = async (
     filed: string,
@@ -143,6 +296,8 @@ export default function Home() {
       <h3 className="mb-4 text-lg font-medium">
         {t("settings.reminder.title")}
       </h3>
+
+      <SectionHeading first>{t("settings.section.plan")}</SectionHeading>
 
       <div
         data-desktop-onboarding="goal"
@@ -328,8 +483,154 @@ export default function Home() {
         </div>
       </div>
 
+      <SectionHeading>{t("settings.section.channel")}</SectionHeading>
+
+      <div className="mb-4 flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs">
+        <div>
+          <label className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+            {t("settings.general.countdown.title")}
+          </label>
+          <p className="text-[0.8rem] text-muted-foreground">
+            {t("settings.general.countdown.description")}
+          </p>
+        </div>
+        <Switch
+          disabled={isWindows}
+          checked={general.isCountDown}
+          aria-label={t("settings.general.countdown.title")}
+          onCheckedChange={async (checked) => {
+            await saveGeneral("isCountDown", checked);
+            // 重置计时器
+            invoke("reset_timer");
+          }}
+        />
+      </div>
+
+      <div className="mb-4 flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs">
+        <div>
+          <label className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+            {t("settings.general.fullScreen.title")}
+          </label>
+          <p className="text-[0.8rem] text-muted-foreground">
+            {t("settings.general.fullScreen.description")}
+          </p>
+        </div>
+        <Switch
+          checked={general.isFullScreen}
+          aria-label={t("settings.general.fullScreen.title")}
+          onCheckedChange={async (checked) => {
+            await saveGeneral("isFullScreen", checked);
+            if (!checked) {
+              // 关闭全屏提醒的当下就把话说清楚：能否收到取决于系统通知权限。
+              // toast 的 action 让用户可以一键直达，不必自己翻系统设置。
+              toast.warning(t("settings.general.fullScreen.turnOffToast"), {
+                duration: 8000,
+                action: {
+                  label: t("settings.general.fullScreen.authorize"),
+                  onClick: () => void goToNotificationSettings(),
+                },
+              });
+            }
+          }}
+        />
+      </div>
+
+      {general.isFullScreen && !isMobile && (
+        <div className="mb-4 flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs">
+          <div>
+            <label className="text-sm font-medium leading-none">
+              {t("settings.general.fullScreen.scopeTitle")}
+            </label>
+            <p className="text-[0.8rem] text-muted-foreground">
+              {t("settings.general.fullScreen.scopeDescription")}
+            </p>
+          </div>
+          <Select
+            value={general.fullScreenScope}
+            onValueChange={(next) => void saveGeneral("fullScreenScope", next)}
+          >
+            <SelectTrigger
+              className="w-[150px]"
+              aria-label={t("settings.general.fullScreen.scopeTitle")}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value="all">
+                  {t("settings.general.fullScreen.scopeAll")}
+                </SelectItem>
+                <SelectItem value="primary">
+                  {t("settings.general.fullScreen.scopePrimary")}
+                </SelectItem>
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
+      {generalLoaded &&
+        !general.isFullScreen &&
+        notificationStatus !== "granted" && (
+          <div
+            className={`mb-4 flex flex-row items-start gap-3 rounded-lg border p-3 shadow-xs ${notificationCard.tone}`}
+          >
+            <AlertTriangle
+              className={`mt-0.5 size-4 shrink-0 ${notificationCard.icon}`}
+            />
+            <div className="flex-1">
+              <p
+                className={`text-sm font-medium leading-none ${notificationCard.title}`}
+              >
+                {notificationCard.titleText}
+              </p>
+              <p className="mt-1.5 text-[0.8rem] text-muted-foreground">
+                {notificationCard.description}
+              </p>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void goToNotificationSettings()}
+                >
+                  <ExternalLink className="mr-1.5 size-3.5" />
+                  {t("settings.general.notification.openSettings")}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={testPending}
+                  onClick={() => void sendTest()}
+                >
+                  <SendHorizontal className="mr-1.5 size-3.5" />
+                  {t("settings.general.notification.sendTest")}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
+      <div className="mb-4 flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs">
+        <div>
+          <label className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+            {t("settings.general.sound.title")}
+          </label>
+          <p className="text-[0.8rem] text-muted-foreground">
+            {t("settings.general.sound.description")}
+          </p>
+        </div>
+        <Switch
+          checked={general.isSound}
+          aria-label={t("settings.general.sound.title")}
+          onCheckedChange={async (checked) => {
+            await saveGeneral("isSound", checked);
+          }}
+        />
+      </div>
+
+      {/* 白名单只对 macOS 生效，且是低频配置项：放在整页最后，不打断计划与方式的阅读顺序。 */}
       {isMacOS && (
-        <div className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs mb-4">
+        <div className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs">
           <div>
             <label className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
               {t("settings.reminder.whitelist.title")}

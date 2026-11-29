@@ -16,7 +16,13 @@ async function settingsAction({ minimized = false, missing = false } = {}) {
     async setFocus() { calls.push('focus'); },
   };
   const modules = {
-    react: { useEffect: effect => effects.push(effect), useCallback: fn => fn },
+    react: {
+      useEffect: effect => effects.push(effect),
+      useCallback: fn => fn,
+      // 托盘顶部的同步状态行用 useState 存文案；这里只关心「偏好设置」这条，
+      // 状态更新在测试里不需要触发重渲染。
+      useState: initial => [initial, () => {}],
+    },
     '@tauri-apps/api/tray': {
       TrayIcon: { getById: async id => {
         assert.equal(id, 'main-tray');
@@ -48,6 +54,21 @@ async function settingsAction({ minimized = false, missing = false } = {}) {
       DEFAULT_ALERT: { quickAmounts: [50, 100, 200, 300] },
     },
     '@/lib/analytics': { track: () => {}, trackDrinkRecorded: () => {} },
+    // 托盘会订阅多端同步状态并调用 restore；免费/测试环境给一个静止的实现，
+    // 保证不产生网络请求，也不影响「偏好设置」这条路径的断言。
+    '@/pro': {
+      proModule: {
+        restoreSync: async () => {},
+        nowMs: () => Date.now(),
+        subscribe: () => () => {},
+      },
+    },
+    // 状态行文案依赖平台名与失联阈值；测试里同步状态是静止的（subscribe 不回调），
+    // 这两个导出只保证 require 能解析。
+    '@/lib/pro-contract': {
+      PRO_STALE_AFTER_MS: 45 * 60 * 1000,
+      platformLabel: () => null,
+    },
     '@/utils/sound': { playConfirmSound: async () => {} },
     '@/lib/i18n': {
       useI18n: () => ({

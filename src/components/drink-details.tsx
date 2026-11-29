@@ -7,6 +7,7 @@ import { useI18n, type MessageKey } from "@/lib/i18n";
 import { formatTimeLabel } from "@/lib/mobile";
 import { track } from "@/lib/analytics";
 import { normalizeDrinkDay, type DrinkHistoryValue } from "@/lib/drink-day";
+import { DRINK_TYPE_LABEL_KEYS } from "@/lib/drink-types";
 
 type Notice = { key: MessageKey; params?: Record<string, string | number> } | null;
 
@@ -56,7 +57,7 @@ export function DrinkDetails({ entries, goal, onChanged }: {
           <summary className="cursor-pointer text-sm">{day.date.slice(0, 4)}-{day.date.slice(4, 6)}-{day.date.slice(6)} · {day.total} ml</summary>
           {untracked > 0 && <p className="my-2 text-xs text-muted-foreground">{t("common.details.untracked", { amount: untracked })}</p>}
           {[...day.entries].reverse().map((entry, index) => <div key={entry.requestId ?? index} className="flex items-center justify-between gap-2 border-b py-2 text-sm">
-            <span>{formatTimeLabel(entry.timestamp, t("common.details.unknownTime"), locale)} · {entry.amount} ml</span>
+            <span>{formatTimeLabel(entry.timestamp, t("common.details.unknownTime"), locale)} · {t(DRINK_TYPE_LABEL_KEYS[entry.type])} · {entry.amount} ml</span>
             {entry.requestId ? <div className="flex items-center gap-2">
               {confirmation === entry.requestId ? <>
                 <span className="text-xs">{t("common.details.confirmUndo")}</span>

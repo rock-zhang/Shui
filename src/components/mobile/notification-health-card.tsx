@@ -23,6 +23,7 @@ import {
   readDiagnostics,
   readNotificationHealth,
   rescheduleReminders,
+  testGoalNotification,
   type Diagnostics,
   type NotificationHealth,
 } from "@/lib/mobile";
@@ -94,6 +95,7 @@ function toReport(
     `${t("mobile.health.report.importance")} ${diag.channelImportance} · ${t("mobile.health.report.headsUp")} ${health?.headsUp ? yes : no} · ${t("mobile.health.report.sound")} ${health?.channelSound ? yes : no} · ${t("mobile.health.report.vibration")} ${health?.channelVibration ? yes : no}`,
     `${t("mobile.health.report.whitelist")} ${diag.batteryIgnored ? yes : no} · ${diag.dozing ? t("mobile.health.report.dozing") : t("mobile.health.report.active")} · ${diag.interactive ? t("mobile.health.report.screenOn") : t("mobile.health.report.screenOff")}`,
     `${t("mobile.health.report.missed")} ${diag.missedAlarmAt > 0 ? clock(diag.missedAlarmAt, locale) : t("mobile.health.report.none")}`,
+    `${t("mobile.health.report.goal")} ${diag.goalTotal}/${diag.goalAmount}ml · ${diag.goalNotifiedToday ? t("mobile.health.report.goalNotified") : t("mobile.health.report.goalNotSent")} · ${t("mobile.health.report.goalResult")} ${diag.goalNotifyResult || "-"} @ ${clock(diag.goalNotifyAt, locale)} · ${t("mobile.health.report.exact")} ${diag.goalAlertsEnabled ? on : off}/${diag.goalCanPost ? on : off}`,
     `${t("mobile.health.report.device")} ${health?.manufacturer ?? "?"} / ${health?.brand ?? "?"} · SDK ${health?.sdkInt ?? "?"}`,
   ].join("\n");
 }
@@ -400,6 +402,28 @@ export function NotificationHealthCard() {
       toast.error(t("mobile.health.copyFailed"));
     }
   }, [diag, health, t, locale]);
+
+  /**
+   * 达标通知自检：走与真实达标完全相同的原生投递通道发一条，但不写
+   * 「今日已发」标记。用户报「达标后没收到」时靠它区分是通道不通还是判定没触发。
+   */
+  const sendTestGoal = useCallback(async () => {
+    track("health_item_action", { item: "goal", action: "test" });
+    setBusy("goal-test");
+    try {
+      const res = await testGoalNotification();
+      if (res?.delivered) {
+        toast.success(t("mobile.health.goalTestSent"));
+      } else {
+        toast.error(t("mobile.health.goalTestFailed"));
+      }
+      void read();
+    } catch {
+      toast.error(t("mobile.health.goalTestFailed"));
+    } finally {
+      setBusy(null);
+    }
+  }, [read, t]);
 
   // 体检卡浏览一次记一次：用失败项数量做维度，能看出「哪类问题最常见」。
   const viewLogged = useRef(false);
@@ -896,6 +920,36 @@ export function NotificationHealthCard() {
                   </div>
                 </>
               )}
+            </div>
+
+            {/* 达标通知自检：用户反馈「达标后没收到」时，用它区分是通道不通还是判定没触发。 */}
+            <div className="mt-2 rounded-lg border border-border/60 px-2 py-1.5">
+              <div className="flex items-center justify-between gap-3 text-[11px] leading-4">
+                <span className="shrink-0 text-muted-foreground">{t("mobile.health.report.goal")}</span>
+                <span className="truncate tabular-nums">
+                  {diag.goalTotal}/{diag.goalAmount > 0 ? diag.goalAmount : "-"}ml ·{" "}
+                  {diag.goalNotifiedToday
+                    ? t("mobile.health.report.goalNotified")
+                    : t("mobile.health.report.goalNotSent")}
+                </span>
+              </div>
+              <div className="mt-1 flex items-center justify-between gap-2">
+                <span className="min-w-0 flex-1 truncate text-[10px] leading-4 text-muted-foreground/80">
+                  {t("mobile.health.report.goalResult")} {diag.goalNotifyResult || "-"} ·{" "}
+                  {diag.goalNotifyAt > 0 ? clock(diag.goalNotifyAt, locale) : "-"}
+                </span>
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => void sendTestGoal()}
+                  className="shrink-0 rounded-md border border-border px-2 py-1 text-[10px] font-medium text-foreground/80 disabled:opacity-50"
+                >
+                  {t("mobile.health.goalTest")}
+                </button>
+              </div>
+              <p className="mt-0.5 text-[10px] leading-4 text-muted-foreground/70">
+                {t("mobile.health.goalTestHint")}
+              </p>
             </div>
 
             {/* 白名单不标红：它不是硬门槛，且厂商店里的「允许后台运行」根本不写这张表，

@@ -6,12 +6,15 @@ import {
   type DrinkDaySummary,
   type DrinkPatternAnalysis,
   type DrinkTimeBucket,
+  type DrinkTypeBucket,
 } from "@/lib/drink-history";
 import type { ReminderSummary } from "@/lib/reminder-history";
 import { MobileEmpty, MobileSection, MobileSegmented, MobileStat } from "./ui";
 import { cn } from "@/lib/utils";
 import { track } from "@/lib/analytics";
 import { useI18n, type MessageKey } from "@/lib/i18n";
+import { DRINK_TYPE_LABEL_KEYS } from "@/lib/drink-types";
+import { drinkTypeBarClass, drinkTypeIcon } from "@/components/drink-type-picker";
 
 const BUCKET_LABEL_KEYS: Record<DrinkTimeBucket["key"], MessageKey> = {
   overnight: "settings.statistics.bucket.overnight",
@@ -182,6 +185,58 @@ function PatternCards({ analysis }: { analysis: DrinkPatternAnalysis }) {
   );
 }
 
+function TypeBreakdown({ buckets }: { buckets: DrinkTypeBucket[] }) {
+  const { t } = useI18n();
+  return (
+    <MobileSection
+      title={t("mobile.data.type.title")}
+      description={t("mobile.data.type.description")}
+    >
+      {buckets.length === 0 ? (
+        <MobileEmpty
+          title={t("mobile.data.type.emptyTitle")}
+          description={t("mobile.data.type.emptyDescription")}
+        />
+      ) : (
+        <div className="space-y-3">
+          {buckets.map((bucket) => {
+            const Icon = drinkTypeIcon(bucket.type);
+            return (
+              <div key={bucket.type}>
+                <div className="mb-1 flex items-baseline justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-medium">
+                    <Icon
+                      className="h-3.5 w-3.5 text-muted-foreground"
+                      aria-hidden
+                    />
+                    {t(DRINK_TYPE_LABEL_KEYS[bucket.type])}
+                  </span>
+                  <span className="whitespace-nowrap text-[11px] text-muted-foreground">
+                    {t("mobile.data.type.entry", {
+                      amount: bucket.amount,
+                      count: bucket.count,
+                      percentage: bucket.percentage,
+                    })}
+                  </span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-muted">
+                  <div
+                    className={cn(
+                      "h-full rounded-full transition-[width] duration-300",
+                      drinkTypeBarClass(bucket.type)
+                    )}
+                    style={{ width: `${bucket.percentage}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </MobileSection>
+  );
+}
+
 function ReminderStats({
   reminders,
   error,
@@ -312,6 +367,7 @@ export function DataTab() {
             <TrendChart days={days} goal={goal} />
           </MobileSection>
           <PatternCards analysis={analysis} />
+          <TypeBreakdown buckets={analysis.typeBuckets} />
           <ReminderStats reminders={reminders} error={reminderError} />
           {hasLegacyData && (
             <p className="px-1 text-[11px] leading-5 text-muted-foreground">

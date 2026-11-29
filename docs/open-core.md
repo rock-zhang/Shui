@@ -22,8 +22,13 @@ git remote rename github origin
 
 - 只保留免费功能，以及给付费层用的扩展接缝：
   - `src/pro/index.ts`（空实现，公开仓唯一允许的 `src/pro/` 文件）
+  - `src/lib/pro-contract.ts`（公开契约：`ProModule` 与同步状态类型；共享页面只依赖它）
   - `src/lib/edition.ts`（`NEXT_PUBLIC_EDITION` 开关）
-  - `src-tauri/crates/pro/` 为私有仓预留；公开仓暂不建空的 `pro-stub` crate，等第一个付费 Rust 功能接入时再补，避免无效代码。
+  - `src-tauri/crates/pro/` 为私有仓预留；公开仓不创建该目录。`lib.rs` 用
+    `#[cfg(feature = "pro")] #[path = "../crates/pro/mod.rs"] mod pro;` 挂载，
+    默认不启用 `pro` feature 时整块编译不到。
+- 免费桌面版没有同步实现：侧栏显示「升级 Pro」，进入 `/setting/pro/` 介绍页；
+  Pro 桌面版（`NEXT_PUBLIC_EDITION=pro`）自动换回「多端同步」真实页面。
 - 付费 UI / Rust 模块 / 密钥 / Play 上架资料一律不得出现。
 - 对共享文件的修改保持最小：只留通用 hook，不写付费逻辑。
 
@@ -83,8 +88,12 @@ git merge upstream/main      # 冲突优先保留 upstream 的通用逻辑，付
 
 ## 7. 付费功能接入方式
 
-- UI 入口：从 `@/pro` 的 `proModule` 读取，免费版为 `null`。
+- UI 入口：从 `@/pro` 的 `proModule` 读取，免费版 `SyncCard` 为 `null`。
 - 构建开关：`NEXT_PUBLIC_EDITION=free|pro`，只控制展示，不是权益闸门。
+- Pro 桌面版必须同时满足：前端 `NEXT_PUBLIC_EDITION=pro` + Rust `--features pro`
+  （`pro` feature 才把 `src-tauri/crates/pro/mod.rs` 挂进编译并注册同步命令）。
+- 免费桌面版显示「升级 Pro」，说明 Pro 通过 Android 版 Google Play 订阅；
+  不内置支付，桌面 Pro 版由私有仓单独构建分发。
 - 权益校验必须由服务端（订阅/账号）完成，客户端只做展示。
 - Rust 侧采用 stub / trait + 私有 crate 的方式，避免公开仓引用不存在的 crate。
 

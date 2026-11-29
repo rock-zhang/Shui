@@ -1,0 +1,257 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  Lock,
+  Mail,
+  Send,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { track } from "@/lib/analytics";
+import { useBackToClose } from "@/hooks/use-back-to-close";
+import { useI18n } from "@/lib/i18n";
+import {
+  buildFeedbackMailto,
+  CATEGORY_MESSAGE_KEYS,
+  FEEDBACK_CATEGORIES,
+  FEEDBACK_EMAIL,
+  loadAppEnvironment,
+  MAX_FEEDBACK_LENGTH,
+  type FeedbackCategory,
+} from "@/lib/feedback";
+import { MobileSection } from "./ui";
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * 全屏反馈面板，交互对齐 easy china 的 FeedbackScreen：
+ * 分类选择 → 正文 → 选填回信邮箱 → 隐私说明 → 拉起系统邮件客户端。
+ * 拉不起邮件 App 时不谎报成功，提供复制邮箱兜底。
+ */
+export function FeedbackSheet({
+  open,
+  onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const [category, setCategory] = useState<FeedbackCategory>(
+    FEEDBACK_CATEGORIES[0]
+  );
+  const [message, setMessage] = useState("");
+  const [replyEmail, setReplyEmail] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [version, setVersion] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    getVersion().then(setVersion).catch(() => {});
+    track("feedback_view");
+  }, [open]);
+
+  // 面板打开时吃掉 Android 返回键，避免一次返回就退出 App。
+  useBackToClose(open, onClose);
+
+  if (!open) return null;
+
+  const trimmedMessage = message.trim();
+  const trimmedReply = replyEmail.trim();
+  const messageInvalid = trimmedMessage.length === 0;
+  const replyInvalid = trimmedReply.length > 0 && !EMAIL_PATTERN.test(trimmedReply);
+
+  const copyEmail = async () => {
+    try {
+      await writeText(FEEDBACK_EMAIL);
+      track("feedback_copy_email");
+      toast.success(t("feedback.emailCopied"));
+    } catch {
+      toast.error(t("feedback.copyFailed"));
+    }
+  };
+
+  const submit = async () => {
+    if (messageInvalid || replyInvalid || submitting) return;
+
+    setSubmitting(true);
+    track("feedback_submit", { category, locale });
+
+    try {
+      const environment = await loadAppEnvironment();
+      await openUrl(
+        buildFeedbackMailto({
+          message: trimmedMessage,
+          category,
+          locale,
+          version,
+          environment,
+          replyEmail: trimmedReply || undefined,
+        })
+      );
+      // 只说「草稿已生成」，绝不谎报「提交成功」——邮件是否发出由用户决定。
+      toast.info(t("feedback.mailOpened"));
+    } catch {
+      // 拉不起邮件 App：给出可自救的兜底，不假装成功。
+      track("feedback_mail_unavailable");
+      toast.error(t("feedback.mailUnavailable"), {
+        description: t("feedback.mailFallbackHint"),
+        action: { label: t("feedback.copyEmail"), onClick: () => void copyEmail() },
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="mobile-root fixed inset-0 z-50 flex flex-col bg-background">
+      {/* 安全区已由 .mobile-root 的 padding-top 让出，这里不能再加一次
+          env(safe-area-inset-top)，否则状态栏下方会多出一条空白。 */}
+      <header className="flex shrink-0 items-center gap-2 border-b border-border/60 px-3 pb-2 pt-1.5">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-9 w-9 shrink-0"
+          aria-label={t("feedback.back")}
+          onClick={onClose}
+        >
+          <ArrowLeft className="h-5 w-5" />
+        </Button>
+        <h1 className="min-w-0 flex-1 truncate text-base font-semibold">
+          {t("feedback.title")}
+        </h1>
+      </header>
+
+      <div className="mobile-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3">
+        {/* 头部说明 */}
+        <div className="mb-3 rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-50 p-4 dark:from-blue-950/40 dark:to-indigo-950/30">
+          <div className="mb-2 flex items-center gap-2">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <Mail className="h-4 w-4" />
+            </span>
+            <span className="text-sm font-semibold">
+              {t("feedback.hero.title")}
+            </span>
+          </div>
+          <p className="text-xs leading-5 text-muted-foreground">
+            {t("feedback.hero.subtitle")}
+          </p>
+        </div>
+
+        {/* 反馈类型 */}
+        <MobileSection title={t("feedback.category.label")}>
+          <div className="flex flex-wrap gap-2">
+            {FEEDBACK_CATEGORIES.map((item) => {
+              const selected = item === category;
+              return (
+                <button
+                  key={item}
+                  type="button"
+                  disabled={submitting}
+                  aria-pressed={selected}
+                  onClick={() => setCategory(item)}
+                  className={cn(
+                    "min-h-9 rounded-full border px-3 text-xs font-medium transition-colors",
+                    selected
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border/70 bg-muted/40 text-muted-foreground hover:bg-muted"
+                  )}
+                >
+                  {t(CATEGORY_MESSAGE_KEYS[item])}
+                </button>
+              );
+            })}
+          </div>
+        </MobileSection>
+
+        {/* 反馈正文 */}
+        <MobileSection
+          title={t("feedback.content.label")}
+          description={t("feedback.content.hint")}
+        >
+          <textarea
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+            disabled={submitting}
+            maxLength={MAX_FEEDBACK_LENGTH}
+            rows={6}
+            aria-label={t("feedback.content.label")}
+            placeholder={t("feedback.content.placeholder")}
+            className="min-h-[9rem] w-full resize-y rounded-xl border border-input bg-background p-3 text-sm leading-6 text-foreground placeholder:text-muted-foreground/70 focus:border-ring focus:outline-none"
+          />
+          <p className="mt-1 text-right text-[11px] text-muted-foreground tabular-nums">
+            {message.length} / {MAX_FEEDBACK_LENGTH}
+          </p>
+        </MobileSection>
+
+        {/* 回信邮箱（选填） */}
+        <MobileSection
+          title={t("feedback.reply.label")}
+          description={t("feedback.reply.hint")}
+        >
+          <input
+            type="email"
+            value={replyEmail}
+            onChange={(event) => setReplyEmail(event.target.value)}
+            disabled={submitting}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            inputMode="email"
+            aria-label={t("feedback.reply.label")}
+            placeholder={t("feedback.reply.placeholder")}
+            className={cn(
+              "h-11 w-full rounded-xl border bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-none",
+              replyInvalid ? "border-destructive" : "border-input focus:border-ring"
+            )}
+          />
+          {replyInvalid && (
+            <p className="mt-1 text-xs text-destructive">
+              {t("feedback.reply.invalid")}
+            </p>
+          )}
+        </MobileSection>
+
+        {/* 隐私说明 */}
+        <div className="mb-3 flex gap-2 rounded-xl bg-primary/10 p-3">
+          <Lock className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+          <p className="text-xs leading-5 text-muted-foreground">
+            {t("feedback.privacy")}
+          </p>
+        </div>
+
+        {/* 主操作 */}
+        <Button
+          className="min-h-12 w-full"
+          disabled={messageInvalid || replyInvalid || submitting}
+          onClick={() => void submit()}
+        >
+          {submitting ? (
+            <Check className="mr-2 h-4 w-4" />
+          ) : (
+            <Send className="mr-2 h-4 w-4" />
+          )}
+          {submitting
+            ? t("feedback.submitting")
+            : t("feedback.submit")}
+        </Button>
+
+        <button
+          type="button"
+          onClick={() => void copyEmail()}
+          className="mx-auto mt-3 flex min-h-10 items-center gap-1.5 text-xs font-medium text-muted-foreground"
+        >
+          <Copy className="h-3.5 w-3.5" />
+          {t("feedback.copyEmail")}
+        </button>
+      </div>
+    </div>
+  );
+}

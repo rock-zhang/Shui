@@ -2,18 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
-import { invoke } from "@tauri-apps/api/core";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useTheme } from "next-themes";
 import {
-  Copy,
+  ChevronRight,
   Download,
   ExternalLink,
   Github,
-  Info,
   Mail,
-  MessageCircle,
   RefreshCw,
   Upload,
 } from "lucide-react";
@@ -39,24 +35,24 @@ import { useUpdate } from "@/components/update-provider";
 import { UpdateDot } from "@/components/ui/update-dot";
 import {
   useI18n,
-  type LanguagePreference,
   type MessageKey,
 } from "@/lib/i18n";
-import { MobileRow, MobileSection, MobileSegmented } from "./ui";
+import { LanguagePicker } from "@/components/language-picker";
 import { proModule } from "@/pro";
 import { ProTeaser } from "@/components/pro-teaser";
+import { MobileRow, MobileSection, MobileSegmented } from "./ui";
 
 /** 免费版为 null，渲染升级提示；Pro 版是真实同步卡片。 */
 const SyncCard = proModule.SyncCard;
 
 const GITHUB_URL = "https://github.com/rock-zhang/Shui";
 const STORE_URL = "https://play.google.com/store/apps/details?id=com.shui.app";
-const PRIVACY_URL = "https://shui-6d906.web.app/privacy-policy.html";
+const PRIVACY_URL = "https://getshui.com/privacy-policy.html";
 
 type Notice = { key: MessageKey; params?: Record<string, string | number> };
 
-export function MeTab() {
-  const { t, locale, preference, setPreference } = useI18n();
+export function MeTab({ onOpenFeedback }: { onOpenFeedback: () => void }) {
+  const { t, locale } = useI18n();
   const themeOptions = [
     { value: "system", label: t("common.system") },
     { value: "light", label: t("common.light") },
@@ -169,34 +165,6 @@ export function MeTab() {
     }
   };
 
-  const copyAppInfo = async () => {
-    try {
-      const info = await invoke("get_app_runtime_info");
-      await writeText(JSON.stringify(info));
-      track("app_info_copy", { success: true });
-      toast.success(t("mobile.me.appInfoCopied"));
-    } catch {
-      track("app_info_copy", { success: false });
-      toast.error(t("mobile.me.copyFailedRetry"));
-    }
-  };
-
-  const copyContact = async (
-    channel: "wechat" | "email",
-    labelKey: MessageKey,
-    value: string
-  ) => {
-    try {
-      await writeText(value);
-      track("contact_copy", { channel });
-      toast.success(
-        t("mobile.me.copySuccess", { label: t(labelKey) })
-      );
-    } catch {
-      toast.error(t("mobile.me.copyFailed"));
-    }
-  };
-
   return (
     <>
       <MobileSection
@@ -215,27 +183,12 @@ export function MeTab() {
           }}
           label={t("settings.general.appearance.title")}
         />
-      </MobileSection>
-
-      <MobileSection
-        title={t("language.title")}
-        description={t("language.description")}
-      >
-        <MobileSegmented
-          value={preference}
-          options={[
-            { value: "system", label: t("language.system") },
-            { value: "zh-CN", label: t("language.zh") },
-            { value: "en-US", label: t("language.en") },
-          ]}
-          onChange={(next) => {
-            const value = next as LanguagePreference;
-            if (value !== preference) {
-              track("language_changed", { from: preference, to: value });
-            }
-            setPreference(value);
-          }}
-          label={t("language.title")}
+        {/* 语言同属界面偏好，和主题合并进一张卡片，避免两块碎片化设置。 */}
+        <MobileRow
+          className="mt-3 border-t border-border/50 pt-2"
+          title={t("settings.general.language.title")}
+          description={t("settings.general.language.description")}
+          control={<LanguagePicker variant="mobile" />}
         />
       </MobileSection>
 
@@ -373,9 +326,6 @@ export function MeTab() {
             {error}
           </p>
         )}
-        <p className="mt-3 text-[11px] leading-5 text-muted-foreground">
-          {t("mobile.me.import.note")}
-        </p>
       </MobileSection>
 
       <MobileSection
@@ -420,7 +370,17 @@ export function MeTab() {
       <MobileSection title={t("mobile.me.about.title")}>
         <div className="mb-3 rounded-xl bg-gradient-to-br from-blue-50 to-indigo-50 p-4 dark:from-blue-950/40 dark:to-indigo-950/30">
           <p className="text-sm leading-6">
-            {t("mobile.me.about.description")}
+            {t("mobile.me.about.description")}{" "}
+            {/* 开源仓库并进介绍段落：保留链接满足源码透明与 Issue 反馈，
+                但不再单独占一行，避免看起来像个引导外部下载的入口。 */}
+            <button
+              type="button"
+              onClick={() => openExternal(GITHUB_URL, "github")}
+              className="inline-flex items-center gap-1 font-medium text-blue-700 underline underline-offset-2 dark:text-blue-300"
+            >
+              <Github className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {t("settings.about.project.repo")}
+            </button>
           </p>
         </div>
         <MobileRow
@@ -503,90 +463,33 @@ export function MeTab() {
             }
           />
         )}
-        <MobileRow
-          title={t("mobile.me.about.appInfoTitle")}
-          description={t("mobile.me.about.appInfoDescription")}
-          control={
-            <Button
-              variant="outline"
-              size="sm"
-              className="min-h-10"
-              onClick={copyAppInfo}
-            >
-              <Info className="mr-1 h-3.5 w-3.5" />
-              {t("mobile.me.copy")}
-            </Button>
-          }
-        />
-        <button
-          type="button"
-          onClick={() => openExternal(GITHUB_URL, "github")}
-          className="mt-1 flex min-h-12 w-full items-center gap-2 rounded-xl bg-muted/50 px-3 text-left text-sm"
-        >
-          <Github className="h-4 w-4 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">{GITHUB_URL}</span>
-        </button>
+        {/* 开源仓库入口已并入上方「关于」介绍段落。 */}
       </MobileSection>
 
-      <MobileSection
-        title={t("mobile.me.contact.title")}
-        description={t("mobile.me.contact.description")}
+      {/* 反馈入口：不出现邮箱（截图/爬虫拿不到），文案直接指向「意见反馈」，
+          完整邮箱只在反馈页里提供一键复制。 */}
+      <button
+        type="button"
+        onClick={() => {
+          track("feedback_entry_open");
+          onOpenFeedback();
+        }}
+        className="mb-3 flex w-full items-center gap-3 rounded-2xl border border-border/70 bg-card px-4 py-3 text-left shadow-sm transition-colors hover:bg-muted/50 active:bg-muted"
       >
-        <div className="overflow-hidden rounded-xl border border-border/70">
-          {/* Play 包（canSelfUpdate 为 false）隐藏微信号，只保留邮箱入口。 */}
-          {canSelfUpdate && (
-            <>
-              <button
-                type="button"
-                onClick={() =>
-                  copyContact("wechat", "mobile.me.contact.wechat", "slash__z")
-                }
-                className="flex min-h-14 w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-muted/50 active:bg-muted"
-              >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                  <MessageCircle className="h-4 w-4" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[11px] leading-4 text-muted-foreground">
-                    {t("mobile.me.contact.wechat")}
-                  </span>
-                  <span className="block select-text truncate text-sm font-medium">
-                    slash__z
-                  </span>
-                </span>
-                <Copy className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                <span className="shrink-0 text-[11px] text-muted-foreground">
-                  {t("mobile.me.copy")}
-                </span>
-              </button>
-              <div className="mx-3 h-px bg-border/70" />
-            </>
-          )}
-          <button
-            type="button"
-            onClick={() =>
-              copyContact("email", "mobile.me.contact.email", "hey47_zhang@163.com")
-            }
-            className="flex min-h-14 w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-muted/50 active:bg-muted"
-          >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <Mail className="h-4 w-4" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-[11px] leading-4 text-muted-foreground">
-                {t("mobile.me.contact.email")}
-              </span>
-              <span className="block select-text truncate text-sm font-medium">
-                hey47_zhang@163.com
-              </span>
-            </span>
-            <Copy className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-            <span className="shrink-0 text-[11px] text-muted-foreground">
-              {t("mobile.me.copy")}
-            </span>
-          </button>
-        </div>
-      </MobileSection>
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+          <Mail className="h-4 w-4" aria-hidden="true" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium">{t("feedback.title")}</span>
+          <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
+            {t("mobile.me.contact.description")}
+          </span>
+        </span>
+        <ChevronRight
+          className="h-4 w-4 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
+      </button>
     </>
   );
 }

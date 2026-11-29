@@ -17,7 +17,6 @@ import {
   CupSoda,
   Droplet,
   Droplets,
-  Flame,
   GlassWater,
   Plus,
   Undo2,
@@ -34,7 +33,10 @@ import { usePlatform } from "@/hooks/use-platform";
 import { useBackToClose } from "@/hooks/use-back-to-close";
 import { track, trackDrinkRecorded } from "@/lib/analytics";
 import { getLocalDateKey } from "@/lib/drink-history";
-import { ackStreak } from "@/lib/streak";
+import { PRO_STALE_AFTER_MS } from "@/lib/pro-contract";
+import { proModule } from "@/pro";
+import { ackStreak, getStreak } from "@/lib/streak";
+import { GoalCelebration } from "@/components/goal-celebration";
 import type { DrinkEntry, DrinkReceipt } from "@/lib/drink-day";
 import {
   emitNextReminder,
@@ -54,8 +56,16 @@ import {
 } from "@/lib/reminder-schedule";
 import { useMobileConfig } from "./config-context";
 import { NotificationNudge } from "./notification-nudge";
+import { StreakProtectCard } from "./streak-protect-card";
+import { WidgetGuideNudge } from "./widget-guide-nudge";
 import { MobileEmpty, MobileSection, ProgressRing } from "./ui";
 import { useI18n, WEEKDAY_LONG_KEYS, type MessageKey } from "@/lib/i18n";
+import { DrinkTypePicker, drinkTypeIcon } from "@/components/drink-type-picker";
+import {
+  DEFAULT_DRINK_TYPE,
+  DRINK_TYPE_LABEL_KEYS,
+  type DrinkType,
+} from "@/lib/drink-types";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -99,6 +109,13 @@ const CELEBRATE_MS = 1400;
 const DETAIL_INLINE_COUNT = 3;
 
 type Celebration = { amount: number; token: number };
+
+/** 达标整屏庆祝要展示的三层信息：总量、连续天数、明天是第几天。 */
+type GoalCelebrationState = {
+  total: number;
+  streakDays: number;
+  nextDay: number;
+};
 
 function nextReminderText(description: NextReminderText, t: Translate): string {
   switch (description.kind) {
@@ -144,7 +161,7 @@ function NextReminderLine({
   goal: number;
   todayTotal: number;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { alert, general, hydrated, scheduleRevision } = useMobileConfig();
   const { isTauri } = usePlatform();
   const [nextAt, setNextAt] = useState<number | null | undefined>(undefined);
@@ -153,6 +170,25 @@ function NextReminderLine({
     "idle" | "ready" | "unavailable"
   >("idle");
   const [now, setNow] = useState(() => Date.now());
+  /** 同步开启且主设备在电脑上时，本机被抑制，只负责把对端承诺的时间显示出来。 */
+  const [peerReminderAt, setPeerReminderAt] = useState<number | null>(null);
+
+  // 只订阅同步状态，不在这里初始化：没开同步的用户不该为首屏付 Firebase 的体积。
+  useEffect(() => {
+    const unsubscribe = proModule.subscribe((state) => {
+      const peer = state.devices.find((device) => !device.isSelf);
+      const peerOwns = Boolean(
+        state.room && state.room.members.length >= 2 && !state.isPrimary
+      );
+      // 主设备裁决对心跳彻底失联有 45 分钟兜底；在那之前仍按对端负责显示，
+      // 但超过 3 次心跳没动静就别再承诺一个不会来的提醒。
+      const fresh =
+        Boolean(peer && peer.lastSeen > 0) &&
+        proModule.nowMs() - (peer?.lastSeen ?? 0) <= PRO_STALE_AFTER_MS;
+      setPeerReminderAt(peerOwns && fresh ? state.nextReminderAt ?? 0 : null);
+    });
+    return unsubscribe;
+  }, []);
 
   const load = useCallback(() => {
     if (!isTauri) {
@@ -231,6 +267,23 @@ function NextReminderLine({
       </p>
     );
   }
+  // 电脑负责时本机不排期，直接说明归属；否则用户只看到「预计下一杯」却收不到提醒。
+  if (peerReminderAt !== null) {
+    const time =
+      peerReminderAt > now
+        ? new Date(peerReminderAt).toLocaleTimeString(locale, {
+            hour: "2-digit",
+            minute: "2-digit",
+          })
+        : "";
+    return (
+      <p className="mt-0.5 text-xs text-muted-foreground">
+        {time
+          ? t("mobile.today.next.byDesktop", { time })
+          : t("mobile.today.next.byDesktopNoTime")}
+      </p>
+    );
+  }
 
   let text: string;
   if (isTauri && nativeState === "ready") {
@@ -274,7 +327,13 @@ export function TodayTab() {
   const quickAmounts = alert.quickAmounts;
   const [confirmUndo, setConfirmUndo] = useState<string | null>(null);
   const [celebration, setCelebration] = useState<Celebration | null>(null);
+  const [goalCelebration, setGoalCelebration] =
+    useState<GoalCelebrationState | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  // 「其他饮品」抽屉：类型 + 杯量一次选完，快捷卡本身仍是一键记水。
+  const [otherOpen, setOtherOpen] = useState(false);
+  const [otherType, setOtherType] = useState<DrinkType>(DEFAULT_DRINK_TYPE);
+  const [otherSaving, setOtherSaving] = useState(false);
   // 自定义杯量：editIdx 是被编辑的卡片槽位，draft 是抽屉里的草稿值。
   const [editIdx, setEditIdx] = useState<number | null>(null);
   const [draftAmount, setDraftAmount] = useState(0);
@@ -286,6 +345,7 @@ export function TodayTab() {
   // Android 返回键先关今日明细弹层，而不是退到桌面。
   useBackToClose(detailsOpen, () => setDetailsOpen(false));
   useBackToClose(editOpen, () => setEditIdx(null));
+  useBackToClose(otherOpen, () => setOtherOpen(false));
   const busy = useRef(false);
   const celebrationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const celebrationToken = useRef(0);
@@ -342,6 +402,27 @@ export function TodayTab() {
       celebrationTimer.current = null;
     }, CELEBRATE_MS);
   }
+
+  /**
+   * 刚好喝到目标时整屏庆祝。
+   *
+   * 只在「这一笔让今天首次达标」时弹：幂等重复点击（added=false）和达标后的
+   * 续杯（wasReached）都不再重复打扰。连续天数以原生为准（含补签），
+   * 等它回来再显示，避免读到上一笔的旧值。
+   */
+  function celebrateGoal(total: number, wasReached: boolean, added: boolean) {
+    if (!added || wasReached) return;
+    navigator.vibrate?.([12, 40, 12]);
+    void getStreak().then((info) => {
+      setGoalCelebration({
+        total,
+        streakDays: info?.current ?? 0,
+        nextDay: info ? info.current + 1 : 0,
+      });
+    });
+  }
+
+  const closeGoalCelebration = useCallback(() => setGoalCelebration(null), []);
 
   /** 首次成功记录后提示一次「长按可自定义」，之后不再打扰。 */
   function maybeHintAfterRecord() {
@@ -461,9 +542,12 @@ export function TodayTab() {
         }
       }
       pending.current = draft;
+      // 这一笔之前的达标状态：只有「刚好喝到目标」才庆祝，续杯不重复弹。
+      const wasReached = goalReached;
       const receipt = await invoke<DrinkReceipt>("record_drink", {
         amount: draft.amount,
         requestId: draft.requestId,
+        drinkType: "water",
       });
       pending.current = null;
       // 成功不弹提示：卡片动画、进度环和「今日明细」已经反馈了结果。
@@ -478,7 +562,8 @@ export function TodayTab() {
       }
       trackDrinkRecorded(receipt, draft.amount, "manual_today");
       if (receipt.goalReached) {
-        toast.success(t("mobile.today.goalToast"));
+        // 整屏庆祝取代 toast：同一件事只留一种反馈。
+        celebrateGoal(receipt.total, wasReached, receipt.added);
         // 只在真正达标的那一笔发系统通知；幂等重复点击 receipt.added 为 false，
         // 原生侧另有「今天已播报」去重，两处都拦一遍才不会被连点骗出两条。
         if (receipt.added) void notifyGoalReached(receipt.total, receipt.goal);
@@ -491,6 +576,42 @@ export function TodayTab() {
       toast.error(t("mobile.today.saveUnconfirmed"));
     } finally {
       busy.current = false;
+    }
+  }
+
+  /** 「其他饮品」抽屉里的一次性记录：按所选类型与杯量直接落库。 */
+  async function recordOther(amount: number) {
+    if (busy.current || otherSaving) return;
+    busy.current = true;
+    setOtherSaving(true);
+    try {
+      const wasReached = goalReached;
+      const receipt = await invoke<DrinkReceipt>("record_drink", {
+        amount,
+        requestId: crypto.randomUUID(),
+        drinkType: otherType,
+      });
+      trackDrinkRecorded(receipt, amount, "manual_today");
+      if (receipt.added && receipt.nextAt) emitNextReminder(receipt.nextAt);
+      if (receipt.goalReached) {
+        celebrateGoal(receipt.total, wasReached, receipt.added);
+        if (receipt.added) void notifyGoalReached(receipt.total, receipt.goal);
+      } else {
+        toast.success(
+          t("mobile.today.otherDrink.recorded", {
+            amount,
+            type: t(DRINK_TYPE_LABEL_KEYS[otherType]),
+          })
+        );
+      }
+      setOtherOpen(false);
+      emitRefresh();
+    } catch (failure) {
+      console.error("记录饮品失败", failure);
+      toast.error(t("mobile.today.saveUnconfirmed"));
+    } finally {
+      busy.current = false;
+      setOtherSaving(false);
     }
   }
 
@@ -518,15 +639,23 @@ export function TodayTab() {
   return (
     <>
       <NotificationNudge />
+      <WidgetGuideNudge />
+      {/* 补签入口：本月还有卡、且最近 3 天确有缺口时才出现（组件内部自判）。 */}
+      <StreakProtectCard />
 
-      <MobileSection className="relative pt-5">
-        {streak && streak.current > 0 && (
-          <span className="absolute right-4 top-4 z-10 flex items-center gap-1.5 rounded-full border border-orange-200/70 bg-card/95 px-3 py-1.5 text-xs font-medium text-orange-600 shadow-md backdrop-blur-sm dark:border-orange-900/60 dark:text-orange-300">
-            <Flame className="h-3.5 w-3.5" aria-hidden="true" />
-            {t("streak.pill", { days: streak.current })}
-          </span>
-        )}
+      <MobileSection className="pt-5">
         <ProgressRing total={today.total} goal={goal || today.goal} />
+        {goalValue > 0 && !goalReached && (
+          <p className="mt-3 text-center text-xs text-muted-foreground">
+            {t("mobile.today.goalLine", {
+              remaining: Math.max(0, goalValue - today.total),
+              cups: Math.max(
+                1,
+                Math.ceil((goalValue - today.total) / (quickAmounts[0] || 200))
+              ),
+            })}
+          </p>
+        )}
         <p className="mt-4 text-center text-xs leading-5 text-muted-foreground">
           {t("mobile.today.tip")}
         </p>
@@ -635,6 +764,20 @@ export function TodayTab() {
         </div>
       </div>
 
+      <Button
+        type="button"
+        variant="outline"
+        className="mb-3 min-h-11 w-full justify-center"
+        onClick={() => {
+          setOtherType(DEFAULT_DRINK_TYPE);
+          setOtherOpen(true);
+          track("drink_dialog_open");
+        }}
+      >
+        <CupSoda className="mr-1.5 h-4 w-4" aria-hidden />
+        {t("mobile.today.otherDrink.open")}
+      </Button>
+
       <MobileSection title={t("mobile.today.rhythm.title")}>
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted">
@@ -725,6 +868,39 @@ export function TodayTab() {
         </SheetContent>
       </Sheet>
 
+      <Sheet open={otherOpen} onOpenChange={setOtherOpen}>
+        <SheetContent side="bottom" className="mx-auto max-h-[85dvh] rounded-t-2xl">
+          <div aria-hidden className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-muted-foreground/40" />
+          <SheetHeader className="pr-10">
+            <SheetTitle>{t("mobile.today.otherDrink.title")}</SheetTitle>
+            <SheetDescription>{t("mobile.today.otherDrink.description")}</SheetDescription>
+          </SheetHeader>
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">
+            <DrinkTypePicker
+              value={otherType}
+              onChange={setOtherType}
+              disabled={otherSaving}
+            />
+            <p className="mb-2 mt-4 text-xs font-medium">
+              {t("mobile.today.otherDrink.amountLabel")}
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {quickAmounts.map((amount, index) => (
+                <Button
+                  key={index}
+                  variant="outline"
+                  className="min-h-11"
+                  disabled={otherSaving}
+                  onClick={() => void recordOther(amount)}
+                >
+                  +{amount}ml
+                </Button>
+              ))}
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
+
       <Sheet
         open={editOpen}
         onOpenChange={(open) => {
@@ -748,6 +924,16 @@ export function TodayTab() {
           )}
         </SheetContent>
       </Sheet>
+
+      {/* 达标整屏庆祝：盖住整页，点任意位置或 2.6 秒后自动收起。 */}
+      {goalCelebration && (
+        <GoalCelebration
+          total={goalCelebration.total}
+          streakDays={goalCelebration.streakDays}
+          nextDay={goalCelebration.nextDay}
+          onClose={closeGoalCelebration}
+        />
+      )}
     </>
   );
 }
@@ -949,7 +1135,7 @@ function CupAmountEditor({
   );
 }
 
-/** 与今日 tab 快捷卡片对齐的水量图标体系，明细里复用同一套视觉语义。 */
+/** 快捷卡按杯量分档换图标，与明细里的类型图标互不影响。 */
 const AMOUNT_ICONS: Array<{ max: number; Icon: LucideIcon }> = [
   { max: 50, Icon: Droplet },
   { max: 100, Icon: Droplets },
@@ -982,7 +1168,7 @@ function TodayDetailList({
   return (
     <ul className="space-y-2">
       {entries.map((entry, index) => {
-        const Icon = amountIcon(entry.amount);
+        const Icon = drinkTypeIcon(entry.type);
         return (
           <li
             key={entry.requestId ?? `${entry.timestamp}-${index}`}
@@ -991,8 +1177,13 @@ function TodayDetailList({
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10">
               <Icon className="h-4 w-4 text-primary" aria-hidden />
             </span>
-            <span className="min-w-0 flex-1 truncate text-sm tabular-nums">
-              {formatTimeLabel(entry.timestamp, t("common.details.unknownTime"), locale)}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm tabular-nums">
+                {formatTimeLabel(entry.timestamp, t("common.details.unknownTime"), locale)}
+              </span>
+              <span className="block text-[11px] text-muted-foreground">
+                {t(DRINK_TYPE_LABEL_KEYS[entry.type])}
+              </span>
             </span>
             <span className="text-sm font-semibold tabular-nums text-primary">
               {entry.amount} ml

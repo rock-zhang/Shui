@@ -1,4 +1,4 @@
-use chrono::{Datelike, Local, NaiveTime};
+use chrono::{Datelike, Local, NaiveTime, TimeZone};
 use serde::Serialize;
 use tauri_plugin_store::{Store, StoreExt}; // 添加这行到文件顶部
 
@@ -21,7 +21,31 @@ pub mod store_fields {
     pub const TIMEEND: &str = "timeEnd";
     pub const ISCOUNTDOWN: &str = "isCountDown";
     pub const ISFULLSCREEN: &str = "isFullScreen";
+    pub const FULLSCREEN_SCOPE: &str = "fullScreenScope";
     pub const ISPAUSED: &str = "isPaused";
+}
+
+/// 全屏提醒铺在哪块屏上。
+///
+/// 多屏用户如果在副屏办公，全屏提醒会把所有屏一起遮住；这条配置只影响
+/// 「铺到哪块屏」，不改变提醒是否全屏。缺省值 `All` 与历史行为一致。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReminderScope {
+    All,
+    Primary,
+}
+
+impl ReminderScope {
+    pub const ALL: &'static str = "all";
+    pub const PRIMARY: &'static str = "primary";
+
+    pub fn from_store_value(value: Option<&str>) -> Self {
+        match value {
+            Some(Self::PRIMARY) => Self::Primary,
+            _ => Self::All,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)] // 添加 Serialize
@@ -48,6 +72,8 @@ pub struct AppSettings {
     /// 「全屏提醒」：前台 timer 只为全屏页服务，关掉后不该继续跑——
     /// 否则它到期会写提醒账本，把后台通知也一并抑制掉。
     pub is_full_screen: bool,
+    /// 「全屏提醒」铺到所有屏还是只铺主屏。
+    pub full_screen_scope: ReminderScope,
     pub meta: AppSettingsMeta,
 }
 
@@ -73,16 +99,45 @@ impl AppSettings {
     ) -> Result<(), Box<dyn std::error::Error>> {
         use serde_json::json;
 
+        // 默认白名单按界面语言给：英文用户看到中文窗口标题既看不懂，
+        // 也匹配不到注册表里的英文显示名。
+        // 仅桌面端有应用白名单功能；Android 下 localization 模块不编译（原生
+        // 文案由 Kotlin Localization.kt 负责），白名单恒为空数组。
+        #[cfg(not(target_os = "android"))]
+        let whitelist: Vec<&str> = {
+            let preference = store
+                .get(crate::localization::LANGUAGE_STORE_KEY)
+                .and_then(|value| value.as_str().map(str::to_string));
+            match crate::localization::resolve_preference(preference.as_deref()) {
+                crate::localization::Locale::Zh => {
+                    vec!["腾讯会议", "Zoom", "Google Meet", "Microsoft Teams"]
+                }
+                // 应用显示名以注册表英文名为准，非中文语言全部同组。
+                crate::localization::Locale::En
+                | crate::localization::Locale::Es
+                | crate::localization::Locale::Pt
+                | crate::localization::Locale::Ja
+                | crate::localization::Locale::De
+                | crate::localization::Locale::Fr
+                | crate::localization::Locale::Ko
+                | crate::localization::Locale::ZhTw => {
+                    vec!["Tencent Meeting", "Zoom", "Google Meet", "Microsoft Teams"]
+                }
+            }
+        };
+        #[cfg(target_os = "android")]
+        let whitelist: Vec<&str> = Vec::new();
+
         // 设置默认配置
         store.set(
             config_store_category::ALERT.to_string(),
             json!({
                 "gap": "20",
                 "gold": "1500",
-                "weekdays": [1, 2, 3, 4, 5],
+                "weekdays": [0, 1, 2, 3, 4, 5, 6],
                 "timeStart": "09:00",
                 "timeEnd": "18:00",
-                "whitelist_apps": ["腾讯会议", "Zoom", "Google Meet", "Microsoft Teams"]
+                "whitelist_apps": whitelist
             }),
         );
         store.set(
@@ -90,7 +145,8 @@ impl AppSettings {
             json!({
                 "isAutoStart": false,
                 "isCountDown": true,
-                "isFullScreen": true
+                "isFullScreen": true,
+                "fullScreenScope": ReminderScope::ALL
             }),
         );
         // 保存到文件
@@ -200,6 +256,16 @@ impl AppSettings {
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
 
+        // 旧版本没有这个字段：默认铺满所有屏，保持历史行为。
+        let full_screen_scope = ReminderScope::from_store_value(
+            config_store
+                .get(config_store_category::GENERAL)
+                .and_then(|v| v.as_object().cloned())
+                .and_then(|obj| obj.get(store_fields::FULLSCREEN_SCOPE).cloned())
+                .and_then(|v| v.as_str().map(str::to_string))
+                .as_deref(),
+        );
+
         AppSettings {
             gold: gold,
             gap: gap_minutes * 60,
@@ -210,6 +276,7 @@ impl AppSettings {
             is_show_countdown: is_show_countdown,
             is_paused: is_paused,
             is_full_screen: is_full_screen,
+            full_screen_scope: full_screen_scope,
             meta: AppSettingsMeta {
                 weekdays,
                 current_time,
@@ -231,27 +298,51 @@ impl AppSettings {
     // 仅桌面端使用（托盘状态文案）；Android 上 localization 模块不存在，
     // 不加 cfg 会让 Android 目标编译失败。
     #[cfg(not(target_os = "android"))]
-    pub fn get_status_message(&self) -> (&'static str, &'static str) {
-        use crate::localization::t;
+    pub fn get_status_message(&self) -> (String, String) {
+        use crate::localization::{format_message, t};
+        // 同步抑制：这台电脑此刻不负责提醒。标题必须说明「由手机提醒 · HH:MM」，
+        // 否则停表后标题为空、tooltip 还写着「当前不在提醒时段」，用户会以为提醒坏了。
+        if crate::timer::is_sync_suppressed() {
+            let at = crate::timer::remote_reminder_at();
+            let time = if at > 0 {
+                Local
+                    .timestamp_millis_opt(at)
+                    .single()
+                    .map(|stamp| stamp.format("%H:%M").to_string())
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
+            return if time.is_empty() {
+                let text = t("tray.phone_reminder.title_no_time").to_string();
+                (text.clone(), text)
+            } else {
+                let text = format_message(t("tray.phone_reminder.title"), &[("time", time)]);
+                (text.clone(), text)
+            };
+        }
         if self.today_drink_amount >= self.gold {
             (
-                t("status.goal_reached.title"),
-                t("status.goal_reached.tooltip"),
+                t("status.goal_reached.title").to_string(),
+                t("status.goal_reached.tooltip").to_string(),
             )
         } else if self.is_paused {
             // 手动暂停与「非工作日/非工作时间」要分开说，否则用户会以为是时段问题。
-            (t("status.paused.title"), t("status.paused.tooltip"))
+            (
+                t("status.paused.title").to_string(),
+                t("status.paused.tooltip").to_string(),
+            )
         } else if !self.is_work_day {
-            ("", t("status.not_workday.tooltip"))
+            (String::new(), t("status.not_workday.tooltip").to_string())
         } else {
-            ("", t("status.out_of_range.tooltip"))
+            (String::new(), t("status.out_of_range.tooltip").to_string())
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{drink_amount_from_value, AppSettings, AppSettingsMeta};
+    use super::{drink_amount_from_value, AppSettings, AppSettingsMeta, ReminderScope};
     use chrono::NaiveTime;
     use serde_json::json;
 
@@ -268,6 +359,7 @@ mod tests {
             is_show_countdown: true,
             is_paused: false,
             is_full_screen: true,
+            full_screen_scope: ReminderScope::All,
             meta: AppSettingsMeta {
                 weekdays: vec![1, 2, 3, 4, 5],
                 current_time: time,
@@ -335,13 +427,31 @@ mod tests {
     }
 
     #[test]
+    fn reminder_scope_defaults_to_all_screens() {
+        // 旧版本没有这个字段：必须保持「铺满所有屏」的历史行为。
+        assert_eq!(ReminderScope::from_store_value(None), ReminderScope::All);
+        assert_eq!(
+            ReminderScope::from_store_value(Some("unknown")),
+            ReminderScope::All
+        );
+        assert_eq!(
+            ReminderScope::from_store_value(Some(ReminderScope::PRIMARY)),
+            ReminderScope::Primary
+        );
+        assert_eq!(
+            ReminderScope::from_store_value(Some(ReminderScope::ALL)),
+            ReminderScope::All
+        );
+    }
+
+    #[test]
     fn status_messages_pick_the_localized_key_for_each_state() {
         use crate::localization::t;
 
         // 未 init 的测试环境回退中文；这里验证每个状态取到的是对应文案的 key。
         assert_eq!(
             running_settings().get_status_message(),
-            ("", t("status.out_of_range.tooltip"))
+            (String::new(), t("status.out_of_range.tooltip").to_string())
         );
         let paused = AppSettings {
             is_paused: true,
@@ -349,7 +459,10 @@ mod tests {
         };
         assert_eq!(
             paused.get_status_message(),
-            (t("status.paused.title"), t("status.paused.tooltip"))
+            (
+                t("status.paused.title").to_string(),
+                t("status.paused.tooltip").to_string()
+            )
         );
         let goal_met = AppSettings {
             today_drink_amount: 1500,
@@ -358,8 +471,8 @@ mod tests {
         assert_eq!(
             goal_met.get_status_message(),
             (
-                t("status.goal_reached.title"),
-                t("status.goal_reached.tooltip")
+                t("status.goal_reached.title").to_string(),
+                t("status.goal_reached.tooltip").to_string()
             )
         );
         let off_day = AppSettings {
@@ -368,7 +481,7 @@ mod tests {
         };
         assert_eq!(
             off_day.get_status_message(),
-            ("", t("status.not_workday.tooltip"))
+            (String::new(), t("status.not_workday.tooltip").to_string())
         );
     }
 }

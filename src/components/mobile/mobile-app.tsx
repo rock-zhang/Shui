@@ -6,6 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import { Toaster } from "@/components/ui/sonner";
 import { usePlatform } from "@/hooks/use-platform";
 import { useSystemBars } from "@/hooks/use-system-bars";
+import { useSafeAreaInset } from "@/hooks/use-safe-area";
 import { useDayChange } from "@/hooks/use-day-change";
 import {
   emitRefresh,
@@ -23,15 +24,19 @@ import {
   syncAnalyticsProperties,
   track,
 } from "@/lib/analytics";
+import { mountInAppReview } from "@/lib/review";
+import { proModule } from "@/pro";
 import { MOBILE_TABS, MobileTabBar } from "./mobile-tab-bar";
 import { useI18n, type Locale, type MessageKey } from "@/lib/i18n";
 import { useUpdate } from "@/components/update-provider";
 import { MobileConfigProvider, useMobileConfig } from "./config-context";
 import { NotificationPermissionProvider } from "./notification-permission-context";
 import { TodayTab } from "./today-tab";
+import { StreakBadge } from "./streak-badge";
 import { ReminderTab } from "./reminder-tab";
 import { DataTab } from "./data-tab";
 import { MeTab } from "./me-tab";
+import { FeedbackSheet } from "./feedback-sheet";
 import { FullscreenReminder } from "./fullscreen-reminder";
 import { NotificationSetupGuide } from "./notification-setup-guide";
 import { OnboardingTour } from "./onboarding-tour";
@@ -174,10 +179,14 @@ export function MobileApp() {
   const [activeReminder, setActiveReminder] = useState<ActiveReminder | undefined>(
     undefined
   );
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   // 首启引导走完后才挂载通知三步引导，避免两个浮层同帧抢首屏。
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [onboardingCleared, setOnboardingCleared] = useState(false);
   const [notificationGuideReady, setNotificationGuideReady] = useState(false);
+  // 子浮层自己在管开关，这里只镜像「是否正在占用屏幕」，用于避开评分弹窗。
+  const [guideVisible, setGuideVisible] = useState(false);
+  const [alarmDialogVisible, setAlarmDialogVisible] = useState(false);
   const tabRef = useRef<MobileTabId>("today");
   const { markSeen, latestVersion } = useUpdate();
   // 进「我」tab 就算看过：灭掉 tab 红点，但版本行的「新版本 x.y.z」
@@ -190,6 +199,8 @@ export function MobileApp() {
   }, [tab, markSeen, latestVersion]);
   // 系统栏底色 / 图标明暗跟随 App 内主题，避免亮色系统下出现紫色状态栏。
   useSystemBars();
+  // 补上 Android WebView 拿不到的状态栏高度，写进 --app-inset-top。
+  useSafeAreaInset();
   const scrollNodes = useRef<Partial<Record<MobileTabId, HTMLDivElement | null>>>(
     {}
   );
@@ -210,6 +221,13 @@ export function MobileApp() {
     screenView(initial);
     installErrorTracking();
     syncAnalyticsProperties();
+  }, []);
+
+  // 冷启动即恢复多端同步，不能等用户打开「我的」页才初始化：
+  // 否则这段窗口里记的水只留在本机，界面上也看不出「稍后会上传」。
+  // 没配对过的用户 readPersistedRoom 直接返回，不会产生任何网络请求。
+  useEffect(() => {
+    void proModule.restoreSync("mobile");
   }, []);
 
   const changeTab = useCallback((next: MobileTabId) => {
@@ -266,6 +284,20 @@ export function MobileApp() {
     []
   );
 
+  // 评分弹窗要等整屏浮层落定再问：首启引导、通知三步引导、漏报弹窗、全屏提醒、
+  // 反馈面板任一在屏上都算忙，交给下一次回前台再试（判定与冷却全在 Rust）。
+  // 用 ref 镜像状态，避免这些值变化时反复重挂监听。
+  const reviewBusy = useRef(false);
+  reviewBusy.current =
+    activeReminder !== undefined ||
+    onboardingOpen ||
+    guideVisible ||
+    alarmDialogVisible ||
+    feedbackOpen;
+
+  // 侧载包、桌面与浏览器预览由 mountInAppReview 内部直接跳过，这里不用再判断平台。
+  useEffect(() => mountInAppReview(() => reviewBusy.current), []);
+
   // "预览提醒" from the reminder tab opens the very same full-screen channel.
   // 用户主动预览不看「全屏提醒」开关，那个开关管的是被动提醒。
   useEffect(() => onShowReminder(() => openReminder("preview")), [openReminder]);
@@ -292,13 +324,14 @@ export function MobileApp() {
             <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
               Shui · {t("mobile.brand")}
             </p>
-            <div className="mt-1 flex items-baseline justify-between gap-2">
+            <div className="mt-1 flex items-center justify-between gap-2">
               <h1 className="text-[26px] font-semibold leading-tight tracking-tight">
                 {t(header.titleKey)}
               </h1>
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {dateLabel}
-              </span>
+              <div className="flex shrink-0 items-center gap-2">
+                {tab === "today" && <StreakBadge />}
+                <span className="text-xs text-muted-foreground">{dateLabel}</span>
+              </div>
             </div>
             <p className="mt-0.5 text-xs text-muted-foreground">
               {t(header.subtitleKey)}
@@ -325,13 +358,17 @@ export function MobileApp() {
                 {id === "today" && <TodayTab />}
                 {id === "reminder" && <ReminderTab />}
                 {id === "data" && <DataTab />}
-                {id === "me" && <MeTab />}
+                {id === "me" && (
+                  <MeTab onOpenFeedback={() => setFeedbackOpen(true)} />
+                )}
               </div>
             ))}
           </main>
 
-          {notificationGuideReady && <NotificationSetupGuide />}
-          <MissedAlarmDialog />
+          {notificationGuideReady && (
+            <NotificationSetupGuide onVisibleChange={setGuideVisible} />
+          )}
+          <MissedAlarmDialog onVisibleChange={setAlarmDialogVisible} />
 
           {onboardingOpen && (
             <OnboardingTour open onDone={finishOnboarding} />
@@ -344,8 +381,17 @@ export function MobileApp() {
             // edge-to-edge 下状态栏透明盖在内容上，sonner 默认 top 偏移
             // （桌面 24px / 移动 16px）不感知安全区，toast 会顶进状态栏。
             // 只抬高 top，左右仍交给 sonner 默认值，避免移动端 center 布局被挤窄。
-            offset={{ top: "calc(24px + env(safe-area-inset-top, 0px))" }}
-            mobileOffset={{ top: "calc(16px + env(safe-area-inset-top, 0px))" }}
+            offset={{
+              top: "calc(24px + max(env(safe-area-inset-top, 0px), var(--app-inset-top, 0px)))",
+            }}
+            mobileOffset={{
+              top: "calc(16px + max(env(safe-area-inset-top, 0px), var(--app-inset-top, 0px)))",
+            }}
+          />
+
+          <FeedbackSheet
+            open={feedbackOpen}
+            onClose={() => setFeedbackOpen(false)}
           />
 
           {activeReminder !== undefined && (

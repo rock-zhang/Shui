@@ -119,6 +119,17 @@ object ReminderScheduler {
      */
     const val KEY_GOAL_NOTIFIED = "goal_notified_date"
 
+    /**
+     * 最近一次达标通知的尝试时刻与结果。
+     *
+     * 用户反馈「达标后收不到通知」时，光看系统通知栏只能得出「没出现」，
+     * 分不清是没判定达标、被开关拦下、还是投递后被 ROM 吞掉。把每次尝试的
+     * 结论（posted / skip_disabled / skip_notified / skip_progress / skip_blocked /
+     * security）连同当时的 total/goal 落盘，「通知体检」里就能直接读出原因。
+     */
+    const val KEY_LAST_GOAL_AT = "last_goal_notify_at"
+    const val KEY_LAST_GOAL_RESULT = "last_goal_notify_result"
+
     /** 达标通知用独立 id：不能和喝水提醒互相覆盖。 */
     const val GOAL_NOTIFICATION_ID = 2002
 
@@ -280,6 +291,86 @@ object ReminderScheduler {
         return general.optBoolean("isNotification", true)
     }
 
+    /**
+     * 连续达标天数，给小组件显示「连续 N 天」。
+     *
+     * 口径与 Rust `streak::compute` 完全一致（src-tauri/src/streak.rs）：
+     * - 当日总量 >= 目标才算达标；今日还没喝够不算断连，从昨天开始回溯；
+     * - 中间断一天即清零；目标未设置（0）时恒为 0。
+     *
+     * 历史天只认已落库的 store；今日总量用 [todayAmount]（store + pending 队列），
+     * 与小组件进度、通知进度同口径——通知栏刚记的那杯也能让今天立即算达标。
+     */
+    fun currentStreak(context: Context): Int {
+        return try {
+            val goal = goalAmount(context)
+            if (goal <= 0) return 0
+            val format = SimpleDateFormat("yyyyMMdd", Locale.getDefault())
+            val today = format.format(Date())
+
+            val totals = HashMap<String, Long>()
+            val file = File(appDataDir(context), "drink_history_store.json")
+            if (file.exists()) {
+                val root = JSONObject(file.readText())
+                val keys = root.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    if (!key.matches(Regex("\\d{8}"))) continue
+                    val value = root.opt(key) ?: continue
+                    val total = when (value) {
+                        is Number -> value.toLong()
+                        is JSONObject -> value.optLong("total", 0)
+                        else -> 0
+                    }
+                    if (total > 0) totals[key] = total
+                }
+            }
+            totals[today] = todayAmount(context)
+
+            // 补签日期只记在 streak_store.json 里（不写饮水账本），
+            // 不读进来会让补签后的小组件与通知少算一天。
+            val makeups = HashSet<String>()
+            val streakFile = File(appDataDir(context), "streak_store.json")
+            if (streakFile.exists()) {
+                val array = JSONObject(streakFile.readText()).optJSONArray("makeups")
+                if (array != null) {
+                    for (index in 0 until array.length()) {
+                        // Rust 侧存的是 "YYYY-MM-DD"，这里换成与账本一致的 yyyyMMdd。
+                        val raw = array.optString(index, "")
+                        if (raw.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) {
+                            makeups.add(raw.replace("-", ""))
+                        }
+                    }
+                }
+            }
+
+            fun completed(day: String): Boolean =
+                (totals[day] ?: 0L) >= goal || makeups.contains(day)
+
+            var cursor = if (completed(today)) today else previousDay(today, format)
+            var streak = 0
+            while (cursor != null && completed(cursor)) {
+                streak++
+                cursor = previousDay(cursor, format)
+            }
+            streak
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    /** yyyyMMdd 日期键的前一天；解析失败返回 null（终止回溯）。 */
+    private fun previousDay(dayKey: String, format: SimpleDateFormat): String? {
+        val calendar = Calendar.getInstance()
+        return try {
+            calendar.time = format.parse(dayKey) ?: return null
+            calendar.add(Calendar.DAY_OF_MONTH, -1)
+            format.format(calendar.time)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     /** 今日目标（ml）；未设置时为 0。 */
     fun goalAmount(context: Context): Long =
         config(context)?.optJSONObject("alert")?.optString("gold", "0")?.toLongOrNull() ?: 0L
@@ -300,6 +391,44 @@ object ReminderScheduler {
             .getString(KEY_GOAL_NOTIFIED, "") ==
             SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date())
 
+    /**
+     * 达标通知的统一入口：全屏提醒（闹钟兜底）、通知 Action、小组件按钮三条
+     * 记水路径共用。包含全部去重与权限判定，尝试结论落盘供「通知体检」取证。
+     * 返回 true 表示达标通知已真正投递（调用方可在日志里补一句）。
+     */
+    fun maybeNotifyGoal(context: Context, trigger: String): Boolean {
+        val goal = goalAmount(context)
+        val total = todayAmount(context)
+        if (!alertsEnabled(context)) {
+            recordGoalAttempt(context, "skip_disabled", total, goal)
+            return false
+        }
+        if (goalNotifiedToday(context)) {
+            recordGoalAttempt(context, "skip_notified", total, goal)
+            return false
+        }
+        val progress = goalProgress(context) ?: run {
+            recordGoalAttempt(context, "skip_progress", total, goal)
+            return false
+        }
+        if (!canPostNotifications(context)) {
+            recordGoalAttempt(context, "skip_blocked", total, goal)
+            return false
+        }
+        val delivered = ReminderReceiver().showGoalNotification(
+            context, progress.first, progress.second, trigger
+        )
+        recordGoalAttempt(
+            context,
+            if (delivered) "posted" else "security",
+            progress.first,
+            progress.second
+        )
+        if (!delivered) return false
+        markGoalNotified(context)
+        return true
+    }
+
     fun markGoalNotified(context: Context) {
         val today = SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date())
         context.getSharedPreferences(ReminderPlugin.PREFS, Context.MODE_PRIVATE)
@@ -307,6 +436,23 @@ object ReminderScheduler {
             .putString(KEY_GOAL_NOTIFIED, today)
             .apply()
     }
+
+    /** 记录一次达标通知尝试的结论，供「通知体检」取证。 */
+    fun recordGoalAttempt(context: Context, result: String, total: Long, goal: Long) {
+        context.getSharedPreferences(ReminderPlugin.PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_LAST_GOAL_AT, System.currentTimeMillis())
+            .putString(KEY_LAST_GOAL_RESULT, "$result $total/$goal")
+            .apply()
+    }
+
+    fun lastGoalNotifyAt(context: Context): Long =
+        context.getSharedPreferences(ReminderPlugin.PREFS, Context.MODE_PRIVATE)
+            .getLong(KEY_LAST_GOAL_AT, 0L)
+
+    fun lastGoalNotifyResult(context: Context): String =
+        context.getSharedPreferences(ReminderPlugin.PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_LAST_GOAL_RESULT, "") ?: ""
 
     fun shouldNotify(context: Context): Boolean {
         if (!alertsEnabled(context)) return false
@@ -955,7 +1101,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 val amount = action.removePrefix(ReminderScheduler.ACTION_DRINK_PREFIX).toIntOrNull()
                 if (amount != null && amount > 0) {
                     // 通知 Action 是 WebView 不参与的一路，计数与事件都在这里落。
-                    AnalyticsTracker.logNotificationDrink(context, amount.toLong())
+                    AnalyticsTracker.logNativeDrink(context, amount.toLong(), source = "notification")
                     ReminderScheduler.appendPendingDrink(context, amount)
                     // 先出声再撤通知：声音和「通知消失」几乎同时发生，反馈才连贯。
                     ReminderScheduler.playConfirmTone(context)
@@ -964,6 +1110,8 @@ class ReminderReceiver : BroadcastReceiver() {
                     if (notifyGoalReached(context, "notification_action")) {
                         Log.i(ReminderScheduler.TAG, "通知栏记水达标：已发送达标通知")
                     }
+                    // 小组件上显示的进度与这里读的是同一份数据，顺手刷新。
+                    WidgetViews.updateAll(context)
                 }
                 cancelNotification(context)
                 ReminderScheduler.scheduleNext(context)
@@ -1008,6 +1156,8 @@ class ReminderReceiver : BroadcastReceiver() {
                 }
                 // 无论是否展示，都要安排下一次，保证达标/勿扰结束后能自动恢复。
                 ReminderScheduler.scheduleNext(context)
+                // 闹钟路径顺带刷新小组件：跨天归零、通知进度变化都靠这里纠偏。
+                WidgetViews.updateAll(context)
             }
         }
     }
@@ -1034,19 +1184,13 @@ class ReminderReceiver : BroadcastReceiver() {
     /**
      * 达标后的收尾通知：一天最多一条。
      *
-     * 为什么放在闹钟回调而不是 record_drink 之后：通知栏「喝了 Xml」由原生直接落盘，
+     * 为什么放在闹钟回调而不是 record_drink 之后：通知栏记水由原生直接落盘，
      * WebView 根本没启动，前端那条 goalReached 分支永远走不到；全屏提醒、通知
-     * Action 两条路径都必须由原生兜住。
+     * Action、小组件按钮三条路径都必须由原生兜住。判定与去重逻辑统一放在
+     * [ReminderScheduler.maybeNotifyGoal]，这里只是闹钟路径的入口。
      */
-    private fun notifyGoalReached(context: Context, trigger: String = "alarm_fallback"): Boolean {
-        if (!ReminderScheduler.alertsEnabled(context)) return false
-        if (ReminderScheduler.goalNotifiedToday(context)) return false
-        val progress = ReminderScheduler.goalProgress(context) ?: return false
-        if (!ReminderScheduler.canPostNotifications(context)) return false
-        if (!showGoalNotification(context, progress.first, progress.second, trigger)) return false
-        ReminderScheduler.markGoalNotified(context)
-        return true
-    }
+    private fun notifyGoalReached(context: Context, trigger: String = "alarm_fallback"): Boolean =
+        ReminderScheduler.maybeNotifyGoal(context, trigger)
 
     /**
      * 非 private：自定义插件的 showGoalNotification 命令复用同一条构建逻辑，
@@ -1071,12 +1215,15 @@ class ReminderReceiver : BroadcastReceiver() {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val content = PendingIntent.getActivity(context, 3, open, flags)
 
+        // 连续天数在通知投递时算一次：与小组件同一条原生实现。
+        val streak = ReminderScheduler.currentStreak(context)
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_water)
             .setLargeIcon(BitmapFactory.decodeResource(context.resources, R.drawable.ic_notification_large))
             .setColor(0xFF10B981.toInt())
             .setContentTitle(AppStrings.goalTitle(context))
-            .setContentText(AppStrings.goalText(context, total, goal))
+            // 达标正文带上连续天数：庆祝感来自「第几天」，不是又一次进度播报。
+            .setContentText(AppStrings.goalTextWithStreak(context, total, goal, streak))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             // 状态类而不是提醒类：它不需要用户处理，只是告知。
@@ -1139,6 +1286,8 @@ class ReminderReceiver : BroadcastReceiver() {
         val total = ReminderScheduler.todayAmount(context)
         val goal = ReminderScheduler.goalAmount(context)
         val ratio = if (goal > 0) (total.toDouble() / goal).coerceIn(0.0, 1.0) else 0.0
+        // 连续天数：与小组件同一条原生实现，补签日期也计入。
+        val streakDays = ReminderScheduler.currentStreak(context)
 
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_water)
@@ -1167,7 +1316,13 @@ class ReminderReceiver : BroadcastReceiver() {
                     val percent = if (total >= goal) 100 else (ratio * 100).toInt().coerceIn(0, 99)
                     // 副标题只有一行小字，手机窄屏下加「已喝」会被截断，
                     // 直接写「450 / 2000ml」；分母即目标，进度条负责表达比例。
-                    setSubText("${total} / ${goal}ml · ${percent}%")
+                    // 连续天数接在后面，让「还差多少」和「已经坚持几天」同一行可见。
+                    val streakText =
+                        if (streakDays > 0) AppStrings.streakLabel(context, streakDays) else null
+                    setSubText(
+                        "${total} / ${goal}ml · ${percent}%" +
+                            (streakText?.let { " · $it" } ?: "")
+                    )
                     // 确定进度条由系统渲染在正文下方，百分比同时写进副标题。
                     setProgress(100, percent, false)
                 }

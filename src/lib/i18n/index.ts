@@ -1,14 +1,17 @@
 export {
+  DEFAULT_LOCALE,
   detectSystemLocale,
-  formatMessage,
   isLanguagePreference,
+  isLocale,
+  LOCALE_DISPLAY_NAMES,
   localeFromLanguageTag,
   resolveLocale,
+  SUPPORTED_LOCALES,
   type LanguagePreference,
   type Locale,
 } from "./locales";
 export {
-  messages,
+  resources,
   WEEKDAY_SHORT_KEYS,
   WEEKDAY_LONG_KEYS,
   type MessageKey,

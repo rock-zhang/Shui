@@ -20,7 +20,12 @@ pub async fn save_drink_history_csv(
     };
     let path = file_path.into_path().map_err(|error| error.to_string())?;
 
-    std::fs::write(&path, content).map_err(|error| format!("写入导出文件失败: {error}"))?;
+    std::fs::write(&path, content).map_err(|error| {
+        crate::localization::format_message(
+            crate::localization::t("err.export_write_failed"),
+            &[("error", error.to_string())],
+        )
+    })?;
 
     Ok(Some(path.to_string_lossy().into_owned()))
 }

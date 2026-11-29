@@ -118,7 +118,7 @@ fn run_timer(app_handle: &tauri::AppHandle, is_running: &std::sync::atomic::Atom
                 timer = Instant::now();
             }
             let (status, tooltip) = app_settings.get_status_message();
-            update_tray_status(&mut tray, status, tooltip);
+            update_tray_status(&mut tray, &status, &tooltip);
             thread::sleep(Duration::from_secs(1));
             continue;
         }
@@ -140,7 +140,19 @@ fn run_timer(app_handle: &tauri::AppHandle, is_running: &std::sync::atomic::Atom
 
         let rest = app_settings.gap.saturating_sub(elapsed_secs);
 
-        println!("rest {:?}", rest);
+        // 上报绝对提醒时间给另一台设备；它是唯一跨端的倒计时语义。
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        crate::timer::set_next_reminder_at(now_ms.saturating_add((rest as i64).saturating_mul(1000)));
+
+        // 非主设备时托盘不显示倒计时，改显示由谁负责，且绝不弹窗。
+        if crate::timer::is_sync_suppressed() {
+            update_tray_status(&mut tray, "", "");
+            std::thread::sleep(Duration::from_secs(1));
+            continue;
+        }
 
         // 更新托盘倒计时
         if app_settings.is_show_countdown {
@@ -151,6 +163,12 @@ fn run_timer(app_handle: &tauri::AppHandle, is_running: &std::sync::atomic::Atom
         }
 
         if rest == 0 && app_settings.should_run_timer() {
+            // 最后一道防线：即使 presence 同步延迟，此刻也不是主设备就不弹。
+            if crate::timer::is_sync_suppressed() {
+                update_tray_status(&mut tray, "", "");
+                std::thread::sleep(Duration::from_secs(1));
+                continue;
+            }
             // 到点停表但不记为手动暂停：提醒结束后 reset_timer 会重新放行。
             crate::timer::suspend_for_reminder();
             if let Err(e) = app_handle.emit_to("main", "timer-complete", {}) {

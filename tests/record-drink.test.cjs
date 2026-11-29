@@ -16,8 +16,14 @@ test('manual requests use backend receipt and carry a stable retry ID', async ()
   const api = client(async (...args) => { calls.push(args); return receipt; });
   assert.equal(await api.recordDrink(200, 'retry-1'), receipt);
   await api.recordDrink(200, 'retry-1');
-  assert.deepEqual(calls[0], ['record_drink', { amount: 200, requestId: 'retry-1' }]);
+  assert.deepEqual(calls[0], ['record_drink', { amount: 200, requestId: 'retry-1', drinkType: 'water' }]);
   assert.deepEqual(calls[0], calls[1]);
+});
+test('drink type is forwarded to the backend', async () => {
+  const calls = [];
+  const api = client(async (...args) => { calls.push(args); return {}; });
+  await api.recordDrink(200, 'coffee-1', 'coffee');
+  assert.deepEqual(calls[0], ['record_drink', { amount: 200, requestId: 'coffee-1', drinkType: 'coffee' }]);
 });
 test('manual save failures reach the retry UI', async () => {
   const api = client(async () => { throw new Error('disk full'); });

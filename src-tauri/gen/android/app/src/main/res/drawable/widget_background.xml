@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  小组件底板：自上而下的极浅水蓝渐变（亮色）／深蓝夜色渐变（暗色）。
+  纯白底板在浅色壁纸上像一块死白贴纸，渐变让卡片和水主题同一色温。
+  颜色全部走 widget_bg_top / widget_bg_bottom，values-night 自动切换。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="22dp" />
+    <gradient
+        android:angle="270"
+        android:endColor="@color/widget_bg_bottom"
+        android:startColor="@color/widget_bg_top"
+        android:type="linear" />
+</shape>

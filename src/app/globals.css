@@ -137,11 +137,22 @@ button:focus {
 .mobile-root {
   height: 100dvh;
   min-height: 100dvh;
-  padding-top: env(safe-area-inset-top, 0px);
+  /* Android WebView 的 env(safe-area-inset-top) 只等于屏幕挖孔深度，无刘海
+     设备（含模拟器）为 0，顶栏会压到状态栏文字下。--app-inset-top 由原生
+     WindowInsets 写入，两者取最大值：刘海机用 env，普通屏用原生值。 */
+  padding-top: max(env(safe-area-inset-top, 0px), var(--app-inset-top, 0px));
   padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
+}
+
+/* 全屏浮层的左右留白。不能直接写 Tailwind 的 px-*：.mobile-root 上面的
+   padding 属于未分层样式，优先级高于 @layer utilities 里的工具类，会把
+   px-* 覆盖成 0，卡片就贴到屏幕两边。这里同时兼顾刘海屏安全区。 */
+.mobile-overlay-x {
+  padding-left: max(20px, env(safe-area-inset-left, 0px));
+  padding-right: max(20px, env(safe-area-inset-right, 0px));
 }
 
 .mobile-scroll {
@@ -198,9 +209,43 @@ button:focus {
   100% { transform: scale(1.08); opacity: 0; box-shadow: 0 0 0 16px rgb(56 189 248 / 0%); }
 }
 
+/* ---- 达标整屏庆祝：入场、对勾光晕、外扩波纹 ---- */
+@keyframes goal-celebrate-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes goal-halo-in {
+  0% { opacity: 0; transform: scale(0.72); }
+  55% { opacity: 1; transform: scale(1.04); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes goal-ripple {
+  0% { opacity: 0.85; transform: scale(0.9); }
+  100% { opacity: 0; transform: scale(1.45); }
+}
+
+@keyframes goal-lift {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ---- 里程碑横幅：从顶部滑入 ---- */
+@keyframes streak-banner-in {
+  from { opacity: 0; transform: translateY(-120%); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 .drink-wave { animation: drink-wave 1.4s ease-out both; }
 .drink-done { animation: drink-done 1.4s ease-out both; }
 .ring-pulse { animation: ring-pulse 720ms ease-out both; }
+
+.goal-celebrate { animation: goal-celebrate-in 240ms ease-out both; }
+.goal-halo { animation: goal-halo-in 460ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.goal-ripple { animation: goal-ripple 1.6s ease-out infinite; }
+.goal-lift { animation: goal-lift 420ms 160ms ease-out both; }
+.streak-banner { animation: streak-banner-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 
 @media (prefers-reduced-motion: reduce) {
   .mobile-root *,
@@ -214,4 +259,5 @@ button:focus {
   .mobile-root .drink-wave { animation: none !important; opacity: 0.4 !important; }
   .mobile-root .drink-done { animation: none !important; opacity: 1 !important; }
   .mobile-root .ring-pulse { display: none !important; }
+  .mobile-root .goal-ripple { display: none !important; }
 }

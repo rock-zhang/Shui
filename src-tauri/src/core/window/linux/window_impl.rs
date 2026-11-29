@@ -2,6 +2,8 @@ use super::ext::LinuxWindowExt;
 use gtk::prelude::*;
 use tauri::{LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindowBuilder};
 
+use crate::core::window::{is_reminder_target, reminder_target_indexes, reminder_window_labels};
+
 pub fn show_reminder(app_handle: &tauri::AppHandle) {
     println!("[linux] show_reminder");
 
@@ -11,81 +13,71 @@ pub fn show_reminder(app_handle: &tauri::AppHandle) {
         println!("警告: 系统可能不支持窗口透明度，提醒窗口可能显示不正确");
     }
 
-    if let Ok(monitors) = app_handle.available_monitors() {
-        let needs_create = !monitors.iter().enumerate().any(|(index, _)| {
-            let reminder_label = format!("reminder_{}", index);
-            app_handle.get_webview_window(&reminder_label).is_some()
-        });
+    let Ok(monitors) = app_handle.available_monitors() else {
+        return;
+    };
+    let targets = reminder_target_indexes(app_handle, &monitors);
 
-        if needs_create {
-            show_or_create_reminder_window(app_handle);
-        } else {
-            update_existing_windows(app_handle, &monitors);
-        }
-    }
-}
+    // 用户把范围从「所有显示器」改成「主显示器」后，上一轮铺在副屏上的窗口
+    // 必须收起来，否则会一直盖在副屏上。
+    hide_non_target_windows(app_handle, &targets);
 
-fn update_existing_windows(app_handle: &tauri::AppHandle, monitors: &Vec<tauri::Monitor>) {
-    for (index, monitor) in monitors.iter().enumerate() {
+    // 检测桌面环境
+    let desktop_env = LinuxWindowExt::detect_desktop_environment();
+    println!("当前桌面环境: {}", desktop_env);
+
+    for index in targets {
+        let Some(monitor) = monitors.get(index) else {
+            continue;
+        };
         let reminder_label = format!("reminder_{}", index);
+        let (scaled_width, scaled_height, scaled_position) = calculate_window_metrics(monitor);
 
-        if let Some(window) = app_handle.get_webview_window(&reminder_label) {
-            // 重新计算窗口度量，确保占满全屏
-            let (scaled_width, scaled_height, scaled_position) = calculate_window_metrics(monitor);
+        match app_handle.get_webview_window(&reminder_label) {
+            Some(window) => {
+                // scaled_position 已经是缩放后的位置，直接转换为逻辑位置
+                let logical_position =
+                    LogicalPosition::new(scaled_position.x as f64, scaled_position.y as f64);
 
-            // scaled_position 已经是缩放后的位置，直接转换为逻辑位置
-            let logical_position =
-                LogicalPosition::new(scaled_position.x as f64, scaled_position.y as f64);
+                println!(
+                    "更新窗口 {}: 新尺寸=({:.0}, {:.0}), 新位置={:?}",
+                    reminder_label, scaled_width, scaled_height, logical_position
+                );
 
-            println!(
-                "更新窗口 {}: 新尺寸=({:.0}, {:.0}), 新位置={:?}",
-                reminder_label, scaled_width, scaled_height, logical_position
-            );
-
-            // 同时更新尺寸和位置，确保占满全屏
-            let _ = window.set_size(LogicalSize::new(scaled_width, scaled_height));
-            let _ = window.set_position(logical_position);
-            let _ = window.show();
-            set_window_always_on_top(&window);
-
-            // 尝试在所有工作区显示
-            if let Ok(id) = window.title() {
-                let _ = LinuxWindowExt::make_visible_on_all_workspaces(&id);
-            }
-        }
-    }
-}
-
-fn show_or_create_reminder_window(app_handle: &tauri::AppHandle) {
-    if let Ok(monitors) = app_handle.available_monitors() {
-        // 检测桌面环境
-        let desktop_env = LinuxWindowExt::detect_desktop_environment();
-        println!("当前桌面环境: {}", desktop_env);
-
-        for (index, monitor) in monitors.iter().enumerate() {
-            let reminder_label = format!("reminder_{}", index);
-
-            if let Some(window) = app_handle.get_webview_window(&reminder_label) {
+                // 同时更新尺寸和位置，确保占满全屏
+                let _ = window.set_size(LogicalSize::new(scaled_width, scaled_height));
+                let _ = window.set_position(logical_position);
                 let _ = window.show();
                 set_window_always_on_top(&window);
-                continue;
+
+                // 尝试在所有工作区显示
+                if let Ok(id) = window.title() {
+                    let _ = LinuxWindowExt::make_visible_on_all_workspaces(&id);
+                }
             }
+            None => {
+                println!(
+                    "创建窗口 {}: size={:?}, position={:?}, scale_factor={:.2}, scaled_size=({:.0}, {:.0})",
+                    index, monitor.size(), monitor.position(), monitor.scale_factor(),
+                    scaled_width, scaled_height
+                );
 
-            let (scaled_width, scaled_height, position) = calculate_window_metrics(monitor);
+                create_reminder_window(
+                    app_handle,
+                    &reminder_label,
+                    scaled_width,
+                    scaled_height,
+                    scaled_position,
+                );
+            }
+        }
+    }
+}
 
-            println!(
-                "创建窗口 {}: size={:?}, position={:?}, scale_factor={:.2}, scaled_size=({:.0}, {:.0})",
-                index, monitor.size(), monitor.position(), monitor.scale_factor(),
-                scaled_width, scaled_height
-            );
-
-            create_reminder_window(
-                app_handle,
-                &reminder_label,
-                scaled_width,
-                scaled_height,
-                position,
-            );
+fn hide_non_target_windows(app_handle: &tauri::AppHandle, targets: &[usize]) {
+    for (label, window) in app_handle.webview_windows() {
+        if label.starts_with("reminder_") && !is_reminder_target(&label, targets) {
+            let _ = window.hide();
         }
     }
 }
@@ -232,12 +224,9 @@ fn set_visible_on_all_workspaces(window: &tauri::WebviewWindow) {
 }
 
 pub fn hide_reminder(app_handle: &tauri::AppHandle) {
-    if let Ok(monitors) = app_handle.available_monitors() {
-        for (index, _) in monitors.iter().enumerate() {
-            let reminder_label = format!("reminder_{}", index);
-            if let Some(window) = app_handle.get_webview_window(&reminder_label) {
-                let _ = window.hide();
-            }
+    for label in reminder_window_labels(app_handle) {
+        if let Some(window) = app_handle.get_webview_window(&label) {
+            let _ = window.hide();
         }
     }
 }

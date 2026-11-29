@@ -8,7 +8,11 @@ export async function getGeneralConfig() {
       isAutoStart: boolean;
       isCountDown: boolean;
       isFullScreen: boolean;
+      /** "all"：所有显示器都铺全屏；"primary"：只铺主显示器。 */
+      fullScreenScope?: string;
       isSound?: boolean;
+      isDesktopWidget?: boolean;
+      isDesktopWidgetAlwaysOnTop?: boolean;
     }>("general"),
   ]);
 
@@ -18,5 +22,8 @@ export async function getGeneralConfig() {
   return {
     ...generalSetting,
     isFullScreen,
+    // 旧版本没有这个字段：默认所有屏都铺，与 Rust 侧口径一致。
+    fullScreenScope:
+      generalSetting?.fullScreenScope === "primary" ? "primary" : "all",
   };
 }
