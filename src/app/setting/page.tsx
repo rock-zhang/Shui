@@ -27,6 +27,7 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { LanguagePicker } from "@/components/language-picker";
 import { SectionHeading } from "@/components/ui/section-heading";
+import { useEntitlement } from "@/hooks/use-entitlement";
 
 /**
  * 「通用」只放跨页面通用的东西：外观、应用行为、隐私。
@@ -39,6 +40,7 @@ const GENERAL_ANALYTICS_KEYS: Record<string, string> = {
   isAutoStart: "autostart",
   isDesktopWidget: "desktop_widget",
   isDesktopWidgetAlwaysOnTop: "desktop_widget_always_on_top",
+  isTrayProgress: "tray_progress",
 };
 
 export default function Home() {
@@ -53,7 +55,11 @@ export default function Home() {
     isDesktopWidget: false,
     // 置顶开关：旧版本没有这个字段，默认开启。
     isDesktopWidgetAlwaysOnTop: true,
+    // 菜单栏进度环：Pro 功能，默认开启。
+    isTrayProgress: true,
   });
+  const { hasFeature } = useEntitlement();
+  const canWidget = hasFeature("widget");
   const { isMobile, isTauri } = usePlatform();
   const [analyticsOn, setAnalyticsOn] = useState(true);
 
@@ -78,6 +84,7 @@ export default function Home() {
           // 置顶开关：旧版本没有这个字段，默认开启。
           isDesktopWidgetAlwaysOnTop:
             generalSetting?.isDesktopWidgetAlwaysOnTop !== false,
+          isTrayProgress: generalSetting?.isTrayProgress !== false,
           isAutoStart,
         }));
       } catch (error) {
@@ -228,15 +235,44 @@ export default function Home() {
         <>
           <div className="mb-4 flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs">
             <div>
-              <label className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+              <label className="flex items-center gap-1.5 text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+                {t("settings.general.trayRing.title")}
+                {!canWidget && (
+                  <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600">
+                    Pro
+                  </span>
+                )}
+              </label>
+              <p className="text-[0.8rem] text-muted-foreground">
+                {t("settings.general.trayRing.description")}
+              </p>
+            </div>
+            <Switch
+              disabled={!isTauri || !canWidget}
+              checked={config.isTrayProgress}
+              aria-label={t("settings.general.trayRing.title")}
+              onCheckedChange={async (checked) => {
+                await saveConfig("isTrayProgress", checked);
+              }}
+            />
+          </div>
+
+          <div className="mb-4 flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs">
+            <div>
+              <label className="flex items-center gap-1.5 text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
                 {t("settings.general.desktopWidget.title")}
+                {!canWidget && (
+                  <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600">
+                    Pro
+                  </span>
+                )}
               </label>
               <p className="text-[0.8rem] text-muted-foreground">
                 {t("settings.general.desktopWidget.description")}
               </p>
             </div>
             <Switch
-              disabled={!isTauri}
+              disabled={!isTauri || !canWidget}
               checked={config.isDesktopWidget}
               aria-label={t("settings.general.desktopWidget.title")}
               onCheckedChange={async (checked) => {

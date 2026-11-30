@@ -12,7 +12,7 @@ import { Download, MonitorSmartphone } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { track } from "@/lib/analytics";
+import { track, trackFunnel } from "@/lib/analytics";
 import { useI18n } from "@/lib/i18n";
 import { DOWNLOAD_URL } from "@/lib/pro-links";
 import {
@@ -172,6 +172,19 @@ export function CrossDeviceCard({
   };
 
   const today = state.today;
+  // 两台设备今天都记过水，却各算各的——这是 Pro「自动去重」最强的购买动机。
+  const bothLoggedToday = Boolean(
+    today && today.localAmount > 0 && today.remoteAmount > 0
+  );
+  const dedupeHintShown = useRef(false);
+  useEffect(() => {
+    if (!bothLoggedToday || dedupeHintShown.current) return;
+    dedupeHintShown.current = true;
+    trackFunnel("pro_need_signal", {
+      surface: "duplicate_hint",
+      signal: "both_devices_logged",
+    });
+  }, [bothLoggedToday]);
   const shownError = errorMessage(actionError) ?? errorMessage(state.error);
   const percent =
     today && today.goal > 0
@@ -378,6 +391,26 @@ export function CrossDeviceCard({
               </div>
             ) : null}
           </div>
+
+          {bothLoggedToday ? (
+            <div className="mt-2 rounded-lg border border-primary/20 bg-primary/5 p-3">
+              <p className="text-xs leading-5 text-muted-foreground">
+                {t("crossDevice.dedupeHint")}
+              </p>
+              <Link
+                href="/setting/pro/"
+                onClick={() =>
+                  trackFunnel("pro_cta_click", {
+                    surface: "duplicate_hint",
+                    channel: "play",
+                  })
+                }
+                className="mt-1 inline-flex text-xs font-medium text-primary underline underline-offset-2"
+              >
+                {t("crossDevice.dedupeHintCta")}
+              </Link>
+            </div>
+          ) : null}
 
           <ul className="mt-2 flex flex-col gap-1">
             {state.devices.map((device) => (

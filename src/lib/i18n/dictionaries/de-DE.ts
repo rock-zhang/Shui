@@ -189,6 +189,8 @@ export const deDE = {
   "settings.data.backup.title": "Trinkverlauf sichern",
   "settings.data.backup.description":
     "Das JSON-Backup enthält tägliche Gesamtmengen, Eintragszeiten, historische Ziele und Rückgängig-Infos. Es enthält keine Erinnerungsstatistiken, App-Einstellungen oder Themen.",
+  "settings.data.backup.migrateHint":
+    "Nach dem Wechsel zur Google-Play-Version lassen sich diese Daten über „Aus Backup-Datei importieren“ wiederherstellen.",
   "settings.data.backup.export": "JSON-Backup exportieren",
   "settings.data.backup.saved": "Backup der Trinkmeldungen gespeichert.",
   "settings.data.backup.canceled": "Sichern des Backups abgebrochen.",
@@ -961,6 +963,8 @@ export const deDE = {
   "sync.error.rulesOutdated": "Sync nicht verfügbar: Cloud-Regeln sind veraltet",
   "sync.error.authUnavailable": "Sync nicht verfügbar: anonyme Anmeldung ist deaktiviert",
   "crossDevice.todayTotal": "Heute gesamt",
+  "crossDevice.dedupeHint": "Beide Geräte heute Wasser erfasst? Pro fasst alles in einem Fortschritt zusammen.",
+  "crossDevice.dedupeHintCta": "Mehr zur Doppelzählung",
   "crossDevice.connected": "Verbunden",
   "crossDevice.freeNote": "Die Free-Version synchronisiert die heutige Menge; Verlauf zusammenführen, Einstellungen und Erinnerungsübernahme sind Pro.",
   "crossDevice.installMobile": "Auf dem Handy installieren",
@@ -1067,4 +1071,11 @@ export const deDE = {
   "sync.batchHint": "Einträge werden innerhalb von {seconds} Sekunden automatisch synchronisiert",
   "sync.merge.abortedOnLeave": "Vorschau verlassen – es wurde nichts geändert",
   "mobile.config.remoteApplied": "Erinnerungseinstellungen wurden vom anderen Gerät übernommen",
+    "pro.locked.title": "Mit Pro freischalten",
+    "pro.locked.description": "Jahresansicht, Jahres-Heatmap und Datenexport gehören zum einmaligen Pro-Kauf.",
+    "pro.upgrade": "Pro entdecken",
+    "settings.general.trayRing.title": "Fortschrittsring in der Menüleiste",
+    "settings.general.trayRing.description": "Zeigt den heutigen Fortschritt als kleinen Ring in der Menüleiste (Pro)",
+    "settings.statistics.heatmap.title": "Jahres-Hydrations-Heatmap",
+    "settings.statistics.heatmap.description": "Jedes Feld ist ein Tag; dunkler bedeutet näher am Tagesziel",
 } satisfies Record<MessageKey, string>;

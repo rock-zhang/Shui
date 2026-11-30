@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 6–11 的 Auto Backup 规则：默认备份全部 app 文件，
+     排除权益缓存、设备绑定的房间信息与本机备份元数据。 -->
+<full-backup-content>
+    <exclude domain="file" path="entitlement_store.json" />
+    <exclude domain="file" path="sync_store.json" />
+    <exclude domain="file" path="auto_backup_store.json" />
+    <exclude domain="file" path="cloud_backup_store.json" />
+</full-backup-content>

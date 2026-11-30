@@ -184,6 +184,8 @@ export const jaJP = {
   "settings.data.backup.title": "飲水記録をバックアップ",
   "settings.data.backup.description":
     "JSON バックアップには 1 日の合計、記録時刻、過去の目標、取り消し情報が含まれます。リマインダー統計、アプリ設定、テーマは含まれません。",
+  "settings.data.backup.migrateHint":
+    "Google Play 版に切り替えた後、「バックアップファイルから読み込む」でこれらの記録を復元できます。",
   "settings.data.backup.export": "JSON バックアップを書き出す",
   "settings.data.backup.saved": "飲水記録のバックアップを保存しました。",
   "settings.data.backup.canceled": "バックアップの保存をキャンセルしました。",
@@ -905,6 +907,8 @@ export const jaJP = {
   "sync.error.rulesOutdated": "同期を利用できません：クラウドのルールが未更新です",
   "sync.error.authUnavailable": "同期を利用できません：匿名サインインが無効です",
   "crossDevice.todayTotal": "今日の合計",
+  "crossDevice.dedupeHint": "両方のデバイスで今日水を記録しましたか？Pro は同じ進捗に統合します。",
+  "crossDevice.dedupeHintCta": "重複排除について",
   "crossDevice.connected": "接続済み",
   "crossDevice.freeNote": "無料版は今日の水分量を同期します。履歴の統合・設定同期・リマインダー引き継ぎは Pro です。",
   "crossDevice.installMobile": "スマホにインストール",
@@ -1011,4 +1015,11 @@ export const jaJP = {
   "sync.batchHint": "記録は {seconds} 秒以内に自動で同期されます",
   "sync.merge.abortedOnLeave": "統合プレビューを離れました。変更はありません",
   "mobile.config.remoteApplied": "もう一方の端末の設定に更新されました",
+    "pro.locked.title": "Pro で解除",
+    "pro.locked.description": "年間表示、年間ヒートマップ、データ書き出しは買い切り Pro の機能です。",
+    "pro.upgrade": "Pro を見る",
+    "settings.general.trayRing.title": "メニューバーの進捗リング",
+    "settings.general.trayRing.description": "メニューバーに今日の水分進捗を小さなリングで表示（Pro）",
+    "settings.statistics.heatmap.title": "年間の水分ヒートマップ",
+    "settings.statistics.heatmap.description": "1マスが1日。色が濃いほど目標に近い",
 } satisfies Record<MessageKey, string>;

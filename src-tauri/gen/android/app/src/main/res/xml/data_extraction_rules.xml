@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ 的备份 / 换机迁移规则：与 backup_rules.xml 保持同一排除清单。 -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="entitlement_store.json" />
+        <exclude domain="file" path="sync_store.json" />
+        <exclude domain="file" path="auto_backup_store.json" />
+        <exclude domain="file" path="cloud_backup_store.json" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="entitlement_store.json" />
+        <exclude domain="file" path="sync_store.json" />
+        <exclude domain="file" path="auto_backup_store.json" />
+        <exclude domain="file" path="cloud_backup_store.json" />
+    </device-transfer>
+</data-extraction-rules>

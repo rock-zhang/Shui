@@ -186,6 +186,8 @@ export const esES = {
   "settings.data.backup.title": "Copia de seguridad de registros",
   "settings.data.backup.description":
     "La copia JSON guarda totales diarios, horas de las entradas, objetivos históricos e información de deshacer. No incluye estadísticas de recordatorios, ajustes ni tema.",
+  "settings.data.backup.migrateHint":
+    "Al cambiar a la versión de Google Play, usa «Importar desde archivo de copia» para recuperar estos registros.",
   "settings.data.backup.export": "Exportar copia JSON",
   "settings.data.backup.saved": "Copia de seguridad guardada.",
   "settings.data.backup.canceled": "Guardado de la copia cancelado.",
@@ -996,6 +998,8 @@ export const esES = {
   "sync.error.rulesOutdated": "Sincronización no disponible: las reglas en la nube están desactualizadas",
   "sync.error.authUnavailable": "Sincronización no disponible: el inicio de sesión anónimo está desactivado",
   "crossDevice.todayTotal": "Total de hoy",
+  "crossDevice.dedupeHint": "¿Ambos dispositivos registraron agua hoy? Pro lo unifica en un solo progreso.",
+  "crossDevice.dedupeHintCta": "Ver la deduplicación",
   "crossDevice.connected": "Conectado",
   "crossDevice.freeNote": "La versión gratuita sincroniza el consumo de hoy; fusionar historial, ajustes y toma de recordatorios son Pro.",
   "crossDevice.installMobile": "Instalar en el teléfono",
@@ -1102,4 +1106,11 @@ export const esES = {
   "sync.batchHint": "Los registros se sincronizan automáticamente en {seconds} segundos",
   "sync.merge.abortedOnLeave": "Saliste de la vista previa de fusión sin cambios",
   "mobile.config.remoteApplied": "Los ajustes de recordatorio se actualizaron desde el otro dispositivo",
+    "pro.locked.title": "Desbloquear con Pro",
+    "pro.locked.description": "La vista anual, el mapa de calor anual y la exportación de datos forman parte de la compra única Pro.",
+    "pro.upgrade": "Conocer Pro",
+    "settings.general.trayRing.title": "Anillo de progreso en la barra de menús",
+    "settings.general.trayRing.description": "Muestra el progreso de hoy como un pequeño anillo en la barra de menús (Pro)",
+    "settings.statistics.heatmap.title": "Mapa de calor anual de hidratación",
+    "settings.statistics.heatmap.description": "Cada cuadro es un día; cuanto más oscuro, más cerca del objetivo",
 } satisfies Record<MessageKey, string>;

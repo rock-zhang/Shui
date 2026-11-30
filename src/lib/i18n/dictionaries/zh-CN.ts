@@ -176,6 +176,8 @@ export const zhCN = {
   "settings.data.backup.title": "备份饮水记录",
   "settings.data.backup.description":
     "JSON 备份保留每日总量、记录时间、历史目标及撤销信息。不包含提醒统计、应用设置和主题。",
+  "settings.data.backup.migrateHint":
+    "换到 Google Play 版后，用「从备份文件导入」即可恢复这些记录。",
   "settings.data.backup.export": "导出 JSON 备份",
   "settings.data.backup.saved": "饮水记录备份已保存。",
   "settings.data.backup.canceled": "已取消保存备份。",
@@ -883,6 +885,8 @@ export const zhCN = {
   "sync.error.rulesOutdated": "同步暂不可用：云端规则未更新",
   "sync.error.authUnavailable": "同步暂不可用：云端匿名登录未开启",
   "crossDevice.todayTotal": "今日合计",
+  "crossDevice.dedupeHint": "两台设备今天都记过水？Pro 会自动合并成同一份进度，同一杯只算一次。",
+  "crossDevice.dedupeHintCta": "了解自动去重",
   "crossDevice.connected": "已连接",
   "crossDevice.freeNote": "免费版同步今天的水量；历史合并、配置同步和提醒接管属于 Pro。",
   "crossDevice.installMobile": "在手机上安装",
@@ -989,6 +993,14 @@ export const zhCN = {
   "sync.batchHint": "记录会在 {seconds} 秒内自动同步",
   "sync.merge.abortedOnLeave": "已离开合并预览，没有做任何更改",
   "mobile.config.remoteApplied": "提醒设置已按另一台设备更新",
+    "pro.locked.title": "升级 Pro 解锁",
+    "pro.locked.description": "年度视图、全年热力图与数据导出属于一次性买断的 Pro 功能。",
+    "pro.upgrade": "了解 Pro",
+    "settings.general.trayRing.title": "菜单栏进度环",
+    "settings.general.trayRing.description":
+    "在菜单栏用小圆环显示今日饮水进度（Pro）",
+    "settings.statistics.heatmap.title": "全年饮水热力图",
+    "settings.statistics.heatmap.description": "每一格是一天，颜色越深越接近当天目标",
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

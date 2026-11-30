@@ -106,6 +106,9 @@ export function useTray() {
     };
   }, [t, locale]);
 
+  // 菜单栏进度环由 Pro 模块自行判断权益并订阅数据；免费版直接返回空停止函数。
+  useEffect(() => proModule.startTrayRing(), []);
+
   useEffect(() => {
     let cancelled = false;
     // 托盘常驻，用户可能一直不进设置页：状态必须在这里就恢复出来，

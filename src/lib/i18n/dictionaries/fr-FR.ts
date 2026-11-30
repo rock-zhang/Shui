@@ -189,6 +189,8 @@ export const frFR = {
   "settings.data.backup.title": "Sauvegarder les boissons",
   "settings.data.backup.description":
     "La sauvegarde JSON conserve les totaux journaliers, les horaires, les objectifs passés et les informations d'annulation. Sans les statistiques de rappels, les réglages ni le thème.",
+  "settings.data.backup.migrateHint":
+    "Après le passage à la version Google Play, utilisez « Importer depuis un fichier de sauvegarde » pour restaurer ces données.",
   "settings.data.backup.export": "Exporter la sauvegarde JSON",
   "settings.data.backup.saved": "Sauvegarde des boissons enregistrée.",
   "settings.data.backup.canceled": "Sauvegarde annulée.",
@@ -952,6 +954,8 @@ export const frFR = {
   "sync.error.rulesOutdated": "Synchronisation indisponible : les règles cloud ne sont pas à jour",
   "sync.error.authUnavailable": "Synchronisation indisponible : la connexion anonyme est désactivée",
   "crossDevice.todayTotal": "Total du jour",
+  "crossDevice.dedupeHint": "Les deux appareils ont enregistré de l’eau aujourd’hui ? Pro fusionne tout en une seule progression.",
+  "crossDevice.dedupeHintCta": "En savoir plus",
   "crossDevice.connected": "Connecté",
   "crossDevice.freeNote": "La version gratuite synchronise la consommation du jour ; la fusion de l'historique, les réglages et la reprise des rappels sont Pro.",
   "crossDevice.installMobile": "Installer sur le téléphone",
@@ -1058,4 +1062,11 @@ export const frFR = {
   "sync.batchHint": "Les entrées sont synchronisées automatiquement sous {seconds} secondes",
   "sync.merge.abortedOnLeave": "Aperçu de fusion quitté, aucune modification",
   "mobile.config.remoteApplied": "Les réglages de rappel ont été mis à jour depuis l'autre appareil",
+    "pro.locked.title": "Débloquer avec Pro",
+    "pro.locked.description": "La vue annuelle, la carte de chaleur annuelle et l'export de données font partie de l'achat unique Pro.",
+    "pro.upgrade": "Découvrir Pro",
+    "settings.general.trayRing.title": "Anneau de progression dans la barre de menus",
+    "settings.general.trayRing.description": "Affiche la progression du jour dans la barre de menus (Pro)",
+    "settings.statistics.heatmap.title": "Carte de chaleur annuelle d'hydratation",
+    "settings.statistics.heatmap.description": "Chaque case est un jour ; plus c'est foncé, plus on approche de l'objectif",
 } satisfies Record<MessageKey, string>;

@@ -9,20 +9,12 @@
  * Firebase SDK 只在真正需要网络时由 index.ts 动态加载。
  */
 import {
-  getApp,
-  getApps,
-  initializeApp,
-  type FirebaseApp,
-} from "firebase/app";
-import { getAuth, signInAnonymously, type Auth } from "firebase/auth";
-import {
   arrayRemove,
   arrayUnion,
   collection,
   deleteDoc,
   doc,
   getDocFromServer,
-  getFirestore,
   onSnapshot,
   serverTimestamp,
   setDoc,
@@ -34,9 +26,11 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
-  crossDeviceFirebaseConfig,
-  isCrossDeviceConfigured,
-} from "./firebase-config";
+  cloudAuth,
+  cloudFirestore,
+  ensureCloudUid,
+} from "@/lib/firebase/identity";
+import { isCrossDeviceConfigured } from "./firebase-config";
 import { readPersistedRoom, writePersistedRoom } from "./pairing";
 import {
   getCrossDeviceState,
@@ -65,8 +59,6 @@ import {
   roomTimezone,
   toMillis,
 } from "./time";
-
-const APP_NAME = "shui-cross-device";
 
 interface PresenceSnapshot {
   role: CrossDeviceRole | null;
@@ -99,8 +91,6 @@ function asStringArray(value: unknown): string[] {
 }
 
 class CrossDeviceSession {
-  private app: FirebaseApp | null = null;
-  private auth: Auth | null = null;
   private db: Firestore | null = null;
   private initPromise: Promise<void> | null = null;
   private uid = "";
@@ -126,16 +116,13 @@ class CrossDeviceSession {
     if (this.db && this.uid) return;
     if (!this.initPromise) {
       this.initPromise = (async () => {
-        const app = getApps().some((item) => item.name === APP_NAME)
-          ? getApp(APP_NAME)
-          : initializeApp(crossDeviceFirebaseConfig(), APP_NAME);
-        const auth = getAuth(app);
-        const user =
-          auth.currentUser ?? (await signInAnonymously(auth)).user;
-        this.app = app;
-        this.auth = auth;
-        this.uid = user.uid;
-        this.db = getFirestore(app);
+        // 与权益层、Pro 同步共用同一个 Firebase app，避免生成第二个匿名 uid。
+        await ensureCloudUid();
+        const auth = cloudAuth();
+        const db = cloudFirestore();
+        if (!auth?.currentUser || !db) throw new Error("NOT_CONFIGURED");
+        this.uid = auth.currentUser.uid;
+        this.db = db;
       })().finally(() => {
         this.initPromise = null;
       });

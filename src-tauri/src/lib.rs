@@ -239,6 +239,8 @@ pub fn run() {
         crate::data_backup::export_drink_backup,
         crate::data_backup::preview_drink_import,
         crate::data_backup::confirm_drink_import,
+        crate::data_backup::export_cloud_snapshot,
+        crate::data_backup::restore_cloud_snapshot,
         #[cfg(feature = "pro")]
         crate::pro::sync_merge_remote_days,
         #[cfg(feature = "pro")]
@@ -253,6 +255,7 @@ pub fn run() {
         commands::get_app_runtime_info,
         commands::get_installed_apps,
         crate::statistics_export::save_drink_history_csv,
+        crate::statistics_export::save_stats_png,
         crate::desktop_analytics::analytics_log,
         crate::desktop_analytics::analytics_sync_properties,
         crate::desktop_analytics::analytics_is_enabled,
@@ -322,6 +325,8 @@ pub fn run() {
         crate::pro::sync_set_remote_reminder,
         mobile::preview_drink_import,
         crate::data_backup::confirm_drink_import,
+        crate::data_backup::export_cloud_snapshot,
+        crate::data_backup::restore_cloud_snapshot,
         mobile::save_drink_history_csv,
         commands::get_app_runtime_info,
         #[cfg(feature = "sideload")]

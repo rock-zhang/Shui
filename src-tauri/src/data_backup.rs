@@ -2,10 +2,11 @@ use crate::drink_store::{History, WRITER};
 use crate::localization::{format_message, t};
 use chrono::{DateTime, Local, NaiveDate};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{hash_map::DefaultHasher, BTreeMap, HashSet},
     fs::{self, File, OpenOptions},
+    hash::{Hash, Hasher},
     io::{Read, Write},
     path::Path,
     sync::{
@@ -18,9 +19,14 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_store::StoreExt;
 
 const HISTORY: &str = "drink_history_store.json";
+const CONFIG: &str = "config_store.json";
+const REMINDER_HISTORY: &str = "reminder_history_store.json";
 const FORMAT: &str = "shui-drink-backup";
+const FORMAT_CLOUD: &str = "shui-cloud-backup";
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_NUMBER: u64 = 9_007_199_254_740_991;
+/// 云快照最多保留约 20 年的日期；防止异常数据把文档撑爆。
+const MAX_CLOUD_DAYS: usize = 20 * 366;
 type Days = BTreeMap<String, Value>;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -360,11 +366,17 @@ fn apply_import(
 
 /// 生成备份字节。桌面走系统保存对话框，Android 走 SAF 分享，共用同一份数据口径。
 pub fn build_backup_bytes(app_handle: &AppHandle) -> Result<Vec<u8>, String> {
+    build_backup_bytes_if_any(app_handle)?.ok_or_else(|| t("err.nothing_to_backup").into())
+}
+
+/// 与 [`build_backup_bytes`] 同口径，但没有任何记录时返回 `Ok(None)`。
+/// 加密自动备份用它：新用户还没记水时只保存设置，不生成空文件。
+fn build_backup_bytes_if_any(app_handle: &AppHandle) -> Result<Option<Vec<u8>>, String> {
     let _writer = WRITER.lock().map_err(|_| t("err.store_unavailable"))?;
     let store = app_handle.store(HISTORY).map_err(|e| e.to_string())?;
     let days = snapshot(store.as_ref());
     if days.is_empty() {
-        return Err(t("err.nothing_to_backup").into());
+        return Ok(None);
     }
     validate_days(&days)?;
     let bytes = serde_json::to_vec_pretty(&Backup {
@@ -377,7 +389,22 @@ pub fn build_backup_bytes(app_handle: &AppHandle) -> Result<Vec<u8>, String> {
     if bytes.len() as u64 > MAX_BYTES {
         return Err(t("err.export_too_large").into());
     }
-    Ok(bytes)
+    Ok(Some(bytes))
+}
+
+/// 饮水记录的稳定指纹（不含 `exportedAt`）。自动备份据此判断「数据有没有变」，
+/// 避免每 6 小时都写一份内容相同的文件。
+pub fn history_fingerprint(app_handle: &AppHandle) -> Result<Option<String>, String> {
+    let _writer = WRITER.lock().map_err(|_| t("err.store_unavailable"))?;
+    let store = app_handle.store(HISTORY).map_err(|e| e.to_string())?;
+    let days = snapshot(store.as_ref());
+    if days.is_empty() {
+        return Ok(None);
+    }
+    let encoded = serde_json::to_vec(&days).map_err(|e| e.to_string())?;
+    let mut hasher = DefaultHasher::new();
+    encoded.hash(&mut hasher);
+    Ok(Some(format!("{:016x}", hasher.finish())))
 }
 
 // Android 同名命令在 mobile.rs：写缓存文件 + 系统分享，不走桌面保存对话框。
@@ -433,7 +460,22 @@ pub fn preview_backup_from_path(
     app_handle: &AppHandle,
     path: std::path::PathBuf,
 ) -> Result<Option<ImportPreview>, String> {
-    let backup = parse_backup(&read_limited(&path)?)?;
+    let file_name = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    preview_backup_from_bytes(app_handle, file_name, &read_limited(&path)?)
+}
+
+/// 从内存字节预览导入。加密备份在 Android 侧解密后直接走这里，
+/// 避免把明文落到临时文件；普通 JSON 导入也复用同一段校验与合并逻辑。
+pub fn preview_backup_from_bytes(
+    app_handle: &AppHandle,
+    file_name: String,
+    bytes: &[u8],
+) -> Result<Option<ImportPreview>, String> {
+    let backup = parse_backup(bytes)?;
     let (_, result) = {
         let _writer = WRITER.lock().map_err(|_| t("err.store_unavailable"))?;
         let store = app_handle.store(HISTORY).map_err(|e| e.to_string())?;
@@ -446,11 +488,7 @@ pub fn preview_backup_from_path(
     );
     let preview = ImportPreview {
         token: token.clone(),
-        file_name: path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned(),
+        file_name,
         days: backup.drink_history.len(),
         new_days: result.imported_days,
         skipped_days: result.skipped_days,
@@ -487,6 +525,374 @@ pub async fn confirm_drink_import(
         apply_import(store.as_ref(), incoming, |merged| {
             persist_import(&path, &snapshot(store.as_ref()), merged)
         })
+    })
+}
+
+// ---------------------------------------------------------------------------
+// 云备份：users/{uid} 全量快照
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudSummary {
+    days: usize,
+    entries: usize,
+    amount: u64,
+    reminder_days: usize,
+    config_keys: usize,
+    first_date: String,
+    last_date: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudSnapshot {
+    format: String,
+    version: u32,
+    exported_at: String,
+    drink_history: Days,
+    config: Value,
+    reminder_history: Map<String, Value>,
+    summary: CloudSummary,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudRestoreReceipt {
+    imported_days: usize,
+    skipped_days: usize,
+    imported_amount: u64,
+    reminder_days: usize,
+    config_keys: usize,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CloudBackup {
+    format: String,
+    version: u32,
+    exported_at: String,
+    #[serde(default, deserialize_with = "deserialize_days")]
+    drink_history: Days,
+    #[serde(default)]
+    config: Value,
+    #[serde(default)]
+    reminder_history: Value,
+}
+
+const REMINDER_FIELDS: [&str; 5] = [
+    "completed",
+    "confirmed",
+    "skipped",
+    "timedOut",
+    "displaySeconds",
+];
+
+fn reminder_day(value: &Value) -> Option<Value> {
+    let source = value.as_object()?;
+    let mut day = Map::new();
+    for field in REMINDER_FIELDS {
+        if let Some(number) = source.get(field).and_then(Value::as_u64) {
+            day.insert(field.to_owned(), Value::from(number));
+        }
+    }
+    if day.is_empty() {
+        None
+    } else {
+        Some(Value::Object(day))
+    }
+}
+
+/// 只导出可跨端复用的设置：提醒节奏、目标、音效、语言。
+/// 自启 / 全屏 / 小组件 / 托盘等平台专属字段不进云快照。
+fn shared_config(raw: &Map<String, Value>) -> Value {
+    let mut config = Map::new();
+    if let Some(source) = raw.get("alert").and_then(Value::as_object) {
+        let mut alert = Map::new();
+        for key in ["gap", "gold", "timeStart", "timeEnd"] {
+            if let Some(value) = source.get(key).filter(|value| value.is_string()) {
+                alert.insert(key.to_owned(), value.clone());
+            }
+        }
+        if let Some(values) = source.get("weekdays").and_then(Value::as_array) {
+            let days: Vec<Value> = values
+                .iter()
+                .filter(|value| value.as_u64().is_some_and(|day| day <= 6))
+                .cloned()
+                .collect();
+            if !days.is_empty() && days.len() == values.len() {
+                alert.insert("weekdays".to_owned(), Value::Array(days));
+            }
+        }
+        if let Some(values) = source.get("quickAmounts").and_then(Value::as_array) {
+            let amounts: Vec<Value> = values
+                .iter()
+                .filter(|value| {
+                    value
+                        .as_u64()
+                        .is_some_and(|amount| (10..=2000).contains(&amount) && amount % 10 == 0)
+                })
+                .cloned()
+                .collect();
+            if !amounts.is_empty() && amounts.len() == values.len() {
+                alert.insert("quickAmounts".to_owned(), Value::Array(amounts));
+            }
+        }
+        if !alert.is_empty() {
+            config.insert("alert".to_owned(), Value::Object(alert));
+        }
+    }
+    if let Some(sound) = raw
+        .get("general")
+        .and_then(Value::as_object)
+        .and_then(|general| general.get("isSound"))
+        .filter(|value| value.is_boolean())
+    {
+        let mut general = Map::new();
+        general.insert("isSound".to_owned(), sound.clone());
+        config.insert("general".to_owned(), Value::Object(general));
+    }
+    if let Some(language) = raw.get("language").and_then(Value::as_str) {
+        config.insert("language".to_owned(), Value::String(language.to_owned()));
+    }
+    Value::Object(config)
+}
+
+fn cloud_summary(
+    days: &Days,
+    reminder_history: &Map<String, Value>,
+    config: &Value,
+) -> CloudSummary {
+    let entries = days
+        .values()
+        .filter_map(|value| value["entries"].as_array())
+        .map(Vec::len)
+        .sum::<usize>();
+    let amount = days
+        .values()
+        .filter_map(|value| number(value).or_else(|| number(&value["total"])))
+        .fold(0_u64, u64::saturating_add);
+    let config_keys = config
+        .as_object()
+        .map(|config| {
+            config
+                .get("alert")
+                .and_then(Value::as_object)
+                .map_or(0, |alert| alert.len())
+                + if config.contains_key("general") { 1 } else { 0 }
+                + if config.contains_key("language") { 1 } else { 0 }
+        })
+        .unwrap_or(0);
+    CloudSummary {
+        days: days.len(),
+        entries,
+        amount,
+        reminder_days: reminder_history.len(),
+        config_keys,
+        first_date: days.keys().next().cloned().unwrap_or_default(),
+        last_date: days.keys().next_back().cloned().unwrap_or_default(),
+    }
+}
+
+fn build_cloud_snapshot(app: &AppHandle) -> Result<CloudSnapshot, String> {
+    let _writer = WRITER.lock().map_err(|_| t("err.store_unavailable"))?;
+    let history = app.store(HISTORY).map_err(|error| error.to_string())?;
+    let days = snapshot(history.as_ref());
+    validate_days(&days)?;
+
+    let config_store = app.store(CONFIG).map_err(|error| error.to_string())?;
+    let mut raw_config = Map::new();
+    for key in ["alert", "general", "language"] {
+        if let Some(value) = config_store.get(key) {
+            raw_config.insert(key.to_owned(), value.clone());
+        }
+    }
+    let config = shared_config(&raw_config);
+
+    let reminder_store = app.store(REMINDER_HISTORY).map_err(|error| error.to_string())?;
+    let mut reminder_history = Map::new();
+    for key in reminder_store.keys() {
+        if !valid_date(&key) {
+            continue;
+        }
+        let Some(value) = reminder_store.get(&key) else {
+            continue;
+        };
+        if let Some(day) = reminder_day(&value) {
+            reminder_history.insert(key, day);
+        }
+    }
+
+    let summary = cloud_summary(&days, &reminder_history, &config);
+    Ok(CloudSnapshot {
+        format: FORMAT_CLOUD.into(),
+        version: 1,
+        exported_at: Local::now().to_rfc3339(),
+        drink_history: days,
+        config,
+        reminder_history,
+        summary,
+    })
+}
+
+#[tauri::command]
+pub async fn export_cloud_snapshot(app: AppHandle) -> Result<CloudSnapshot, String> {
+    build_cloud_snapshot(&app)
+}
+
+/// 单日提醒统计合并：每个字段取最大值，重复恢复同一份数据不会累加。
+fn merged_reminder_day(current: Option<&Value>, remote: &Value) -> Result<(Value, bool), String> {
+    let source = remote.as_object().ok_or(t("err.not_shui_backup"))?;
+    let mut day = current
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default();
+    let mut changed = false;
+    for field in REMINDER_FIELDS {
+        let Some(number) = source.get(field) else {
+            continue;
+        };
+        let number = number.as_u64().ok_or(t("err.not_shui_backup"))?;
+        if number > day.get(field).and_then(Value::as_u64).unwrap_or(0) {
+            day.insert(field.to_owned(), Value::from(number));
+            changed = true;
+        }
+    }
+    Ok((Value::Object(day), changed))
+}
+
+fn merge_reminder_history(app: &AppHandle, remote: &Value) -> Result<usize, String> {
+    let Some(remote) = remote.as_object().filter(|map| !map.is_empty()) else {
+        return Ok(0);
+    };
+    if remote.len() > MAX_CLOUD_DAYS {
+        return Err(t("err.backup_too_large").into());
+    }
+    let store = app.store(REMINDER_HISTORY).map_err(|error| error.to_string())?;
+    let mut merged = 0;
+    for (key, value) in remote {
+        if !valid_date(key) {
+            return Err(format_message(t("err.invalid_date"), &[("key", key.clone())]));
+        }
+        let (day, changed) = merged_reminder_day(store.get(key).as_ref(), value)?;
+        if changed {
+            store.set(key, day);
+            merged += 1;
+        }
+    }
+    if merged > 0 {
+        store.save().map_err(|error| error.to_string())?;
+    }
+    Ok(merged)
+}
+
+fn apply_shared_config(app: &AppHandle, remote: &Value) -> Result<usize, String> {
+    let Some(config) = remote.as_object() else {
+        return Ok(0);
+    };
+    let store = app.store(CONFIG).map_err(|error| error.to_string())?;
+    let mut applied = 0;
+    if let Some(alert) = config.get("alert").and_then(Value::as_object) {
+        let mut current = store
+            .get("alert")
+            .and_then(|value| value.as_object().cloned())
+            .unwrap_or_default();
+        let mut alert_applied = 0;
+        for key in ["gap", "gold", "timeStart", "timeEnd"] {
+            if let Some(value) = alert.get(key).filter(|value| value.is_string()) {
+                current.insert(key.to_owned(), value.clone());
+                alert_applied += 1;
+            }
+        }
+        if let Some(values) = alert.get("weekdays").and_then(Value::as_array) {
+            if !values.is_empty()
+                && values
+                    .iter()
+                    .all(|value| value.as_u64().is_some_and(|day| day <= 6))
+            {
+                current.insert("weekdays".to_owned(), Value::Array(values.clone()));
+                alert_applied += 1;
+            }
+        }
+        if let Some(values) = alert.get("quickAmounts").and_then(Value::as_array) {
+            if !values.is_empty()
+                && values.iter().all(|value| {
+                    value
+                        .as_u64()
+                        .is_some_and(|amount| (10..=2000).contains(&amount) && amount % 10 == 0)
+                })
+            {
+                current.insert("quickAmounts".to_owned(), Value::Array(values.clone()));
+                alert_applied += 1;
+            }
+        }
+        if alert_applied > 0 {
+            store.set("alert", Value::Object(current));
+            applied += alert_applied;
+        }
+    }
+    if let Some(sound) = config
+        .get("general")
+        .and_then(Value::as_object)
+        .and_then(|general| general.get("isSound"))
+        .filter(|value| value.is_boolean())
+    {
+        let mut general = store
+            .get("general")
+            .and_then(|value| value.as_object().cloned())
+            .unwrap_or_default();
+        general.insert("isSound".to_owned(), sound.clone());
+        store.set("general", Value::Object(general));
+        applied += 1;
+    }
+    if let Some(language) = config
+        .get("language")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty() && value.len() <= 16)
+    {
+        store.set("language", Value::String(language.to_owned()));
+        applied += 1;
+    }
+    if applied > 0 {
+        store.save().map_err(|error| error.to_string())?;
+    }
+    Ok(applied)
+}
+
+/// 恢复云快照：饮水记录只补缺失日期，提醒统计按字段取最大值，设置只覆盖白名单。
+/// 重复恢复同一份快照必须幂等。
+#[tauri::command]
+pub async fn restore_cloud_snapshot(
+    app: AppHandle,
+    payload: Value,
+) -> Result<CloudRestoreReceipt, String> {
+    let backup: CloudBackup =
+        serde_json::from_value(payload).map_err(|_| t("err.not_shui_backup"))?;
+    if backup.format != FORMAT_CLOUD || backup.version != 1 {
+        return Err(t("err.unsupported_backup_version").into());
+    }
+    DateTime::parse_from_rfc3339(&backup.exported_at).map_err(|_| t("err.invalid_exported_at"))?;
+    if backup.drink_history.len() > MAX_CLOUD_DAYS {
+        return Err(t("err.backup_too_large").into());
+    }
+    validate_days(&backup.drink_history)?;
+
+    let receipt = {
+        let _writer = WRITER.lock().map_err(|_| t("err.store_unavailable"))?;
+        let store = app.store(HISTORY).map_err(|error| error.to_string())?;
+        let path =
+            tauri_plugin_store::resolve_store_path(&app, HISTORY).map_err(|e| e.to_string())?;
+        apply_import(store.as_ref(), &backup.drink_history, |merged| {
+            persist_import(&path, &snapshot(store.as_ref()), merged)
+        })?
+    };
+    let reminder_days = merge_reminder_history(&app, &backup.reminder_history)?;
+    let config_keys = apply_shared_config(&app, &backup.config)?;
+    Ok(CloudRestoreReceipt {
+        imported_days: receipt.imported_days,
+        skipped_days: receipt.skipped_days,
+        imported_amount: receipt.imported_amount,
+        reminder_days,
+        config_keys,
     })
 }
 
@@ -872,5 +1278,92 @@ mod tests {
         let total = value["total"].as_u64().unwrap();
         assert!(total == 500 || total == 1300); // import won first, or was safely skipped
         assert_eq!(value["entries"].as_array().unwrap().len(), 10);
+    }
+
+    #[test]
+    fn cloud_config_only_exports_cross_device_fields() {
+        let raw = json!({
+            "alert": {
+                "gap": "60", "gold": "1500", "weekdays": [1, 2],
+                "timeStart": "09:00", "timeEnd": "18:00",
+                "quickAmounts": [200, 300], "isCountDown": true
+            },
+            "general": { "isSound": true, "isAutoStart": true, "isDesktopWidget": true },
+            "language": "en-US",
+            "other": { "x": 1 }
+        });
+        let config = shared_config(raw.as_object().unwrap());
+        assert_eq!(config["alert"]["gap"], "60");
+        assert_eq!(config["alert"]["weekdays"], json!([1, 2]));
+        assert_eq!(config["alert"]["quickAmounts"], json!([200, 300]));
+        assert!(config["alert"].get("isCountDown").is_none());
+        assert_eq!(config["general"], json!({ "isSound": true }));
+        assert_eq!(config["language"], "en-US");
+        assert!(config.get("other").is_none());
+    }
+
+    #[test]
+    fn cloud_config_drops_invalid_quick_amounts_and_unknown_language_shapes() {
+        let raw = json!({
+            "alert": { "gap": 60, "quickAmounts": [5, 2010] },
+            "general": { "isSound": "yes" },
+            "language": 7
+        });
+        let config = shared_config(raw.as_object().unwrap());
+        assert_eq!(config, json!({}));
+    }
+
+    #[test]
+    fn cloud_reminder_merge_takes_max_and_is_idempotent() {
+        let current = json!({
+            "completed": 3, "confirmed": 1, "skipped": 0,
+            "timedOut": 0, "displaySeconds": 20
+        });
+        let remote = json!({
+            "completed": 5, "confirmed": 1, "skipped": 2,
+            "timedOut": 0, "displaySeconds": 15
+        });
+        let (merged, changed) = merged_reminder_day(Some(&current), &remote).unwrap();
+        assert!(changed);
+        assert_eq!(merged["completed"], 5);
+        assert_eq!(merged["skipped"], 2);
+        assert_eq!(merged["displaySeconds"], 20);
+        let (again, changed) = merged_reminder_day(Some(&merged), &remote).unwrap();
+        assert!(!changed);
+        assert_eq!(again, merged);
+    }
+
+    #[test]
+    fn cloud_reminder_rejects_non_object_and_negative_numbers() {
+        assert!(merged_reminder_day(None, &json!(100)).is_err());
+        assert!(merged_reminder_day(None, &json!({ "completed": -1 })).is_err());
+        assert!(merged_reminder_day(None, &json!({ "completed": 1.5 })).is_err());
+    }
+
+    #[test]
+    fn cloud_summary_counts_days_entries_amount_and_config() {
+        let days = Days::from([("20261021".into(), json!(800)), ("20261022".into(), day())]);
+        let reminder: Map<String, Value> =
+            [("20261022".to_owned(), json!({ "completed": 1 }))]
+                .into_iter()
+                .collect();
+        let config = json!({
+            "alert": { "gap": "60", "gold": "1500" },
+            "general": { "isSound": true },
+            "language": "zh-CN"
+        });
+        let summary = cloud_summary(&days, &reminder, &config);
+        assert_eq!(
+            (
+                summary.days,
+                summary.entries,
+                summary.amount,
+                summary.reminder_days,
+                summary.config_keys
+            ),
+            (2, 1, 1700, 1, 4)
+        );
+        assert_eq!(summary.first_date, "20261021");
+        assert_eq!(summary.last_date, "20261022");
     }
 }

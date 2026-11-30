@@ -1,10 +1,12 @@
 /**
  * 付费功能与免费代码之间的公开契约。
  *
- * 本仓只提供 `src/pro/index.ts` 的空实现。共享页面只能依赖这里的
- * 类型和接口，不得直接 import `src/pro/` 下的实现。
+ * 免费仓（GitHub）只提供 `src/pro/index.ts` 的空实现；私有仓（Gitee）
+ * 提供真实 `proModule`。两边共享的页面只能依赖这里的类型和接口，
+ * 不得直接 import `src/pro/` 下的任何实现文件，否则免费仓会编译失败。
  */
 import type { ComponentType } from "react";
+import type { Entitlement } from "@/lib/entitlement";
 
 export type ProDeviceRole = "desktop" | "mobile";
 
@@ -38,7 +40,7 @@ export interface ProSyncRoom {
 
 /**
  * 共享页面真正会读到的同步状态子集。
- * 完整的 `SyncState` 结构上兼容本接口，可直接传给监听器。
+ * 私有仓的完整 `SyncState` 结构上兼容本接口，可直接传给监听器。
  */
 export interface ProSyncState {
   status: ProSyncStatus;
@@ -59,6 +61,27 @@ export interface ProSyncCardProps {
   showTitle?: boolean;
 }
 
+/** 统计页传给 Pro 面板的一天；与 DrinkDaySummary 结构兼容。 */
+export interface ProStatsDay {
+  key: string;
+  date: Date;
+  total: number;
+  goal: number;
+  completed: boolean;
+}
+
+export interface StatsPanelProps {
+  /** 最近 365 天，按时间从旧到新。 */
+  days: ProStatsDay[];
+  goal: number;
+  /** 当前选中的周期：7 / 30 / 365。 */
+  period: number;
+}
+
+export interface PurchaseCardProps {
+  variant?: "desktop" | "mobile";
+}
+
 export interface ProModule {
   /** 真实同步卡片；免费版为 null（由调用方渲染升级 Pro 提示）。 */
   readonly SyncCard: ComponentType<ProSyncCardProps> | null;
@@ -68,6 +91,16 @@ export interface ProModule {
   subscribe(listener: (state: ProSyncState) => void): () => void;
   /** 校正后的当前时间；同步层未加载时退化为本机时间。 */
   nowMs(): number;
+  /** 当前权益；免费版永远返回 free。 */
+  getEntitlement(): Promise<Entitlement>;
+  /** 订阅权益变化；返回退订函数。 */
+  subscribeEntitlement(listener: (entitlement: Entitlement) => void): () => void;
+  /** 年度统计、热力图与导出；免费版为 null。 */
+  readonly StatsPanel: ComponentType<StatsPanelProps> | null;
+  /** 购买/恢复买断；免费版为 null。 */
+  readonly PurchaseCard: ComponentType<PurchaseCardProps> | null;
+  /** 启动菜单栏进度环（内部自行判断权益）；返回停止函数。 */
+  startTrayRing(): () => void;
 }
 
 /**

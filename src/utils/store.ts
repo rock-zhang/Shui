@@ -13,6 +13,7 @@ export async function getGeneralConfig() {
       isSound?: boolean;
       isDesktopWidget?: boolean;
       isDesktopWidgetAlwaysOnTop?: boolean;
+      isTrayProgress?: boolean;
     }>("general"),
   ]);
 

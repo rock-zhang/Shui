@@ -82,6 +82,7 @@ export default function DataPage() {
           key: path ? "settings.data.backup.saved" : "settings.data.backup.canceled",
         });
       })}><Download className="h-4 w-4" />{t("settings.data.backup.export")}</Button>
+      <p className="mt-2 text-[11px] leading-4 text-muted-foreground">{t("settings.data.backup.migrateHint")}</p>
     </section>
 
     <section className="rounded-lg border p-4">

@@ -61,6 +61,8 @@ async function settingsAction({ minimized = false, missing = false } = {}) {
         restoreSync: async () => {},
         nowMs: () => Date.now(),
         subscribe: () => () => {},
+        // 免费版不需要菜单栏进度环；返回空停止函数保持 effect 清理契约。
+        startTrayRing: () => () => {},
       },
     },
     // 状态行文案依赖平台名与失联阈值；测试里同步状态是静止的（subscribe 不回调），

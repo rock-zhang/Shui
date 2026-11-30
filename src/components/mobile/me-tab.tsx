@@ -8,7 +8,6 @@ import {
   ChevronRight,
   Download,
   ExternalLink,
-  Github,
   Mail,
   RefreshCw,
   Upload,
@@ -46,9 +45,9 @@ import { MobileRow, MobileSection, MobileSegmented } from "./ui";
 /** 免费版是今日同步卡片；Pro 版是完整多端同步卡片。 */
 const SyncCard = proModule.SyncCard;
 
-const GITHUB_URL = "https://github.com/rock-zhang/Shui";
 const STORE_URL = "https://play.google.com/store/apps/details?id=com.shui.app";
 const PRIVACY_URL = "https://getshui.com/privacy-policy.html";
+const GITHUB_URL = "https://github.com/rock-zhang/Shui";
 
 type Notice = { key: MessageKey; params?: Record<string, string | number> };
 
@@ -228,6 +227,9 @@ export function MeTab({ onOpenFeedback }: { onOpenFeedback: () => void }) {
             </Button>
           }
         />
+        <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+          {t("settings.data.backup.migrateHint")}
+        </p>
         <MobileRow
           title={t("mobile.me.import.title")}
           description={t("mobile.me.import.description")}
@@ -370,19 +372,21 @@ export function MeTab({ onOpenFeedback }: { onOpenFeedback: () => void }) {
       </MobileSection>
 
       <MobileSection title={t("mobile.me.about.title")}>
-        <div className="mb-3 rounded-xl bg-gradient-to-br from-blue-50 to-indigo-50 p-4 dark:from-blue-950/40 dark:to-indigo-950/30">
-          <p className="text-sm leading-6">
-            {t("mobile.me.about.description")}{" "}
-            {/* 开源仓库并进介绍段落：保留链接满足源码透明与 Issue 反馈，
-                但不再单独占一行，避免看起来像个引导外部下载的入口。 */}
-            <button
-              type="button"
-              onClick={() => openExternal(GITHUB_URL, "github")}
-              className="inline-flex items-center gap-1 font-medium text-blue-700 underline underline-offset-2 dark:text-blue-300"
-            >
-              <Github className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              {t("settings.about.project.repo")}
-            </button>
+        <div className="relative mb-3 rounded-xl bg-gradient-to-br from-blue-50 to-indigo-50 p-4 dark:from-blue-950/40 dark:to-indigo-950/30">
+          {/* 和桌面端一致：开源仓库只放一个图标在卡片右上角。 */}
+          <button
+            type="button"
+            onClick={() => void openExternal(GITHUB_URL, "github")}
+            aria-label={t("settings.about.project.repo")}
+            title={t("settings.about.project.repo")}
+            className="absolute right-3 top-3 z-20 inline-flex h-7 w-7 items-center justify-center rounded-md text-blue-700/60 transition-colors hover:bg-blue-600/10 hover:text-blue-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 dark:text-blue-200/60 dark:hover:bg-blue-300/10 dark:hover:text-blue-100"
+          >
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z" />
+            </svg>
+          </button>
+          <p className="pr-8 text-sm leading-6">
+            {t("mobile.me.about.description")}
           </p>
         </div>
         <MobileRow
@@ -465,7 +469,7 @@ export function MeTab({ onOpenFeedback }: { onOpenFeedback: () => void }) {
             }
           />
         )}
-        {/* 开源仓库入口已并入上方「关于」介绍段落。 */}
+        {/* 开源仓库入口在「关于」卡片的右上角。 */}
       </MobileSection>
 
       {/* 反馈入口：不出现邮箱（截图/爬虫拿不到），文案直接指向「意见反馈」，
