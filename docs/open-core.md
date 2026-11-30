@@ -36,7 +36,7 @@
 ## 4. Android 构建
 
 - Android 只发 `com.shui.app` 单包（pro edition）：免费用户在同一个包里使用本地记录、提醒、账号、云备份与今日同步，未买断时由 entitlement 锁定 Pro 能力。
-- 不再维护 `com.shui.app.foss` 独立包名；Play AAB 与国内侧载 APK 都在私有仓本地构建，GitHub CI 只构建桌面免费版。
+- 不再维护 `com.shui.app.foss` 独立包名；Play AAB 在私有仓本地构建，GitHub CI 只构建桌面免费版。
 - 签名通过本地 `key.properties` 或 CI Secrets 的 `ANDROID_KEYSTORE_*` 注入；未配置时回退 debug 签名，仅用于本地自测。
 - 仓库内保留 `google-services.json`，Android Analytics / Crashlytics 正常启用；
   它是 Firebase 客户端配置，不是密钥。
