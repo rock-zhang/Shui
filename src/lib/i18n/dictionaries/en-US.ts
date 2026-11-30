@@ -960,6 +960,8 @@ export const enUS = {
   "crossDevice.desktop": "Computer",
   "crossDevice.mobile": "Phone",
   "crossDevice.thisDevice": "This device",
+  "crossDevice.remove": "Remove",
+  "crossDevice.confirmRemove": "Confirm remove",
   "settings.nav.sync": "Sync",
   "settings.nav.pro": "Upgrade to Pro",
   "pro.title": "Shui Pro",

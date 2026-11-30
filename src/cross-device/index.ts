@@ -10,6 +10,7 @@ export {
   createCrossDevice,
   joinCrossDevice,
   refreshCrossDeviceCode,
+  removeCrossDeviceDevice,
   restoreCrossDevice,
   unbindCrossDevice,
 } from "./actions";

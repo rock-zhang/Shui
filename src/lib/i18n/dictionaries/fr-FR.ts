@@ -959,6 +959,8 @@ export const frFR = {
   "crossDevice.desktop": "Ordinateur",
   "crossDevice.mobile": "Téléphone",
   "crossDevice.thisDevice": "Cet appareil",
+  "crossDevice.remove": "Retirer",
+  "crossDevice.confirmRemove": "Confirmer",
   "settings.nav.sync": "Synchronisation",
   "settings.nav.pro": "Passer à Pro",
   "pro.title": "Shui Pro",

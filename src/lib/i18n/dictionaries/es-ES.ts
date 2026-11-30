@@ -1003,6 +1003,8 @@ export const esES = {
   "crossDevice.desktop": "Ordenador",
   "crossDevice.mobile": "Teléfono",
   "crossDevice.thisDevice": "Este dispositivo",
+  "crossDevice.remove": "Quitar",
+  "crossDevice.confirmRemove": "Confirmar",
   "settings.nav.sync": "Sincronización",
   "settings.nav.pro": "Actualizar a Pro",
   "pro.title": "Shui Pro",

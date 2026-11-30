@@ -236,6 +236,15 @@ class CrossDeviceSession {
           : "";
       if (code === "not-found") throw new Error("INVALID_CODE");
       if (code === "permission-denied") {
+        // 已经是成员时（重复输入同一配对码）直接恢复，不再报「房间已满」。
+        const roomSnap = await getDocFromServer(roomRef).catch(() => null);
+        if (roomSnap && roomSnap.exists()) {
+          const existing = this.asRoom(roomId, roomSnap.data());
+          if (existing?.members.includes(this.uid)) {
+            await this.attach(existing);
+            return;
+          }
+        }
         const still = await getDocFromServer(inviteRef).catch(() => null);
         throw new Error(still?.exists() ? "ROOM_FULL" : "INVALID_CODE");
       }
@@ -254,8 +263,26 @@ class CrossDeviceSession {
     await this.attach(room);
   }
 
-  async refreshInviteCode(): Promise<string> {
+  /** 移除对端设备，用于换机 / 重装后释放被占用的设备位。 */
+  async removeDevice(targetUid: string): Promise<void> {
     const room = this.room;
+    if (!room || !this.db || !this.uid || targetUid === this.uid) return;
+    const patch: Record<string, unknown> = {
+      members: arrayRemove(targetUid),
+    };
+    if (room.slots?.desktop === targetUid) patch["slots.desktop"] = "";
+    if (room.slots?.mobile === targetUid) patch["slots.mobile"] = "";
+    await updateDoc(doc(this.db, "rooms", room.roomId), patch);
+    try {
+      await deleteDoc(
+        doc(this.db, "rooms", room.roomId, "presence", targetUid)
+      );
+    } catch {
+      // presence 可能已经过期或被对方清理。
+    }
+  }
+
+  async refreshInviteCode(): Promise<string> {    const room = this.room;
     if (!room || !this.db) return "";
     const nextCode = newInviteCode();
     const roomRef = doc(this.db, "rooms", room.roomId);
