@@ -27,6 +27,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  type DocumentSnapshot,
   type Firestore,
   type Unsubscribe,
 } from "firebase/firestore";
@@ -149,26 +150,35 @@ class CrossDeviceSession {
     setCrossDeviceState({ status: "offline", room: stored });
     try {
       await this.init();
-      const snapshot = await getDocFromServer(
-        doc(this.db!, "rooms", stored.roomId)
-      );
-      if (!snapshot.exists()) {
-        await this.forget();
-        return;
-      }
-      const room = this.asRoom(stored.roomId, snapshot.data());
-      if (!room || !room.members.includes(this.uid)) {
-        await this.forget();
-        return;
-      }
-      await this.attach(room);
+    } catch (error) {
+      setCrossDeviceState({ status: "offline", error: errorCode(error) });
+      return;
+    }
+
+    const roomRef = doc(this.db!, "rooms", stored.roomId);
+    let snapshot: DocumentSnapshot | null = null;
+    try {
+      snapshot = await getDocFromServer(roomRef);
     } catch (error) {
       if (errorCode(error) === "PERMISSION") {
         await this.forget();
         return;
       }
-      setCrossDeviceState({ status: "offline", error: errorCode(error) });
+      // 离线冷启动：先用本地快照挂起监听，联网后 onSnapshot 会校正。
+      await this.attach(stored);
+      return;
     }
+
+    if (!snapshot.exists()) {
+      await this.forget();
+      return;
+    }
+    const room = this.asRoom(stored.roomId, snapshot.data());
+    if (!room || !room.members.includes(this.uid)) {
+      await this.forget();
+      return;
+    }
+    await this.attach(room);
   }
 
   async create(): Promise<void> {
