@@ -1010,6 +1010,7 @@ export const ptBR = {
   "sync.error.rulesOutdated": "Sincronização indisponível: as regras na nuvem estão desatualizadas",
   "sync.error.authUnavailable": "Sincronização indisponível: o login anônimo está desativado",
   "crossDevice.todayTotal": "Total de hoje",
+  "crossDevice.connected": "Conectado",
   "crossDevice.freeNote": "A versão gratuita sincroniza o consumo de hoje; mesclar histórico, ajustes e assumir lembretes são Pro.",
   "crossDevice.installMobile": "Instalar no celular",
   "crossDevice.installDesktop": "Instalar no computador",

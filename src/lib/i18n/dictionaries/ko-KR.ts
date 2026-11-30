@@ -882,6 +882,7 @@ export const koKR = {
   "sync.error.rulesOutdated": "동기화를 사용할 수 없습니다: 클라우드 규칙이 최신이 아닙니다",
   "sync.error.authUnavailable": "동기화를 사용할 수 없습니다: 익명 로그인이 비활성화되어 있습니다",
   "crossDevice.todayTotal": "오늘 합계",
+  "crossDevice.connected": "연결됨",
   "crossDevice.freeNote": "무료 버전은 오늘의 수분량을 동기화합니다. 기록 병합, 설정 동기화, 알림 인수는 Pro입니다.",
   "crossDevice.installMobile": "휴대폰에 설치",
   "crossDevice.installDesktop": "컴퓨터에 설치",

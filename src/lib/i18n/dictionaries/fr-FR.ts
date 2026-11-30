@@ -952,6 +952,7 @@ export const frFR = {
   "sync.error.rulesOutdated": "Synchronisation indisponible : les règles cloud ne sont pas à jour",
   "sync.error.authUnavailable": "Synchronisation indisponible : la connexion anonyme est désactivée",
   "crossDevice.todayTotal": "Total du jour",
+  "crossDevice.connected": "Connecté",
   "crossDevice.freeNote": "La version gratuite synchronise la consommation du jour ; la fusion de l'historique, les réglages et la reprise des rappels sont Pro.",
   "crossDevice.installMobile": "Installer sur le téléphone",
   "crossDevice.installDesktop": "Installer sur l'ordinateur",
