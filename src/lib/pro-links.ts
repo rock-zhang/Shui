@@ -9,6 +9,9 @@
 export const PRO_STORE_URL =
   "https://play.google.com/store/apps/details?id=com.shui.app";
 
+/** 官网下载页：同时提供桌面版与开源 Android 包，免费用户走这里。 */
+export const DOWNLOAD_URL = "https://getshui.com/#download";
+
 /**
  * 桌面 Pro 下载页。
  * TODO(Pro 分发): dmg 上传到官网 apk 目录后，替换为具体文件地址。

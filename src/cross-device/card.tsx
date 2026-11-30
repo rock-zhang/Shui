@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { track } from "@/lib/analytics";
 import { useI18n } from "@/lib/i18n";
-import { PRO_DESKTOP_URL, PRO_STORE_URL } from "@/lib/pro-links";
+import { DOWNLOAD_URL } from "@/lib/pro-links";
 import {
   createCrossDevice,
   joinCrossDevice,
@@ -119,12 +119,11 @@ export function CrossDeviceCard({
   };
 
   const openOtherDevice = () => {
-    const url = isMobile ? PRO_DESKTOP_URL : PRO_STORE_URL;
     track("cross_device_cta_click", {
       surface: variant,
-      action: isMobile ? "download_desktop" : "open_store",
+      action: isMobile ? "download_desktop" : "download_mobile",
     });
-    void openUrl(url).catch(() => {});
+    void openUrl(DOWNLOAD_URL).catch(() => {});
   };
 
   const errorMessage = (value: string | null): string | null => {

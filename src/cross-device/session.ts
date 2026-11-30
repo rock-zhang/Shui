@@ -273,13 +273,6 @@ class CrossDeviceSession {
     if (room.slots?.desktop === targetUid) patch["slots.desktop"] = "";
     if (room.slots?.mobile === targetUid) patch["slots.mobile"] = "";
     await updateDoc(doc(this.db, "rooms", room.roomId), patch);
-    try {
-      await deleteDoc(
-        doc(this.db, "rooms", room.roomId, "presence", targetUid)
-      );
-    } catch {
-      // presence 可能已经过期或被对方清理。
-    }
   }
 
   async refreshInviteCode(): Promise<string> {    const room = this.room;
