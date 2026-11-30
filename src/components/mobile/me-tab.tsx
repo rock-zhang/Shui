@@ -39,10 +39,11 @@ import {
 } from "@/lib/i18n";
 import { LanguagePicker } from "@/components/language-picker";
 import { proModule } from "@/pro";
+import { isProEdition } from "@/lib/edition";
 import { ProTeaser } from "@/components/pro-teaser";
 import { MobileRow, MobileSection, MobileSegmented } from "./ui";
 
-/** 免费版为 null，渲染升级提示；Pro 版是真实同步卡片。 */
+/** 免费版是今日同步卡片；Pro 版是完整多端同步卡片。 */
 const SyncCard = proModule.SyncCard;
 
 const GITHUB_URL = "https://github.com/rock-zhang/Shui";
@@ -192,7 +193,8 @@ export function MeTab({ onOpenFeedback }: { onOpenFeedback: () => void }) {
         />
       </MobileSection>
 
-      {SyncCard ? <SyncCard variant="mobile" /> : <ProTeaser variant="mobile" />}
+      {SyncCard ? <SyncCard variant="mobile" /> : null}
+      {!isProEdition ? <ProTeaser variant="mobile" /> : null}
 
       <MobileSection
         title={t("mobile.me.data.title")}

@@ -12,6 +12,7 @@
 ## 2. 目录与接缝
 
 - `src/pro/index.ts`：付费入口的空实现，本仓唯一允许的 `src/pro/` 文件。
+- `src/cross-device/`：免费「今日同步」（配对、presence、今日合计），不读取历史、不同步配置、不接管提醒。
 - `src/lib/pro-contract.ts`：公开契约（`ProModule` 与同步状态类型），共享页面只依赖它。
 - `src/lib/edition.ts`：`NEXT_PUBLIC_EDITION` 开关，只控制展示，不能做权益校验。
 - Rust 侧保留 `#[cfg(feature = "pro")]` 挂载点；本仓不创建 `src-tauri/crates/pro/`，
@@ -23,11 +24,13 @@
   - Firebase 同步/部署配置：`.firebaserc`、`firestore.rules`、`firestore.indexes.json`
   - `docs/play-store/`、商店素材、上架文案
 
-## 3. 免费版的 Pro 入口
+## 3. 免费同步与 Pro 的边界
 
-- 侧栏显示「升级 Pro」→ `/setting/pro/`，介绍 Pro 能力与获取方式。
-- `/setting/sync/` 在免费版会自动回跳到 `/setting/pro/`。
-- 移动端「我的」渲染 Pro 提示卡；`proModule.SyncCard` 为 `null` 时不产生任何同步请求。
+- 免费版：今日进度同步。配对后两端可看到「今日合计」、设备在线状态；只上传今天的记录，不写历史。
+- Pro：在免费能力之上增加历史合并、配置同步、提醒接管、设备管理。
+- 侧栏「同步」→ `/setting/sync/`，同一路由按 edition 渲染免费或 Pro 卡片。
+- 移动端「我的」同时展示免费同步卡片与 Pro 说明卡。
+- 免费层位于 `src/cross-device/`，禁止 import `@/pro`；`scripts/check-public-boundary.mjs` 会拦截。
 - 共享页面不得直接 import `src/pro/` 下的实现。
 
 ## 4. Android 开源构建
@@ -81,6 +84,10 @@
 | `ANDROID_KEYSTORE_PASSWORD` | keystore 密码 | 同上 |
 | `ANDROID_KEY_ALIAS` | key alias | 同上 |
 | `ANDROID_KEY_PASSWORD` | key 密码 | 同上 |
+| `NEXT_PUBLIC_FIREBASE_API_KEY` | 免费今日同步的 Firebase Web API Key | 同步入口提示未配置，本地记录正常 |
+| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN` | Firebase Auth 域名（`<project>.firebaseapp.com`） | 同上 |
+| `NEXT_PUBLIC_FIREBASE_PROJECT_ID` | Firebase 项目 ID | 同上 |
+| `NEXT_PUBLIC_FIREBASE_APP_ID` | Firebase Web App ID（不是 Android App ID） | 同上 |
 | `TAURI_SIGNING_PRIVATE_KEY` | 桌面更新签名私钥 | 桌面发布失败 |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | 更新私钥密码 | 同上 |
 

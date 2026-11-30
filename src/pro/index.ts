@@ -7,14 +7,26 @@
  *
  * 硬性约束：本仓 `src/pro/` 下只允许存在本文件，其余付费文件一律不得进入本仓。
  */
+import dynamic from "next/dynamic";
 import type { ProModule } from "@/lib/pro-contract";
 
-/** 免费版实现：不渲染同步卡片，也不产生任何同步网络请求。 */
-export const proModule: ProModule = {
-  SyncCard: null,
+/**
+ * 免费版挂载的「今日同步」卡片。
+ *
+ * 这不是付费实现：只同步今天的进度，历史合并、配置同步、提醒接管都由
+ * 私有仓的 Pro 模块提供。Firebase 在卡片或 restore 真正需要时才加载。
+ */
+const SyncCard = dynamic(
+  () => import("@/cross-device/card").then((module) => module.CrossDeviceCard),
+  { ssr: false }
+);
 
-  async restoreSync() {
-    // 免费版没有同步实现。
+export const proModule: ProModule = {
+  SyncCard,
+
+  async restoreSync(role) {
+    const { restoreCrossDevice } = await import("@/cross-device");
+    await restoreCrossDevice(role);
   },
 
   subscribe() {

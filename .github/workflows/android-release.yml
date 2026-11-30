@@ -115,6 +115,11 @@ jobs:
       # 前端只构建一次：tauri.conf.json 的 beforeBuildCommand 是 yarn build，
       # 这里用内联 config 关掉它，直接复用本步生成的 dist。
       - name: Build frontend once
+        env:
+          NEXT_PUBLIC_FIREBASE_API_KEY: ${{ secrets.NEXT_PUBLIC_FIREBASE_API_KEY }}
+          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ secrets.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_PROJECT_ID }}
+          NEXT_PUBLIC_FIREBASE_APP_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_APP_ID }}
         run: corepack yarn build
 
       - name: Build Android APK

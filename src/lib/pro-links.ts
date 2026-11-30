@@ -1,0 +1,16 @@
+/**
+ * Pro 相关的外部地址。
+ *
+ * 权益校验不在客户端：这里只负责把用户送到商店或下载页。
+ * 桌面版不单独售卖，需配合 Android 上的 Pro 使用。
+ */
+
+/** Google Play 上的 Pro 独立应用；免费版包名是 com.shui.app.foss。 */
+export const PRO_STORE_URL =
+  "https://play.google.com/store/apps/details?id=com.shui.app";
+
+/**
+ * 桌面 Pro 下载页。
+ * TODO(Pro 分发): dmg 上传到官网 apk 目录后，替换为具体文件地址。
+ */
+export const PRO_DESKTOP_URL = "https://getshui.com/#download";
