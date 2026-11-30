@@ -178,6 +178,8 @@ export const koKR = {
   "settings.data.backup.title": "음수 기록 백업",
   "settings.data.backup.description":
     "JSON 백업에는 일별 총량, 기록 시간, 과거 목표, 되돌리기 정보가 담겨요. 알림 통계, 앱 설정, 테마는 포함되지 않아요.",
+  "settings.data.backup.migrateHint":
+    "Google Play 버전으로 전환한 뒤 '백업 파일에서 가져오기'로 이 기록을 복원할 수 있어요.",
   "settings.data.backup.export": "JSON 백업 내보내기",
   "settings.data.backup.saved": "음수 기록 백업을 저장했어요.",
   "settings.data.backup.canceled": "백업 저장을 취소했어요.",
@@ -882,6 +884,8 @@ export const koKR = {
   "sync.error.rulesOutdated": "동기화를 사용할 수 없습니다: 클라우드 규칙이 최신이 아닙니다",
   "sync.error.authUnavailable": "동기화를 사용할 수 없습니다: 익명 로그인이 비활성화되어 있습니다",
   "crossDevice.todayTotal": "오늘 합계",
+  "crossDevice.dedupeHint": "두 기기에서 오늘 물을 기록했나요? Pro는 하나의 진행 상황으로 합칩니다.",
+  "crossDevice.dedupeHintCta": "중복 제거 알아보기",
   "crossDevice.connected": "연결됨",
   "crossDevice.freeNote": "무료 버전은 오늘의 수분량을 동기화합니다. 기록 병합, 설정 동기화, 알림 인수는 Pro입니다.",
   "crossDevice.installMobile": "휴대폰에 설치",
@@ -988,4 +992,11 @@ export const koKR = {
   "sync.batchHint": "{seconds}초 이내에 자동으로 동기화됩니다",
   "sync.merge.abortedOnLeave": "병합 미리보기를 나갔습니다. 변경된 내용은 없습니다",
   "mobile.config.remoteApplied": "다른 기기의 설정으로 업데이트되었습니다",
+    "pro.locked.title": "Pro로 잠금 해제",
+    "pro.locked.description": "연간 보기, 연간 히트맵, 데이터 내보내기는 일회성 Pro 구매에 포함됩니다.",
+    "pro.upgrade": "Pro 알아보기",
+    "settings.general.trayRing.title": "메뉴 막대 진행 링",
+    "settings.general.trayRing.description": "메뉴 막대에 오늘의 수분 진행률을 작은 링으로 표시 (Pro)",
+    "settings.statistics.heatmap.title": "연간 수분 히트맵",
+    "settings.statistics.heatmap.description": "칸 하나가 하루이며, 색이 진할수록 그날 목표에 가깝습니다",
 } satisfies Record<MessageKey, string>;

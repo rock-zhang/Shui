@@ -9,6 +9,7 @@
  */
 import dynamic from "next/dynamic";
 import type { ProModule, ProSyncState } from "@/lib/pro-contract";
+import { freeEntitlement } from "@/lib/entitlement";
 import { subscribeCrossDevice } from "@/cross-device/state";
 import type { CrossDeviceState } from "@/cross-device/types";
 
@@ -69,5 +70,21 @@ export const proModule: ProModule = {
 
   nowMs() {
     return Date.now();
+  },
+
+  async getEntitlement() {
+    return freeEntitlement();
+  },
+
+  subscribeEntitlement(listener) {
+    listener(freeEntitlement());
+    return () => {};
+  },
+
+  StatsPanel: null,
+  PurchaseCard: null,
+
+  startTrayRing() {
+    return () => {};
   },
 };

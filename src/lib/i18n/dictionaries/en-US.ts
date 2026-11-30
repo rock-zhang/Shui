@@ -187,6 +187,8 @@ export const enUS = {
   "settings.data.backup.title": "Back up drink records",
   "settings.data.backup.description":
     "The JSON backup keeps daily totals, entry times, historical goals, and undo info. It does not include reminder stats, app settings, or theme.",
+  "settings.data.backup.migrateHint":
+    "After switching to the Google Play version, use 'Import from backup file' to restore these records.",
   "settings.data.backup.export": "Export JSON backup",
   "settings.data.backup.saved": "Drink record backup saved.",
   "settings.data.backup.canceled": "Backup save canceled.",
@@ -953,6 +955,8 @@ export const enUS = {
   "sync.error.rulesOutdated": "Sync unavailable: cloud rules are out of date",
   "sync.error.authUnavailable": "Sync unavailable: anonymous sign-in is disabled",
   "crossDevice.todayTotal": "Today's total",
+  "crossDevice.dedupeHint": "Both devices logged water today? Pro merges them into one progress, counting each glass once.",
+  "crossDevice.dedupeHintCta": "Learn about deduplication",
   "crossDevice.connected": "Connected",
   "crossDevice.freeNote": "Free syncs today's intake; history merge, settings sync and reminder takeover are Pro.",
   "crossDevice.installMobile": "Install on phone",
@@ -1059,4 +1063,11 @@ export const enUS = {
   "sync.batchHint": "Records sync automatically within {seconds} seconds",
   "sync.merge.abortedOnLeave": "Left the merge preview without changing anything",
   "mobile.config.remoteApplied": "Reminder settings were updated from the other device",
+    "pro.locked.title": "Unlock with Pro",
+    "pro.locked.description": "Yearly view, yearly heatmap, and data export are part of the one-time Pro purchase.",
+    "pro.upgrade": "Learn about Pro",
+    "settings.general.trayRing.title": "Menu bar progress ring",
+    "settings.general.trayRing.description": "Show today's hydration progress as a small ring in the menu bar (Pro)",
+    "settings.statistics.heatmap.title": "Yearly hydration heatmap",
+    "settings.statistics.heatmap.description": "Each square is a day; darker means closer to that day's goal",
 } satisfies Record<MessageKey, string>;

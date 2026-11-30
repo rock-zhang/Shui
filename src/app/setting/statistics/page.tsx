@@ -7,13 +7,18 @@ import {
   Download,
   Droplets,
   Flame,
+  Lock,
+  Sparkles,
   Target,
   TimerReset,
   TrendingUp,
 } from "lucide-react";
+import Link from "next/link";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useEntitlement } from "@/hooks/use-entitlement";
+import { proModule } from "@/pro";
 import { STORE_NAME } from "@/lib/constants";
 import { onRefresh } from "@/lib/mobile";
 import { useDayChange } from "@/hooks/use-day-change";
@@ -33,7 +38,9 @@ import { useI18n, type Locale, type MessageKey } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
 import { getStreak, type StreakInfo } from "@/lib/streak";
 
-const PERIODS = [7, 30] as const;
+const PERIODS = [7, 30, 365] as const;
+
+const FREE_PERIODS = new Set<number>([7, 30]);
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -281,8 +288,56 @@ function DrinkPatternCards({ analysis }: { analysis: DrinkPatternAnalysis }) {
   );
 }
 
+function ProStatsTeaser() {
+  const { t } = useI18n();
+  return (
+    <section className="mt-4 overflow-hidden rounded-lg border shadow-xs">
+      <div className="flex items-center justify-between gap-2 px-4 pt-4">
+        <div>
+          <h4 className="flex items-center gap-1.5 text-sm font-medium">
+            <Lock className="h-3.5 w-3.5 text-amber-500" />
+            {t("settings.statistics.heatmap.title")}
+          </h4>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("settings.statistics.heatmap.description")}
+          </p>
+        </div>
+        <Sparkles className="h-4 w-4 shrink-0 text-amber-500" />
+      </div>
+      <div
+        aria-hidden
+        className="mt-3 grid grid-cols-[repeat(26,minmax(0,1fr))] gap-1 px-4 pb-4"
+      >
+        {Array.from({ length: 52 }, (_, index) => (
+          <span
+            key={index}
+            className="aspect-square rounded-[2px] bg-muted"
+            style={{
+              opacity: 0.35 + ((index * 7) % 10) / 20,
+            }}
+          />
+        ))}
+      </div>
+      <div className="border-t bg-muted/30 px-4 py-3">
+        <p className="text-sm font-medium">{t("pro.locked.title")}</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {t("pro.locked.description")}
+        </p>
+        <Button asChild size="sm" className="mt-3 h-8">
+          <Link href="/setting/pro">{t("pro.upgrade")}</Link>
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 export default function StatisticsPage() {
   const { t } = useI18n();
+  const { hasFeature } = useEntitlement();
+  const canYear = hasFeature("stats.year");
+  const canExport = hasFeature("stats.export");
+  const canHeatmap = hasFeature("stats.heatmap");
+  const StatsPanel = proModule.StatsPanel;
   const [period, setPeriod] = useState<(typeof PERIODS)[number]>(7);
   const [revision, setRevision] = useState(0);
   const [goal, setGoal] = useState(0);
@@ -319,10 +374,12 @@ export default function StatisticsPage() {
           "alert"
         );
         const currentGoal = Number(alertConfig?.gold) || 0;
-        const dates = getRecentDates(period);
+        // 始终读最近 365 天：年度视图与热力图需要完整数据，周期只影响展示切片。
+        const dates = getRecentDates(365);
         try {
           const reminderStore = await load(STORE_NAME.reminder_history, { autoSave: false });
-          const records = await Promise.all(dates.map(date => reminderStore.get(getLocalDateKey(date))));
+          const reminderDates = dates.slice(-period);
+          const records = await Promise.all(reminderDates.map(date => reminderStore.get(getLocalDateKey(date))));
           if (!cancelled) {
             setReminders(summarizeReminders(records));
             setReminderError(false);
@@ -364,25 +421,40 @@ export default function StatisticsPage() {
     };
   }, [period, revision]);
 
-  const summary = useMemo(() => {
-    const total = days.reduce((sum, day) => sum + day.total, 0);
-    return {
-      average: days.length ? Math.round(total / days.length) : 0,
-      completedDays: days.filter((day) => day.completed).length,
-      today: days.at(-1)?.total || 0,
-    };
-  }, [days]);
-
-  const patternAnalysis = useMemo(
-    () => analyzeDrinkPatterns(historyEntries, goal),
-    [historyEntries, goal]
+  const visibleDays = useMemo(
+    () => days.slice(-period),
+    [days, period]
+  );
+  const visibleEntries = useMemo(
+    () => historyEntries.slice(-period),
+    [historyEntries, period]
   );
 
-  const hasLegacyData = days.some(
+  const summary = useMemo(() => {
+    const total = visibleDays.reduce((sum, day) => sum + day.total, 0);
+    return {
+      average: visibleDays.length
+        ? Math.round(total / visibleDays.length)
+        : 0,
+      completedDays: visibleDays.filter((day) => day.completed).length,
+      today: visibleDays.at(-1)?.total || 0,
+    };
+  }, [visibleDays]);
+
+  const patternAnalysis = useMemo(
+    () => analyzeDrinkPatterns(visibleEntries, goal),
+    [visibleEntries, goal]
+  );
+
+  const hasLegacyData = visibleDays.some(
     (day) => day.total > 0 && !day.hasHistoricalGoal
   );
 
   const handleExport = async () => {
+    if (!canExport) {
+      toast.info(t("pro.locked.description"));
+      return;
+    }
     setExporting(true);
     try {
       const [configStore, historyStore] = await Promise.all([
@@ -443,31 +515,43 @@ export default function StatisticsPage() {
             disabled={exporting}
             onClick={handleExport}
           >
-            <Download className="h-3.5 w-3.5" />
+            {canExport ? (
+              <Download className="h-3.5 w-3.5" />
+            ) : (
+              <Lock className="h-3.5 w-3.5" />
+            )}
             {exporting
               ? t("settings.statistics.exporting")
               : t("settings.statistics.export")}
           </Button>
           <div className="flex rounded-md border p-0.5">
-            {PERIODS.map((value) => (
-              <Button
-                key={value}
-                size="sm"
-                variant={period === value ? "secondary" : "ghost"}
-                className="h-7 px-2.5 text-xs"
-                onClick={() => {
-                  if (value !== period) {
-                    track("data_period_changed", {
-                      from: String(period),
-                      to: String(value),
-                    });
-                  }
-                  setPeriod(value);
-                }}
-              >
-                {t("settings.statistics.period", { days: value })}
-              </Button>
-            ))}
+            {PERIODS.map((value) => {
+              const locked = !FREE_PERIODS.has(value) && !canYear;
+              return (
+                <Button
+                  key={value}
+                  size="sm"
+                  variant={period === value ? "secondary" : "ghost"}
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => {
+                    if (locked) {
+                      toast.info(t("pro.locked.description"));
+                      return;
+                    }
+                    if (value !== period) {
+                      track("data_period_changed", {
+                        from: String(period),
+                        to: String(value),
+                      });
+                    }
+                    setPeriod(value);
+                  }}
+                >
+                  {locked && <Lock className="mr-1 h-3 w-3" />}
+                  {t("settings.statistics.period", { days: value })}
+                </Button>
+              );
+            })}
           </div>
         </div>
       </div>
@@ -536,7 +620,16 @@ export default function StatisticsPage() {
             </div>
           ) : (
             <>
-              <WaterTrendChart days={days} period={period} goal={goal} />
+              <WaterTrendChart
+                days={visibleDays}
+                period={period}
+                goal={goal}
+              />
+              {StatsPanel && canHeatmap ? (
+                <StatsPanel days={days} goal={goal} period={period} />
+              ) : (
+                <ProStatsTeaser />
+              )}
               <DrinkPatternCards analysis={patternAnalysis} />
               <section
                 className="mt-4 rounded-lg border p-4 shadow-xs"

@@ -189,6 +189,8 @@ export const ptBR = {
   "settings.data.backup.title": "Fazer backup dos registros",
   "settings.data.backup.description":
     "O backup JSON guarda totais diários, horários das bebidas, metas históricas e informações de desfazer. Não inclui estatísticas de lembretes, configurações nem tema.",
+  "settings.data.backup.migrateHint":
+    "Depois de mudar para a versão do Google Play, use 'Importar do arquivo de backup' para restaurar estes registros.",
   "settings.data.backup.export": "Exportar backup JSON",
   "settings.data.backup.saved": "Backup dos registros salvo.",
   "settings.data.backup.canceled": "Salvamento do backup cancelado.",
@@ -1010,6 +1012,8 @@ export const ptBR = {
   "sync.error.rulesOutdated": "Sincronização indisponível: as regras na nuvem estão desatualizadas",
   "sync.error.authUnavailable": "Sincronização indisponível: o login anônimo está desativado",
   "crossDevice.todayTotal": "Total de hoje",
+  "crossDevice.dedupeHint": "Os dois dispositivos registraram água hoje? O Pro une tudo em um só progresso.",
+  "crossDevice.dedupeHintCta": "Saiba mais sobre deduplicação",
   "crossDevice.connected": "Conectado",
   "crossDevice.freeNote": "A versão gratuita sincroniza o consumo de hoje; mesclar histórico, ajustes e assumir lembretes são Pro.",
   "crossDevice.installMobile": "Instalar no celular",
@@ -1116,4 +1120,11 @@ export const ptBR = {
   "sync.batchHint": "Os registros são sincronizados automaticamente em {seconds} segundos",
   "sync.merge.abortedOnLeave": "Você saiu da prévia de mesclagem sem alterações",
   "mobile.config.remoteApplied": "As configurações de lembrete foram atualizadas do outro dispositivo",
+    "pro.locked.title": "Desbloquear com Pro",
+    "pro.locked.description": "A visualização anual, o mapa de calor anual e a exportação de dados fazem parte da compra única Pro.",
+    "pro.upgrade": "Conhecer o Pro",
+    "settings.general.trayRing.title": "Anel de progresso na barra de menus",
+    "settings.general.trayRing.description": "Mostra o progresso de hoje como um pequeno anel na barra de menus (Pro)",
+    "settings.statistics.heatmap.title": "Mapa de calor anual de hidratação",
+    "settings.statistics.heatmap.description": "Cada quadrado é um dia; quanto mais escuro, mais perto da meta",
 } satisfies Record<MessageKey, string>;

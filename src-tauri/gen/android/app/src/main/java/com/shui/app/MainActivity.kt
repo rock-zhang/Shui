@@ -30,6 +30,8 @@ class MainActivity : TauriActivity() {
         // 从通知冷启动时，把 Intent 交给 ReminderPlugin，在 WebView 就绪后
         // 转成 mobile-reminder 事件，让 App 内全屏提醒通道也能承接。
         ReminderPlugin.holdReminderIntent(intent)
+        // 邮箱魔法链接冷启动：先暂存，前端挂载后消费。
+        GoogleAuthPlugin.holdAuthIntent(intent)
 
         // 冷启动来源：通知主体点击 / 桌面图标 / 其他（如分享回流）。
         val fromNotification =
@@ -81,6 +83,8 @@ class MainActivity : TauriActivity() {
             AnalyticsTracker.logNotificationOpened(this, coldStart = false)
         }
         ReminderPlugin.deliverIntent(intent)
+        // 暖启动的魔法链接：暂存并直接通知 WebView。
+        GoogleAuthPlugin.deliverAuthIntent(intent)
     }
 
     override fun onResume() {

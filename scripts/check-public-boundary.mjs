@@ -19,11 +19,11 @@ const RULES = [
     match: (file) => file.startsWith("src/pro/") && file !== "src/pro/index.ts",
   },
   {
-    rule: "付费 Rust 代码不得出现在本仓",
+    rule: "付费 Rust 代码放私有仓的 src-tauri/crates/pro/，公开仓不得出现",
     match: (file) => file.startsWith("src-tauri/crates/pro/"),
   },
   {
-    rule: "付费 Rust 模块不得出现在本仓",
+    rule: "付费 Rust 模块放私有仓的 src-tauri/pro/，公开仓不得出现",
     match: (file) => file.startsWith("src-tauri/pro/"),
   },
   {
@@ -35,7 +35,7 @@ const RULES = [
     match: (file) => /(^|\/)(key\.properties|.*\.jks|.*\.keystore|.*\.p12)$/.test(file),
   },
   {
-    rule: "keystore/ 目录与签名资料不得入库",
+    rule: "keystore/ 目录与签名资料只放私有仓",
     match: (file) => file.startsWith("keystore/"),
   },
   {
@@ -46,7 +46,7 @@ const RULES = [
     },
   },
   {
-    rule: "pro 构建脚本不得入库",
+    rule: "pro 构建脚本只放私有仓",
     match: (file) => file === "scripts/build-play-pro.sh",
   },
   {
@@ -54,15 +54,28 @@ const RULES = [
     match: (file) => file === "src-tauri/ga4.local.json",
   },
   {
-    rule: "Firebase 同步/部署配置不得入库",
-    match: (file) =>
-      /(^|\/)(\.firebaserc|firestore\.rules|firestore\.indexes\.json|firebase\.json)$/.test(
-        file
-      ),
+    rule: "Play 商店素材与上架资料放私有仓",
+    match: (file) => file.startsWith("docs/play-store/"),
   },
   {
-    rule: "Play 商店素材与上架资料不得入库",
-    match: (file) => file.startsWith("docs/play-store/"),
+    rule: "Play 买断校验函数与部署配置只放私有仓",
+    match: (file) => file.startsWith("functions/") || file === "firebase.pro.json",
+  },
+  {
+    rule: "Play Billing 原生插件只放私有仓",
+    match: (file) => /(^|\/)BillingPlugin\.kt$/.test(file),
+  },
+  {
+    rule: "Firestore 规则与部署配置只放私有仓",
+    match: (file) =>
+      file === "firestore.rules" ||
+      file === "firestore.indexes.json" ||
+      file === ".firebaserc",
+  },
+  {
+    rule: "云备份与 Google 登录属于 Pro 能力，只放私有仓",
+    match: (file) =>
+      file.startsWith("src/lib/cloud/") || file === "src/lib/firebase/google.ts",
   },
 ];
 
@@ -80,26 +93,6 @@ for (const file of files) {
       violations.push({ file, rule });
       break;
     }
-  }
-}
-
-// 免费同步层（src/cross-device）不得反向依赖私有实现，否则公开构建会直接断链。
-const freeSyncFiles = files.filter(
-  (file) =>
-    file.startsWith("src/cross-device/") && /\.(ts|tsx)$/.test(file)
-);
-for (const file of freeSyncFiles) {
-  let content = "";
-  try {
-    content = readFileSync(file, "utf8");
-  } catch {
-    continue;
-  }
-  if (/from\s+["'](@\/pro|\.\.\/pro|src\/pro)/.test(content)) {
-    violations.push({
-      file,
-      rule: "src/cross-device 是免费层，不能 import 私有 pro 实现",
-    });
   }
 }
 

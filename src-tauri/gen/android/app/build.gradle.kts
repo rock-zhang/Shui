@@ -163,6 +163,11 @@ dependencies {
     // 由 ReviewPlugin 统一 try-catch 降级，不影响其它功能。
     // 该库只依赖 play-services-tasks，不引入广告 ID 相关权限。
     implementation("com.google.android.play:review:2.0.1")
+    // Google 一键登录：Credential Manager + Google ID token。
+    // 没有 Play 服务时 GoogleAuthPlugin 会 reject，前端隐藏入口。
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     // Firebase：版本由 BOM 统一管理；没有 google-services.json 时
     // FirebaseApp 不会初始化，AnalyticsTracker 会自动跳过上报。
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))

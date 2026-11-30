@@ -134,6 +134,51 @@ export function minutesBucket(minutes: number): string {
   return "gt_24h";
 }
 
+/** 安装天数分桶：转化漏斗按「用了多久才买」分组的关键维度。 */
+export function installDaysBucket(days: number): string {
+  if (days <= 3) return "0_3";
+  if (days <= 14) return "4_14";
+  if (days <= 30) return "15_30";
+  return "gt_30";
+}
+
+/**
+ * Pro 转化漏斗统一埋点入口。
+ *
+ * surface 标记事件发生在哪个入口（侧栏/统计锁定/同步teaser/购买页），
+ * 便于按入口算转化率；platform 与 install_days 由原生侧自动补齐，
+ * 这里显式带 install_days_bucket 以免依赖原生 user property 的时序。
+ */
+export function trackFunnel(
+  name: ProFunnelEvent,
+  params: { surface?: ProSurface; channel?: "play"; [key: string]: string | number | boolean | undefined } = {}
+): void {
+  const clean: AnalyticsParams = { platform: platformKind() };
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined) clean[key] = value;
+  }
+  track(name, clean);
+}
+
+export type ProFunnelEvent =
+  | "pro_need_signal"
+  | "pro_view"
+  | "pro_compare_view"
+  | "pro_cta_click"
+  | "purchase_start"
+  | "purchase_success"
+  | "purchase_restore"
+  | "pro_first_use";
+
+export type ProSurface =
+  | "sidebar"
+  | "stats_lock"
+  | "sync_teaser"
+  | "pro_page"
+  | "purchase_card"
+  | "duplicate_hint"
+  | "website";
+
 export function syncAnalyticsProperties(): void {
   if (!canTrack()) return;
   void invoke("analytics_sync_properties").catch(() => {});

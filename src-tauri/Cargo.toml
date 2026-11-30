@@ -31,6 +31,8 @@ tauri = { version = "2", features = [ "tray-icon", "macos-private-api", "image-i
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 chrono = { version = "0.4", features = ["serde"] }
+# 自动备份（Android）与桌面 PKCE 都需要 Base64。
+base64 = "0.22"
 # 原生侧本地化：system 语言偏好从系统读取（已在 Cargo.lock 中，0.3.x）。
 sys-locale = "0.3"
 scopeguard = "1.2"
@@ -58,8 +60,11 @@ tauri-plugin-drag = "2"
 tauri-plugin-macos-permissions = "2"
 # 桌面端 GA4 Measurement Protocol 上报（Android 走 Firebase 原生 SDK，
 # 不需要这两个依赖，所以只在非 Android 目标启用）。
-reqwest = { version = "0.13", features = ["json"] }
+reqwest = { version = "0.13", features = ["json", "form"] }
 uuid = { version = "1", features = ["v4"] }
+# 桌面 Google 回环 OAuth：PKCE 的 S256 challenge 与回调参数解码。
+sha2 = "0.10"
+urlencoding = "2"
 # impl-default 不可省：core/setup/windows.rs 用 MSG::default() 初始化消息结构，
 # 该 impl 由 winapi 的 `impl-default` feature 门控。过去它是由已删除的
 # tauri-plugin-sql（sqlx 链路）间接启用的，改成显式声明，避免再次被连带移除。

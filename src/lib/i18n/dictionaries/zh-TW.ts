@@ -178,6 +178,8 @@ export const zhTW = {
   "settings.data.backup.title": "備份飲水紀錄",
   "settings.data.backup.description":
     "JSON 備份保留每日總量、紀錄時間、歷史目標及復原資訊。不包含提醒統計、應用程式設定和主題。",
+  "settings.data.backup.migrateHint":
+    "換到 Google Play 版後，用「從備份檔案匯入」即可恢復這些紀錄。",
   "settings.data.backup.export": "匯出 JSON 備份",
   "settings.data.backup.saved": "飲水紀錄備份已儲存。",
   "settings.data.backup.canceled": "已取消儲存備份。",
@@ -881,6 +883,8 @@ export const zhTW = {
   "sync.error.rulesOutdated": "同步暫不可用：雲端規則未更新",
   "sync.error.authUnavailable": "同步暫不可用：雲端匿名登入未開啟",
   "crossDevice.todayTotal": "今日合計",
+  "crossDevice.dedupeHint": "兩台裝置今天都記過水？Pro 會自動合併成同一份進度，同一杯只算一次。",
+  "crossDevice.dedupeHintCta": "瞭解自動去重",
   "crossDevice.connected": "已連接",
   "crossDevice.freeNote": "免費版同步今天的水量；歷史合併、設定同步與提醒接管屬於 Pro。",
   "crossDevice.installMobile": "在手機上安裝",
@@ -987,4 +991,11 @@ export const zhTW = {
   "sync.batchHint": "記錄會在 {seconds} 秒內自動同步",
   "sync.merge.abortedOnLeave": "已離開合併預覽，沒有做任何變更",
   "mobile.config.remoteApplied": "提醒設定已依另一台裝置更新",
+    "pro.locked.title": "升級 Pro 解鎖",
+    "pro.locked.description": "年度檢視、全年熱力圖與資料匯出屬於一次性買斷的 Pro 功能。",
+    "pro.upgrade": "了解 Pro",
+    "settings.general.trayRing.title": "選單列進度環",
+    "settings.general.trayRing.description": "在選單列用小圓環顯示今日飲水進度（Pro）",
+    "settings.statistics.heatmap.title": "全年飲水熱力圖",
+    "settings.statistics.heatmap.description": "每一格是一天，顏色越深越接近當天目標",
 } satisfies Record<MessageKey, string>;
