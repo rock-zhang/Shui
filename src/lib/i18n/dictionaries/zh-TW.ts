@@ -881,6 +881,7 @@ export const zhTW = {
   "sync.error.rulesOutdated": "同步暫不可用：雲端規則未更新",
   "sync.error.authUnavailable": "同步暫不可用：雲端匿名登入未開啟",
   "crossDevice.todayTotal": "今日合計",
+  "crossDevice.connected": "已連接",
   "crossDevice.freeNote": "免費版同步今天的水量；歷史合併、設定同步與提醒接管屬於 Pro。",
   "crossDevice.installMobile": "在手機上安裝",
   "crossDevice.installDesktop": "在電腦上安裝",

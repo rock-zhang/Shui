@@ -905,6 +905,7 @@ export const jaJP = {
   "sync.error.rulesOutdated": "同期を利用できません：クラウドのルールが未更新です",
   "sync.error.authUnavailable": "同期を利用できません：匿名サインインが無効です",
   "crossDevice.todayTotal": "今日の合計",
+  "crossDevice.connected": "接続済み",
   "crossDevice.freeNote": "無料版は今日の水分量を同期します。履歴の統合・設定同期・リマインダー引き継ぎは Pro です。",
   "crossDevice.installMobile": "スマホにインストール",
   "crossDevice.installDesktop": "パソコンにインストール",

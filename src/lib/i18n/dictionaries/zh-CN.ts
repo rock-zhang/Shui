@@ -883,6 +883,7 @@ export const zhCN = {
   "sync.error.rulesOutdated": "同步暂不可用：云端规则未更新",
   "sync.error.authUnavailable": "同步暂不可用：云端匿名登录未开启",
   "crossDevice.todayTotal": "今日合计",
+  "crossDevice.connected": "已连接",
   "crossDevice.freeNote": "免费版同步今天的水量；历史合并、配置同步和提醒接管属于 Pro。",
   "crossDevice.installMobile": "在手机上安装",
   "crossDevice.installDesktop": "在电脑上安装",

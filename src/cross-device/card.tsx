@@ -154,7 +154,7 @@ export function CrossDeviceCard({
     if (state.status === "waiting") return t("sync.state.waiting");
     if (state.status === "offline") return t("sync.state.offline");
     if (state.status === "error") return t("sync.state.error");
-    return state.syncing ? t("sync.state.synced") : t("sync.state.synced");
+    return t("crossDevice.connected");
   })();
 
   const roleLabel = (role: CrossDeviceRole | null, fallback: string) => {

@@ -996,6 +996,7 @@ export const esES = {
   "sync.error.rulesOutdated": "Sincronización no disponible: las reglas en la nube están desactualizadas",
   "sync.error.authUnavailable": "Sincronización no disponible: el inicio de sesión anónimo está desactivado",
   "crossDevice.todayTotal": "Total de hoy",
+  "crossDevice.connected": "Conectado",
   "crossDevice.freeNote": "La versión gratuita sincroniza el consumo de hoy; fusionar historial, ajustes y toma de recordatorios son Pro.",
   "crossDevice.installMobile": "Instalar en el teléfono",
   "crossDevice.installDesktop": "Instalar en el ordenador",

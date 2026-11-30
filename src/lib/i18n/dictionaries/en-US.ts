@@ -953,6 +953,7 @@ export const enUS = {
   "sync.error.rulesOutdated": "Sync unavailable: cloud rules are out of date",
   "sync.error.authUnavailable": "Sync unavailable: anonymous sign-in is disabled",
   "crossDevice.todayTotal": "Today's total",
+  "crossDevice.connected": "Connected",
   "crossDevice.freeNote": "Free syncs today's intake; history merge, settings sync and reminder takeover are Pro.",
   "crossDevice.installMobile": "Install on phone",
   "crossDevice.installDesktop": "Install on computer",

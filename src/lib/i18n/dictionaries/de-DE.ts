@@ -961,6 +961,7 @@ export const deDE = {
   "sync.error.rulesOutdated": "Sync nicht verfügbar: Cloud-Regeln sind veraltet",
   "sync.error.authUnavailable": "Sync nicht verfügbar: anonyme Anmeldung ist deaktiviert",
   "crossDevice.todayTotal": "Heute gesamt",
+  "crossDevice.connected": "Verbunden",
   "crossDevice.freeNote": "Die Free-Version synchronisiert die heutige Menge; Verlauf zusammenführen, Einstellungen und Erinnerungsübernahme sind Pro.",
   "crossDevice.installMobile": "Auf dem Handy installieren",
   "crossDevice.installDesktop": "Auf dem Computer installieren",
