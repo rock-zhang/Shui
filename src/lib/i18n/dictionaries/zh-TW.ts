@@ -888,6 +888,8 @@ export const zhTW = {
   "crossDevice.desktop": "電腦",
   "crossDevice.mobile": "手機",
   "crossDevice.thisDevice": "本機",
+  "crossDevice.remove": "移除",
+  "crossDevice.confirmRemove": "確認移除",
   "settings.nav.sync": "同步",
   "settings.nav.pro": "升級 Pro",
   "pro.title": "Shui Pro",

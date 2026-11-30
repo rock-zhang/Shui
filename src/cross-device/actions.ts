@@ -36,3 +36,8 @@ export async function unbindCrossDevice(
   const { crossDeviceSession } = await import("./session");
   await crossDeviceSession.unbind(keepCloudData);
 }
+
+export async function removeCrossDeviceDevice(uid: string): Promise<void> {
+  const { crossDeviceSession } = await import("./session");
+  await crossDeviceSession.removeDevice(uid);
+}

@@ -890,6 +890,8 @@ export const zhCN = {
   "crossDevice.desktop": "电脑",
   "crossDevice.mobile": "手机",
   "crossDevice.thisDevice": "本机",
+  "crossDevice.remove": "移除",
+  "crossDevice.confirmRemove": "确认移除",
   "settings.nav.sync": "同步",
   "settings.nav.pro": "升级 Pro",
   "pro.title": "Shui Pro",

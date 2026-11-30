@@ -889,6 +889,8 @@ export const koKR = {
   "crossDevice.desktop": "컴퓨터",
   "crossDevice.mobile": "휴대폰",
   "crossDevice.thisDevice": "이 기기",
+  "crossDevice.remove": "제거",
+  "crossDevice.confirmRemove": "제거 확인",
   "settings.nav.sync": "동기화",
   "settings.nav.pro": "Pro로 업그레이드",
   "pro.title": "Shui Pro",

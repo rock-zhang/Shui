@@ -912,6 +912,8 @@ export const jaJP = {
   "crossDevice.desktop": "パソコン",
   "crossDevice.mobile": "スマホ",
   "crossDevice.thisDevice": "この端末",
+  "crossDevice.remove": "削除",
+  "crossDevice.confirmRemove": "削除する",
   "settings.nav.sync": "同期",
   "settings.nav.pro": "Pro にアップグレード",
   "pro.title": "Shui Pro",

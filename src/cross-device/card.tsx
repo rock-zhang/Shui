@@ -19,6 +19,7 @@ import {
   createCrossDevice,
   joinCrossDevice,
   refreshCrossDeviceCode,
+  removeCrossDeviceDevice,
   unbindCrossDevice,
 } from "./actions";
 import { getCrossDeviceState, subscribeCrossDevice } from "./state";
@@ -72,6 +73,7 @@ export function CrossDeviceCard({
   const [code, setCode] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmUnbind, setConfirmUnbind] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<string | null>(null);
   const viewedRef = useRef(false);
 
   // 等 restore 完成后再上报曝光，避免已有配对被记成「未配对」。
@@ -396,6 +398,40 @@ export function CrossDeviceCard({
                   <span className="ml-auto shrink-0">
                     {t("sync.state.offline")}
                   </span>
+                ) : (
+                  <span className="ml-auto" />
+                )}
+                {!device.isSelf && removeTarget === device.uid ? (
+                  <span className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      className="text-destructive"
+                      disabled={busy !== null}
+                      onClick={() =>
+                        void run("unbind", async () => {
+                          await removeCrossDeviceDevice(device.uid);
+                          setRemoveTarget(null);
+                        })
+                      }
+                    >
+                      {t("crossDevice.confirmRemove")}
+                    </button>
+                    <button
+                      type="button"
+                      className="text-muted-foreground"
+                      onClick={() => setRemoveTarget(null)}
+                    >
+                      {t("common.cancel")}
+                    </button>
+                  </span>
+                ) : !device.isSelf ? (
+                  <button
+                    type="button"
+                    className="shrink-0 text-muted-foreground underline underline-offset-2"
+                    onClick={() => setRemoveTarget(device.uid)}
+                  >
+                    {t("crossDevice.remove")}
+                  </button>
                 ) : null}
               </li>
             ))}

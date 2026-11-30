@@ -1017,6 +1017,8 @@ export const ptBR = {
   "crossDevice.desktop": "Computador",
   "crossDevice.mobile": "Celular",
   "crossDevice.thisDevice": "Este dispositivo",
+  "crossDevice.remove": "Remover",
+  "crossDevice.confirmRemove": "Confirmar remoção",
   "settings.nav.sync": "Sincronização",
   "settings.nav.pro": "Atualizar para Pro",
   "pro.title": "Shui Pro",

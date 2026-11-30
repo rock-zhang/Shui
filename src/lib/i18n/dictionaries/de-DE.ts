@@ -968,6 +968,8 @@ export const deDE = {
   "crossDevice.desktop": "Computer",
   "crossDevice.mobile": "Handy",
   "crossDevice.thisDevice": "Dieses Gerät",
+  "crossDevice.remove": "Entfernen",
+  "crossDevice.confirmRemove": "Entfernen bestätigen",
   "settings.nav.sync": "Synchronisierung",
   "settings.nav.pro": "Auf Pro upgraden",
   "pro.title": "Shui Pro",
