@@ -6,7 +6,7 @@
  * 免费只做「今天」：不合并历史、不同步设置、不接管提醒。
  * 这些差异用卡片底部的说明讲清楚，升级入口交给 ProTeaser。
  */
-import { useSyncExternalStore, useState } from "react";
+import { useEffect, useRef, useSyncExternalStore, useState } from "react";
 import Link from "next/link";
 import { Download, MonitorSmartphone } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -72,6 +72,21 @@ export function CrossDeviceCard({
   const [code, setCode] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmUnbind, setConfirmUnbind] = useState(false);
+  const viewedRef = useRef(false);
+
+  // 等 restore 完成后再上报曝光，避免已有配对被记成「未配对」。
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (viewedRef.current) return;
+      viewedRef.current = true;
+      const current = getCrossDeviceState();
+      track("cross_device_entry_view", {
+        surface: variant,
+        paired: Boolean(current.room),
+      });
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [variant]);
 
   const wrapper = isMobile
     ? "mb-3 rounded-xl border bg-card p-4 shadow-xs"
@@ -83,8 +98,19 @@ export function CrossDeviceCard({
     track("cross_device_cta_click", { surface: variant, action });
     try {
       await fn();
+      if (action === "create" || action === "join") {
+        track("cross_device_pair_result", { action, result: "success" });
+      }
     } catch (error) {
-      setActionError(toErrorKey(error));
+      const key = toErrorKey(error);
+      setActionError(key);
+      if (action === "create" || action === "join") {
+        track("cross_device_pair_result", {
+          action,
+          result: "fail",
+          reason: key,
+        });
+      }
     } finally {
       setBusy(null);
     }

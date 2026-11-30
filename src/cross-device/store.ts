@@ -36,6 +36,14 @@ export async function readLocalToday(
     legacyTotal: 0,
     revokedRequestIds: [],
   };
+  let configGoal = 0;
+  try {
+    const config = await load(STORE_NAME.config, { autoSave: false });
+    const alert = await config.get<{ gold?: string | number }>("alert");
+    configGoal = Number(alert?.gold) || 0;
+  } catch {
+    // 配置缺失时只展示总量，不显示进度条。
+  }
   let store;
   try {
     store = await load(STORE_NAME.drink_history, { autoSave: false });
@@ -100,6 +108,7 @@ export async function readLocalToday(
       (entry) => !revoked.has(entry.requestId)
     );
   }
+  if (result.goal <= 0) result.goal = configGoal;
 
   return result;
 }

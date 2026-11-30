@@ -8,7 +8,9 @@
  * 硬性约束：本仓 `src/pro/` 下只允许存在本文件，其余付费文件一律不得进入本仓。
  */
 import dynamic from "next/dynamic";
-import type { ProModule } from "@/lib/pro-contract";
+import type { ProModule, ProSyncState } from "@/lib/pro-contract";
+import { subscribeCrossDevice } from "@/cross-device/state";
+import type { CrossDeviceState } from "@/cross-device/types";
 
 /**
  * 免费版挂载的「今日同步」卡片。
@@ -21,6 +23,38 @@ const SyncCard = dynamic(
   { ssr: false }
 );
 
+/** 把免费同步状态映射成托盘 / 今日页消费的公开子集。 */
+function toProSyncState(state: CrossDeviceState): ProSyncState {
+  const status: ProSyncState["status"] =
+    state.status === "connected"
+      ? "synced"
+      : state.status === "disabled"
+        ? "disabled"
+        : state.status;
+  return {
+    status,
+    room: state.room
+      ? { roomId: state.room.roomId, members: state.room.members }
+      : null,
+    // 免费版没有主设备裁决，每台设备各自负责自己的提醒。
+    isPrimary: true,
+    devices: state.devices.map((device) => ({
+      uid: device.uid,
+      role: device.role,
+      platform: device.platform,
+      isSelf: device.isSelf,
+      isPrimary: device.isSelf,
+      available: device.online,
+      reason: device.online ? "active" : "offline",
+      lastSeen: device.lastSeen,
+    })),
+    configAppliedAt: null,
+    pendingMerge: null,
+    // 免费版不接管对端提醒，托盘只展示「本机提醒」。
+    nextReminderAt: null,
+  };
+}
+
 export const proModule: ProModule = {
   SyncCard,
 
@@ -29,8 +63,8 @@ export const proModule: ProModule = {
     await restoreCrossDevice(role);
   },
 
-  subscribe() {
-    return () => {};
+  subscribe(listener) {
+    return subscribeCrossDevice((state) => listener(toProSyncState(state)));
   },
 
   nowMs() {
