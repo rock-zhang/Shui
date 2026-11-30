@@ -28,16 +28,20 @@ Shui 是一个 Tauri + Next.js 的喝水提醒 App。本仓是**公开免费版*
 
 ## 付费入口接缝
 
-- 前端从 `@/pro` 的 `proModule` 读取；本仓 `SyncCard` 为 `null`，共享页面渲染「升级 Pro」提示。
+- 前端从 `@/pro` 的 `proModule` 读取；本仓 `SyncCard` 挂载免费「今日同步」卡片。
+- 同步分两层：**今日进度同步**（配对 / presence / 今日合计）在 `src/cross-device/`，属于免费功能；
+  **历史合并、配置同步、提醒接管**属于 Pro，只在私有仓实现。
 - `src/lib/pro-contract.ts` 是公开契约，共享页面只依赖它；不要直接 import `src/pro/` 下的实现。
 - `src/lib/edition.ts` 的 `isProEdition` 只用于展示，**不能做权益校验**。
 - Rust 只保留 `pro` feature 挂载点；本仓不包含 `src-tauri/crates/pro/`。
-- 免费桌面版侧栏「升级 Pro」→ `/setting/pro/`；`/setting/sync/` 会自动回跳。
+- 免费版侧栏「同步」→ `/setting/sync/`；同一路由按 edition 渲染免费或 Pro 卡片，不再回跳。
 
 ## Android 开源构建
 
 - 开源包使用独立包名 `com.shui.app.foss`，通过 `SHUI_APPLICATION_ID` 注入，可与商店包共存。
 - 仓库内保留 `google-services.json`，Android Analytics / Crashlytics 正常启用；它是 Firebase 客户端配置，不是密钥。
+- 免费「今日同步」使用 Firebase Web 配置（`NEXT_PUBLIC_FIREBASE_*`），与 `google-services.json` 指向同一项目；
+  未注入时同步入口降级提示，不影响本地记录。
 - 不要替换成其他 Firebase 项目的配置，否则统计会写到别的项目。
 
 ## 提交前自检
@@ -65,6 +69,7 @@ node scripts/version.mjs check
 - `src/app/` Next.js 路由（桌面设置页、反馈页）
 - `src/components/mobile/` Android 端界面
 - `src/pro/index.ts` 付费入口空实现（本仓唯一允许的 `src/pro/` 文件）
+- `src/cross-device/` 免费今日同步（配对 / presence / 今日合计）
 - `src/lib/pro-contract.ts` 公开契约
 - `src-tauri/src/` Rust 业务与原生能力
 - `src/lib/i18n/dictionaries/` 9 种语言词典，新增 key 必须全语言对齐

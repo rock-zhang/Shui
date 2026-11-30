@@ -83,6 +83,26 @@ for (const file of files) {
   }
 }
 
+// 免费同步层（src/cross-device）不得反向依赖私有实现，否则公开构建会直接断链。
+const freeSyncFiles = files.filter(
+  (file) =>
+    file.startsWith("src/cross-device/") && /\.(ts|tsx)$/.test(file)
+);
+for (const file of freeSyncFiles) {
+  let content = "";
+  try {
+    content = readFileSync(file, "utf8");
+  } catch {
+    continue;
+  }
+  if (/from\s+["'](@\/pro|\.\.\/pro|src\/pro)/.test(content)) {
+    violations.push({
+      file,
+      rule: "src/cross-device 是免费层，不能 import 私有 pro 实现",
+    });
+  }
+}
+
 if (violations.length === 0) {
   console.log(`公开仓边界检查通过（${files.length} 个文件）。`);
   process.exit(0);

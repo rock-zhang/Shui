@@ -1,0 +1,105 @@
+/**
+ * 读取本地饮水记录，只取「房间时区下的今天」。
+ * 免费版不上传历史，因此这里也不需要指纹缓存。
+ */
+import { load } from "@tauri-apps/plugin-store";
+import { STORE_NAME } from "@/lib/constants";
+import { normalizeDrinkDay } from "@/lib/drink-day";
+import { normalizeDrinkType } from "@/lib/drink-types";
+import { dateKeyInZone } from "./time";
+import type { CrossDeviceEntry } from "./types";
+
+export interface LocalToday {
+  entries: CrossDeviceEntry[];
+  goal: number;
+  legacyTotal: number;
+  revokedRequestIds: string[];
+}
+
+function stableEntryId(
+  requestId: string | undefined,
+  timestamp: string,
+  amount: number,
+  type: string
+): string {
+  if (requestId) return requestId;
+  return `legacy-${timestamp}-${amount}-${type}`;
+}
+
+export async function readLocalToday(
+  dateKey: string,
+  timeZone: string
+): Promise<LocalToday> {
+  const result: LocalToday = {
+    entries: [],
+    goal: 0,
+    legacyTotal: 0,
+    revokedRequestIds: [],
+  };
+  let store;
+  try {
+    store = await load(STORE_NAME.drink_history, { autoSave: false });
+  } catch {
+    return result;
+  }
+
+  let rows: [string, unknown][];
+  try {
+    rows = await store.entries();
+  } catch {
+    return result;
+  }
+
+  for (const [storedKey, value] of rows) {
+    const day = normalizeDrinkDay(
+      value as Parameters<typeof normalizeDrinkDay>[0],
+      0
+    );
+    const rawRevoked =
+      value && typeof value === "object" && Array.isArray((value as { revokedRequestIds?: unknown }).revokedRequestIds)
+        ? ((value as { revokedRequestIds: unknown[] }).revokedRequestIds.filter(
+            (id): id is string => typeof id === "string"
+          ))
+        : [];
+    let dayMatches = false;
+
+    if (!day.entries.length) {
+      if (storedKey === dateKey) {
+        result.legacyTotal += day.total;
+        dayMatches = true;
+      }
+    }
+
+    for (const entry of day.entries) {
+      const timestamp = entry.timestamp;
+      const millis = Date.parse(timestamp);
+      const key = Number.isFinite(millis)
+        ? dateKeyInZone(millis, timeZone) ?? storedKey
+        : storedKey;
+      if (key !== dateKey) continue;
+      dayMatches = true;
+      const type = normalizeDrinkType(entry.type);
+      result.entries.push({
+        amount: entry.amount,
+        timestamp,
+        requestId: stableEntryId(entry.requestId, timestamp, entry.amount, type),
+        type,
+        tzOffset: null,
+      });
+    }
+
+    if (dayMatches) {
+      result.goal = Math.max(result.goal, day.goal);
+      result.revokedRequestIds.push(...rawRevoked);
+    }
+  }
+
+  const revoked = new Set(result.revokedRequestIds);
+  if (revoked.size) {
+    result.entries = result.entries.filter(
+      (entry) => !revoked.has(entry.requestId)
+    );
+  }
+
+  return result;
+}
