@@ -540,7 +540,11 @@ class CrossDeviceSession {
         updatedAt: serverTimestamp(),
         writerUid: this.uid,
       });
-      setCrossDeviceState({ syncing: false, lastSyncedAt: Date.now() });
+      setCrossDeviceState({
+        syncing: false,
+        lastSyncedAt: Date.now(),
+        error: null,
+      });
       await this.recompute();
     } catch (error) {
       setCrossDeviceState({ syncing: false, error: errorCode(error) });
