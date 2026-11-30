@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
 import { UpdateProvider } from "@/components/update-provider";
+import { CloudBackupAutomation } from "@/components/cloud-backup-automation";
 import { I18nProvider } from "@/lib/i18n";
 
 const geistSans = Geist({
@@ -55,6 +56,7 @@ export default function RootLayout({
               也必须放在 I18nProvider 内部——它要用 t 做提示文案。 */}
           <I18nProvider>
             <UpdateProvider>{children}</UpdateProvider>
+            <CloudBackupAutomation />
           </I18nProvider>
         </ThemeProvider>
       </body>

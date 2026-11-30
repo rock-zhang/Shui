@@ -1,6 +1,7 @@
 mod commands;
 mod core;
 mod data_backup;
+mod google_auth;
 #[cfg(not(target_os = "android"))]
 mod desktop_notification;
 mod localization;
@@ -138,6 +139,19 @@ pub fn run() {
                 .build(),
         );
 
+        // Google 一键登录 + 邮箱魔法链接深链：Android 侧走 Credential Manager。
+        // 账号与云备份属于免费能力，公开仓同样注册。
+        builder = builder.plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("shui-google-auth")
+                .setup(|app, api| {
+                    let handle =
+                        api.register_android_plugin("com.shui.app", "GoogleAuthPlugin")?;
+                    app.manage(google_auth::GoogleAuthBridge(handle));
+                    Ok(())
+                })
+                .build(),
+        );
+
         // 侧载自更新插件：仅 sideload feature 编译并注册。它依赖的 Kotlin 类
         // 同样只在 sideload sourceSet 里存在，两者必须同时开关。
         #[cfg(feature = "sideload")]
@@ -236,6 +250,8 @@ pub fn run() {
         crate::desktop_widget::open_desktop_widget_main,
         commands::reset_timer,
         commands::pause_timer,
+        crate::google_auth::google_oauth_available,
+        crate::google_auth::google_oauth_sign_in,
         crate::data_backup::export_drink_backup,
         crate::data_backup::preview_drink_import,
         crate::data_backup::confirm_drink_import,
@@ -315,6 +331,8 @@ pub fn run() {
         mobile::analytics_record_exception,
         mobile::get_widget_status,
         mobile::export_drink_backup,
+        crate::google_auth::google_auth_sign_in,
+        crate::google_auth::consume_pending_auth_link,
         #[cfg(feature = "pro")]
         crate::pro::sync_merge_remote_days,
         #[cfg(feature = "pro")]

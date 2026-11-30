@@ -100,6 +100,16 @@
                 <!-- AndroidTV support -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <!-- 邮箱魔法链接回跳：公网落地页把 Firebase 链接转到 shui://auth/email-link。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="shui"
+                    android:host="auth"
+                    android:pathPrefix="/email-link" />
+            </intent-filter>
         </activity>
 
         <!-- 精确闹钟 + 通知 Action 的接收端 -->

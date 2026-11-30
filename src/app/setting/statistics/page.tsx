@@ -40,7 +40,7 @@ import { getStreak, type StreakInfo } from "@/lib/streak";
 
 const PERIODS = [7, 30, 365] as const;
 
-const FREE_PERIODS = new Set<number>([7, 30]);
+const FREE_PERIODS = new Set<number>([7, 30, 365]);
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -334,7 +334,6 @@ function ProStatsTeaser() {
 export default function StatisticsPage() {
   const { t } = useI18n();
   const { hasFeature } = useEntitlement();
-  const canYear = hasFeature("stats.year");
   const canExport = hasFeature("stats.export");
   const canHeatmap = hasFeature("stats.heatmap");
   const StatsPanel = proModule.StatsPanel;
@@ -526,7 +525,7 @@ export default function StatisticsPage() {
           </Button>
           <div className="flex rounded-md border p-0.5">
             {PERIODS.map((value) => {
-              const locked = !FREE_PERIODS.has(value) && !canYear;
+              const locked = !FREE_PERIODS.has(value);
               return (
                 <Button
                   key={value}
