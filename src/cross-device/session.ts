@@ -43,6 +43,7 @@ import {
   setCrossDeviceState,
 } from "./state";
 import { readLocalToday } from "./store";
+import { combineToday } from "./aggregate";
 import {
   CROSS_DEVICE_STALE_MS,
   type CrossDeviceDevice,
@@ -211,30 +212,35 @@ class CrossDeviceSession {
     if (!isInviteCodeValid(inviteCode)) throw new Error("INVALID_CODE");
     await this.init();
     const db = this.db!;
-    const invite = await getDocFromServer(doc(db, "invites", inviteCode));
+    const inviteRef = doc(db, "invites", inviteCode);
+    const invite = await getDocFromServer(inviteRef);
     if (!invite.exists()) throw new Error("INVALID_CODE");
     const roomId = String(invite.data()?.roomId ?? "");
     if (!roomId) throw new Error("INVALID_CODE");
 
     const roomRef = doc(db, "rooms", roomId);
-    const before = await getDocFromServer(roomRef);
-    if (!before.exists()) throw new Error("INVALID_CODE");
-    const existing = this.asRoom(roomId, before.data());
-    if (!existing) throw new Error("INVALID_CODE");
-    if (existing.members.includes(this.uid)) {
-      await this.attach(existing);
-      return;
-    }
-    if (existing.members.length >= 2) throw new Error("ROOM_FULL");
-    const slotOwner = existing.slots?.[this.role];
-    if (slotOwner && slotOwner !== this.uid) throw new Error("ROLE_TAKEN");
-
     const patch: Record<string, unknown> = {
       members: arrayUnion(this.uid),
       joinCode: inviteCode,
     };
     patch[`slots.${this.role}`] = this.uid;
-    await updateDoc(roomRef, patch);
+
+    // 房间读权限只给成员，加入前不能先读房间。先按配对码加入，
+    // 再由规则判断「房间已满 / 设备位被占 / 配对码已失效」。
+    try {
+      await updateDoc(roomRef, patch);
+    } catch (error) {
+      const code =
+        error && typeof error === "object"
+          ? String((error as { code?: unknown }).code ?? "")
+          : "";
+      if (code === "not-found") throw new Error("INVALID_CODE");
+      if (code === "permission-denied") {
+        const still = await getDocFromServer(inviteRef).catch(() => null);
+        throw new Error(still?.exists() ? "ROOM_FULL" : "INVALID_CODE");
+      }
+      throw error;
+    }
     try {
       await updateDoc(roomRef, { joinCode: "" });
     } catch {
@@ -242,7 +248,8 @@ class CrossDeviceSession {
     }
 
     const after = await getDocFromServer(roomRef);
-    const room = after.exists() ? this.asRoom(roomId, after.data()) : existing;
+    if (!after.exists()) throw new Error("INVALID_CODE");
+    const room = this.asRoom(roomId, after.data());
     if (!room) throw new Error("INVALID_CODE");
     await this.attach(room);
   }
@@ -560,32 +567,19 @@ class CrossDeviceSession {
     if (!key) return;
     const local = await readLocalToday(key, room.timezone);
     const remote = this.remoteDay?.dateKey === key ? this.remoteDay : null;
-    const localIds = new Set(local.entries.map((entry) => entry.requestId));
-    const merged = new Map<string, CrossDeviceEntry>();
-    for (const entry of local.entries) merged.set(entry.requestId, entry);
-    for (const entry of remote?.entries ?? []) {
-      if (!merged.has(entry.requestId)) merged.set(entry.requestId, entry);
-    }
-    const revoked = new Set([
-      ...(remote?.revokedRequestIds ?? []),
-      ...local.revokedRequestIds,
-    ]);
-    let total = 0;
-    let localAmount = 0;
-    let remoteAmount = 0;
-    for (const entry of merged.values()) {
-      if (revoked.has(entry.requestId)) continue;
-      total += entry.amount;
-      if (localIds.has(entry.requestId)) localAmount += entry.amount;
-      else remoteAmount += entry.amount;
-    }
+    const combined = combineToday(
+      local.entries,
+      local.goal,
+      local.revokedRequestIds,
+      remote
+    );
     setCrossDeviceState({
       today: {
         dateKey: key,
-        total,
-        goal: local.goal || remote?.goal || 0,
-        localAmount,
-        remoteAmount,
+        total: combined.total,
+        goal: combined.goal,
+        localAmount: combined.localAmount,
+        remoteAmount: combined.remoteAmount,
       },
     });
   }
