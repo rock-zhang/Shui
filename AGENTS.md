@@ -26,6 +26,8 @@ Shui 是一个 Tauri + Next.js 的喝水提醒 App。本仓是**公开免费版*
 
 签名材料、商店素材和私有分析配置只能放本地或 CI Secrets，不入库。
 
+账号登录与云备份属于**免费能力**，本仓保留完整实现（`src/lib/firebase/`、`src/lib/cloud/`、`src/components/cloud-backup-card.tsx`、Google 登录桥）。付费能力仍只有完整多端同步、统计增强、桌面托盘环与小组件。
+
 ## 付费入口接缝
 
 - 前端从 `@/pro` 的 `proModule` 读取；本仓 `SyncCard` 挂载免费「今日同步」卡片。

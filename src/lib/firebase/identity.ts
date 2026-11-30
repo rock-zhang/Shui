@@ -1,15 +1,27 @@
 /**
- * 免费版 Firebase 身份入口。
+ * 统一的 Firebase 身份入口。
  *
- * 免费功能只需要一个匿名 uid 和一个 Firestore 连接（今日同步的房间与
- * 在线状态）。账号升级、Google 登录、云备份属于 Pro 能力，只存在于私有仓，
- * 不在公开包内保留任何实现或入口。
+ * 跨端、Pro 同步、买断权益、云备份都从这里拿 app / auth / firestore，
+ * 保证同一个安装只产生一个匿名 uid。`FIREBASE_APP_NAME` 一旦改动，
+ * Firebase Auth 的持久化 key 会变，旧账号与权益都会找不到主人。
+ *
+ * 账号是可选的：默认匿名；`linkCloudAccount` 把匿名 uid 升级为邮箱账号，
+ * uid 不变，因此不需要迁移 entitlements 或云文档。
  */
 import { getApps, initializeApp, type FirebaseApp } from "firebase/app";
 import {
+  EmailAuthProvider,
+  GoogleAuthProvider,
   getAuth,
+  isSignInWithEmailLink,
+  linkWithCredential,
   onAuthStateChanged,
+  sendSignInLinkToEmail,
   signInAnonymously,
+  signInWithCredential,
+  signInWithEmailLink,
+  signOut,
+  type ActionCodeSettings,
   type Auth,
 } from "firebase/auth";
 import { getFirestore, type Firestore } from "firebase/firestore";
@@ -42,6 +54,12 @@ export function isCloudConfigured(): boolean {
   const config = cloudConfig();
   return Boolean(config.apiKey && config.projectId && config.appId);
 }
+
+/** Firebase 官方建议把邮箱暂存在本地，完成链接登录时还要用它。 */
+const EMAIL_FOR_SIGN_IN_KEY = "shui:emailForSignIn";
+/** 深链打开后本地邮箱缺失时，先把链接存下来等用户补填邮箱。 */
+const PENDING_EMAIL_LINK_KEY = "shui:pendingEmailLink";
+const ANDROID_PACKAGE_NAME = "com.shui.app";
 
 let app: FirebaseApp | null = null;
 let auth: Auth | null = null;
@@ -120,4 +138,219 @@ export function watchCloudIdentity(
         : null
     );
   });
+}
+
+/** 匿名 uid → 邮箱账号，uid 不变；邮箱已被占用时抛 auth/email-already-in-use。 */
+export async function linkCloudAccount(
+  email: string,
+  password: string
+): Promise<void> {
+  const instance = cloudAuth();
+  if (!instance) throw new Error("cloud_not_configured");
+  await ensureCloudUid();
+  const user = instance.currentUser;
+  if (!user) throw new Error("cloud_no_user");
+  if (!user.isAnonymous) throw new Error("cloud_already_linked");
+  await linkWithCredential(
+    user,
+    EmailAuthProvider.credential(email.trim(), password)
+  );
+}
+
+/** 已注册账号登录。会替换当前匿名身份，uid 变为账号原有 uid。 */
+export async function signInCloudAccount(
+  email: string,
+  password: string
+): Promise<void> {
+  const instance = cloudAuth();
+  if (!instance) throw new Error("cloud_not_configured");
+  await signInWithCredential(
+    instance,
+    EmailAuthProvider.credential(email.trim(), password)
+  );
+}
+
+/** 退出账号后立即回到新的匿名身份，保证跨端 / 权益链路仍然可用。 */
+export async function signOutCloudAccount(): Promise<void> {
+  const instance = cloudAuth();
+  if (!instance) return;
+  await signOut(instance);
+  await ensureCloudUid();
+}
+
+function authErrorCode(error: unknown): string {
+  return error && typeof error === "object"
+    ? String((error as { code?: unknown }).code ?? "")
+    : "";
+}
+
+/**
+ * 匿名账号绑定时，凭据可能已经属于另一个 Firebase 用户。
+ * 这时不能丢 uid，只能回退到「登录到既有账号」。
+ */
+function isCredentialAlreadyInUse(error: unknown): boolean {
+  const code = authErrorCode(error);
+  return (
+    code === "auth/credential-already-in-use" ||
+    code === "auth/email-already-in-use" ||
+    code === "auth/provider-already-linked" ||
+    code === "auth/account-exists-with-different-credential"
+  );
+}
+
+/**
+ * Google 一键登录。
+ *
+ * 匿名用户必须先 link，才能保留买断权益与云备份依赖的 uid；如果这个
+ * Google 账号早就绑过 Firestore 用户，link 会失败，此时登录回原账号即可。
+ */
+export async function signInWithGoogleIdToken(idToken: string): Promise<void> {
+  const instance = cloudAuth();
+  if (!instance) throw new Error("cloud_not_configured");
+  const credential = GoogleAuthProvider.credential(idToken);
+  const user = instance.currentUser;
+  if (user?.isAnonymous) {
+    try {
+      await linkWithCredential(user, credential);
+      return;
+    } catch (error) {
+      if (!isCredentialAlreadyInUse(error)) throw error;
+    }
+  }
+  await signInWithCredential(instance, credential);
+}
+
+/** 邮箱魔法链接需要公网落地页；未配置时调用方应隐藏入口。 */
+export function isEmailLinkConfigured(): boolean {
+  return Boolean(process.env.NEXT_PUBLIC_AUTH_EMAIL_LINK_URL);
+}
+
+function readStorage(key: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // 隐私模式 / 存储配额满时只影响魔法链接，不影响密码登录。
+  }
+}
+
+function removeStorage(key: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // 同上。
+  }
+}
+
+/**
+ * 落地页可能把原始 Firebase 链接放进 `?link=`，避免浏览器改写 scheme 后
+ * 丢掉参数。两种形态都还原成 Firebase 认可的 https 链接。
+ */
+function emailLinkTarget(url: string): string {
+  try {
+    const parsed = new URL(url);
+    const wrapped = parsed.searchParams.get("link");
+    if (wrapped && wrapped.includes("oobCode=")) return wrapped;
+  } catch {
+    // 非法 URL 原样交给 Firebase 判断。
+  }
+  return url;
+}
+
+/** 发送免密码登录链接；邮箱暂存到本地，供回跳时完成校验。 */
+export async function sendCloudSignInLink(email: string): Promise<void> {
+  const instance = cloudAuth();
+  if (!instance) throw new Error("cloud_not_configured");
+  const address = email.trim();
+  if (!address) throw new Error("email_required");
+  const settings: ActionCodeSettings = {
+    url: process.env.NEXT_PUBLIC_AUTH_EMAIL_LINK_URL ?? "",
+    handleCodeInApp: true,
+    android: { packageName: ANDROID_PACKAGE_NAME, installApp: true },
+  };
+  await sendSignInLinkToEmail(instance, address, settings);
+  writeStorage(EMAIL_FOR_SIGN_IN_KEY, address);
+}
+
+export function isCloudSignInLink(url: string): boolean {
+  const instance = cloudAuth();
+  if (!instance || !url) return false;
+  try {
+    return isSignInWithEmailLink(instance, emailLinkTarget(url));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 用魔法链接登录。匿名用户同样先 link，保持 uid；邮箱已被占用时回退登录。
+ */
+export async function completeCloudSignInLink(
+  url: string,
+  fallbackEmail?: string
+): Promise<void> {
+  const instance = cloudAuth();
+  if (!instance) throw new Error("cloud_not_configured");
+  const email = (fallbackEmail?.trim() || readStorage(EMAIL_FOR_SIGN_IN_KEY) || "").trim();
+  if (!email) throw new Error("email_required");
+  const target = emailLinkTarget(url);
+  const user = instance.currentUser;
+  if (user?.isAnonymous) {
+    try {
+      await linkWithCredential(
+        user,
+        EmailAuthProvider.credentialWithLink(email, target)
+      );
+      removeStorage(EMAIL_FOR_SIGN_IN_KEY);
+      removeStorage(PENDING_EMAIL_LINK_KEY);
+      return;
+    } catch (error) {
+      if (!isCredentialAlreadyInUse(error)) throw error;
+    }
+  }
+  await signInWithEmailLink(instance, email, target);
+  removeStorage(EMAIL_FOR_SIGN_IN_KEY);
+  removeStorage(PENDING_EMAIL_LINK_KEY);
+}
+
+export function savePendingEmailLink(url: string): void {
+  writeStorage(PENDING_EMAIL_LINK_KEY, url);
+}
+
+export function readPendingEmailLink(): string | null {
+  return readStorage(PENDING_EMAIL_LINK_KEY);
+}
+
+export function clearPendingEmailLink(): void {
+  removeStorage(PENDING_EMAIL_LINK_KEY);
+}
+
+/**
+ * Android 深链由原生暂存，冷启动 / 热启动都从这里取；其它平台返回 null。
+ * 纯浏览器预览时兼容地址栏直接就是 shui:// 的情况。
+ */
+export async function takePendingAuthLink(): Promise<string | null> {
+  if (typeof window === "undefined") return null;
+  if (window.location.href.startsWith("shui://auth/")) {
+    return window.location.href;
+  }
+  try {
+    const { detectPlatform } = await import("@/lib/mobile");
+    if (detectPlatform() !== "android") return null;
+    const { invoke } = await import("@tauri-apps/api/core");
+    const url = await invoke<string | null>("consume_pending_auth_link");
+    return url || null;
+  } catch {
+    return null;
+  }
 }

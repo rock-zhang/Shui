@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useRef, useState } from "react";
 import { DatabaseBackup, Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,12 @@ import {
 } from "@/lib/data-backup";
 
 type Notice = { key: MessageKey; params?: Record<string, string | number> };
+
+/** Firebase 只在真正进入数据页并渲染这一块时才加载。 */
+const CloudBackupCard = dynamic(
+  () => import("@/components/cloud-backup-card").then((mod) => mod.CloudBackupCard),
+  { ssr: false }
+);
 
 export default function DataPage() {
   const { t, locale } = useI18n();
@@ -82,7 +89,6 @@ export default function DataPage() {
           key: path ? "settings.data.backup.saved" : "settings.data.backup.canceled",
         });
       })}><Download className="h-4 w-4" />{t("settings.data.backup.export")}</Button>
-      <p className="mt-2 text-[11px] leading-4 text-muted-foreground">{t("settings.data.backup.migrateHint")}</p>
     </section>
 
     <section className="rounded-lg border p-4">
@@ -108,6 +114,7 @@ export default function DataPage() {
         {preview.newDays === 0 && <p className="mt-2 text-xs text-muted-foreground">{t("settings.data.import.allExist")}</p>}
       </div>}
     </section>
+    <CloudBackupCard />
     {busy && !preview && <p role="status" className="mt-3 text-sm text-muted-foreground">{t("settings.data.busy")}</p>}
     {notice && <p role="status" className="mt-3 text-sm leading-5">{t(notice.key, notice.params)}</p>}
     {error !== null && <p role="alert" className="mt-3 break-words text-sm leading-5 text-destructive">{backupError(error, t("settings.data.error"), locale)}</p>}

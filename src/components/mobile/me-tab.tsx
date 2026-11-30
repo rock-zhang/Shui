@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -44,6 +45,12 @@ import { MobileRow, MobileSection, MobileSegmented } from "./ui";
 
 /** 免费版是今日同步卡片；Pro 版是完整多端同步卡片。 */
 const SyncCard = proModule.SyncCard;
+
+/** Firebase 只在真正渲染云备份这一块时才加载。 */
+const CloudBackupCard = dynamic(
+  () => import("@/components/cloud-backup-card").then((mod) => mod.CloudBackupCard),
+  { ssr: false }
+);
 
 const STORE_URL = "https://play.google.com/store/apps/details?id=com.shui.app";
 const PRIVACY_URL = "https://getshui.com/privacy-policy.html";
@@ -194,6 +201,7 @@ export function MeTab({ onOpenFeedback }: { onOpenFeedback: () => void }) {
 
       {SyncCard ? <SyncCard variant="mobile" /> : null}
       {!isProEdition ? <ProTeaser variant="mobile" /> : null}
+      <CloudBackupCard />
 
       <MobileSection
         title={t("mobile.me.data.title")}
@@ -227,9 +235,6 @@ export function MeTab({ onOpenFeedback }: { onOpenFeedback: () => void }) {
             </Button>
           }
         />
-        <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
-          {t("settings.data.backup.migrateHint")}
-        </p>
         <MobileRow
           title={t("mobile.me.import.title")}
           description={t("mobile.me.import.description")}

@@ -72,11 +72,6 @@ const RULES = [
       file === "firestore.indexes.json" ||
       file === ".firebaserc",
   },
-  {
-    rule: "云备份与 Google 登录属于 Pro 能力，只放私有仓",
-    match: (file) =>
-      file.startsWith("src/lib/cloud/") || file === "src/lib/firebase/google.ts",
-  },
 ];
 
 const fromStdin = process.argv.includes("--files-from-stdin");

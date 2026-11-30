@@ -11,11 +11,9 @@
 
 export type ProFeature =
   | "sync.full"
-  | "stats.year"
   | "stats.heatmap"
   | "stats.export"
   | "tray.ring"
-  | "cloud.backup"
   | "widget";
 
 export type EntitlementSource = "free" | "play";
@@ -32,11 +30,9 @@ export interface Entitlement {
 
 export const PRO_FEATURES: readonly ProFeature[] = [
   "sync.full",
-  "stats.year",
   "stats.heatmap",
   "stats.export",
   "tray.ring",
-  "cloud.backup",
   "widget",
 ];
 

@@ -33,11 +33,11 @@
 - 免费层位于 `src/cross-device/`，禁止 import `@/pro`；`scripts/check-public-boundary.mjs` 会拦截。
 - 共享页面不得直接 import `src/pro/` 下的实现。
 
-## 4. Android 开源构建
+## 4. Android 构建
 
-- 默认包名仍是 `com.shui.app`；开源包通过 `SHUI_APPLICATION_ID` 注入独立包名
-  `com.shui.app.foss`，与商店包可共存。
-- 签名通过 CI Secrets 的 `ANDROID_KEYSTORE_*` 注入；未配置时回退 debug 签名，仅用于本地自测。
+- Android 只发 `com.shui.app` 单包（pro edition）：免费用户在同一个包里使用本地记录、提醒、账号、云备份与今日同步，未买断时由 entitlement 锁定 Pro 能力。
+- 不再维护 `com.shui.app.foss` 独立包名；Play AAB 与国内侧载 APK 都在私有仓本地构建，GitHub CI 只构建桌面免费版。
+- 签名通过本地 `key.properties` 或 CI Secrets 的 `ANDROID_KEYSTORE_*` 注入；未配置时回退 debug 签名，仅用于本地自测。
 - 仓库内保留 `google-services.json`，Android Analytics / Crashlytics 正常启用；
   它是 Firebase 客户端配置，不是密钥。
 
@@ -64,10 +64,8 @@
 
 ## 7. 发布
 
-- 推送 `v*` tag 会并行触发：
-  - `.github/workflows/publish.yaml`：桌面端各平台产物。
-  - `.github/workflows/android-release.yml`：免费侧载 APK，使用
-    `SHUI_VARIANT=sideload` 与 `SHUI_APPLICATION_ID=com.shui.app.foss`。
+- 推送 `v*` tag 只触发 `.github/workflows/publish.yaml`（桌面端各平台产物）。
+- Android 产物（Play AAB 与侧载 APK）在私有仓本地构建，GitHub CI 不再产出 Android 包。
 - 发布前确认签名 secrets 已配置，并跑一遍提交前自检。
 
 ## 8. CI Secrets（GitHub Actions）
