@@ -172,6 +172,7 @@ export function CrossDeviceCard({
   };
 
   const today = state.today;
+  const shownError = errorMessage(actionError) ?? errorMessage(state.error);
   const percent =
     today && today.goal > 0
       ? Math.max(0, Math.min(100, Math.round((today.total / today.goal) * 100)))
@@ -496,10 +497,8 @@ export function CrossDeviceCard({
         </div>
       )}
 
-      {errorMessage(state.error) ?? errorMessage(actionError) ? (
-        <p className="mt-2 text-xs text-destructive">
-          {errorMessage(state.error) ?? errorMessage(actionError)}
-        </p>
+      {shownError ? (
+        <p className="mt-2 text-xs text-destructive">{shownError}</p>
       ) : null}
     </div>
   );
