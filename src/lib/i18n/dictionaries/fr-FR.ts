@@ -283,6 +283,8 @@ export const frFR = {
     "Lecture des enregistrements locaux impossible pour le moment. Réessayez.",
 
   "mobile.today.next.loadingSettings": "Chargement des réglages de rappel...",
+  "mobile.today.next.pausedUntil": "En pause jusqu a {time}",
+  "mobile.today.next.resume": "Reprendre",
   "mobile.today.next.paused": "Les rappels sont en pause",
   "mobile.today.next.goalReached":
     "Objectif du jour atteint, rappels en pause",
@@ -370,6 +372,11 @@ export const frFR = {
   "mobile.reminder.sound.description":
     "Joue une goutte d'eau à l'arrivée d'un rappel",
   "mobile.reminder.pause.title": "Mettre les rappels en pause",
+  "mobile.reminder.pause.hour1": "1 heure",
+  "mobile.reminder.pause.hour2": "2 heures",
+  "mobile.reminder.pause.today": "Aujourd hui",
+  "mobile.reminder.pause.forever": "Jusqu a reactivation manuelle",
+  "mobile.reminder.pause.until": "Reprise a {time}",
   "mobile.reminder.pause.description":
     "Désactive temporairement tous les rappels ; les boissons restent enregistrables à la main",
   "mobile.reminder.quiet.title": "Heures de silence",

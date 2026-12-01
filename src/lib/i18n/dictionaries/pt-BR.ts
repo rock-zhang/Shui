@@ -284,6 +284,8 @@ export const ptBR = {
     "Não foi possível ler os registros locais agora. Tente de novo.",
 
   "mobile.today.next.loadingSettings": "Carregando configurações de lembrete...",
+  "mobile.today.next.pausedUntil": "Pausado até {time}",
+  "mobile.today.next.resume": "Retomar",
   "mobile.today.next.paused": "Os lembretes estão pausados",
   "mobile.today.next.goalReached":
     "Meta do dia atingida; lembretes pausados",
@@ -375,6 +377,11 @@ export const ptBR = {
   "mobile.reminder.sound.description":
     "Toca um som de gota d'água quando o lembrete chega",
   "mobile.reminder.pause.title": "Pausar lembretes",
+  "mobile.reminder.pause.hour1": "1 hora",
+  "mobile.reminder.pause.hour2": "2 horas",
+  "mobile.reminder.pause.today": "Hoje",
+  "mobile.reminder.pause.forever": "Até eu reativar",
+  "mobile.reminder.pause.until": "Retoma às {time}",
   "mobile.reminder.pause.description":
     "Desliga todos os lembretes por um tempo; os registros continuam disponíveis manualmente",
   "mobile.reminder.quiet.title": "Horário de silêncio",

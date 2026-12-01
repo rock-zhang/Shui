@@ -5,6 +5,7 @@ import { BellOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { track } from "@/lib/analytics";
 import { useI18n } from "@/lib/i18n";
+import { isPauseActive } from "@/lib/pause";
 import { useMobileConfig } from "./config-context";
 import { useNotificationPermission } from "./notification-permission-context";
 
@@ -77,7 +78,7 @@ export function NotificationNudge() {
 
   // 用户自己关掉了「系统通知」开关、或者暂停了提醒，就是明确表示不想被提醒，
   // 此时再催权限纯属骚扰。
-  const wanted = general.isNotification && !general.isPaused;
+  const wanted = general.isNotification && !isPauseActive(general);
   const visible =
     hydrated &&
     wanted &&

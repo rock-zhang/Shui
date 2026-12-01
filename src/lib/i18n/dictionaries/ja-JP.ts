@@ -275,6 +275,8 @@ export const jaJP = {
     "ローカル記録をただいま読み込めません。しばらくしてからもう一度お試しください",
 
   "mobile.today.next.loadingSettings": "リマインダー設定を読み込み中…",
+  "mobile.today.next.pausedUntil": "一時停止中 · {time} に再開",
+  "mobile.today.next.resume": "再開",
   "mobile.today.next.paused": "リマインダーは一時停止中です",
   "mobile.today.next.goalReached": "今日の目標を達成したので、リマインダーは停止中です",
   "mobile.today.next.none": "現在の設定では次のリマインダーはありません",
@@ -352,6 +354,11 @@ export const jaJP = {
   "mobile.reminder.sound.title": "リマインダー音",
   "mobile.reminder.sound.description": "リマインダーが届いたときに水滴の音を鳴らします",
   "mobile.reminder.pause.title": "リマインダーを一時停止",
+  "mobile.reminder.pause.hour1": "1 時間",
+  "mobile.reminder.pause.hour2": "2 時間",
+  "mobile.reminder.pause.today": "今日中",
+  "mobile.reminder.pause.forever": "手動で再開するまで",
+  "mobile.reminder.pause.until": "{time} に再開",
   "mobile.reminder.pause.description":
     "すべてのリマインダーを一時的にオフにします。飲水記録は手動で追加できます",
   "mobile.reminder.quiet.title": "サイレント時間帯",

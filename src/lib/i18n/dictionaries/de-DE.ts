@@ -285,6 +285,8 @@ export const deDE = {
     "Lokale Einträge können gerade nicht gelesen werden. Bitte später erneut versuchen.",
 
   "mobile.today.next.loadingSettings": "Erinnerungseinstellungen werden geladen...",
+  "mobile.today.next.pausedUntil": "Pausiert bis {time}",
+  "mobile.today.next.resume": "Fortsetzen",
   "mobile.today.next.paused": "Erinnerungen sind pausiert",
   "mobile.today.next.goalReached":
     "Tagesziel erreicht, Erinnerungen pausiert",
@@ -375,6 +377,11 @@ export const deDE = {
   "mobile.reminder.sound.description":
     "Spielt einen Wassertropfen-Klang, wenn eine Erinnerung kommt",
   "mobile.reminder.pause.title": "Erinnerungen pausieren",
+  "mobile.reminder.pause.hour1": "1 Stunde",
+  "mobile.reminder.pause.hour2": "2 Stunden",
+  "mobile.reminder.pause.today": "Heute",
+  "mobile.reminder.pause.forever": "Bis ich es wieder einschalte",
+  "mobile.reminder.pause.until": "Weiter um {time}",
   "mobile.reminder.pause.description":
     "Alle Erinnerungen vorübergehend ausschalten; Trinkmeldungen bleiben manuell möglich",
   "mobile.reminder.quiet.title": "Ruhezeiten",

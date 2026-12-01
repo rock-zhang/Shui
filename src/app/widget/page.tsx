@@ -27,6 +27,7 @@ import {
   type ReminderSchedule,
 } from "@/lib/reminder-schedule";
 import { WEEKDAY_LONG_KEYS } from "@/lib/i18n";
+import { isPauseActive } from "@/lib/pause";
 import { trackDrinkRecorded } from "@/lib/analytics";
 import { playConfirmSound } from "@/utils/sound";
 import { DRINK_RECORDED_EVENT } from "@/utils/notification";
@@ -116,6 +117,7 @@ export default function WidgetPage() {
         }>("alert"),
         configStore.get<{
           isPaused?: boolean;
+          pausedUntil?: number;
           quietEnabled?: boolean;
           quietStart?: string;
           quietEnd?: string;
@@ -141,7 +143,10 @@ export default function WidgetPage() {
         quietEnabled: general?.quietEnabled === true,
         quietStart: general?.quietStart ?? "22:00",
         quietEnd: general?.quietEnd ?? "08:00",
-        isPaused: general?.isPaused === true,
+        isPaused: isPauseActive({
+          isPaused: general?.isPaused === true,
+          pausedUntil: general?.pausedUntil,
+        }),
         goal: nextGoal,
         todayTotal: normalizeDrinkDay(todayValue, nextGoal).total,
       });

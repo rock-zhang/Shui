@@ -279,6 +279,8 @@ export const esES = {
     "No se pueden leer los registros locales ahora mismo. Inténtalo de nuevo.",
 
   "mobile.today.next.loadingSettings": "Cargando ajustes de recordatorio...",
+  "mobile.today.next.pausedUntil": "En pausa hasta las {time}",
+  "mobile.today.next.resume": "Reanudar",
   "mobile.today.next.paused": "Recordatorios en pausa",
   "mobile.today.next.goalReached":
     "Objetivo diario alcanzado, recordatorios en pausa",
@@ -367,6 +369,11 @@ export const esES = {
   "mobile.reminder.sound.description":
     "Suena una gota de agua cuando llega un recordatorio",
   "mobile.reminder.pause.title": "Pausar recordatorios",
+  "mobile.reminder.pause.hour1": "1 hora",
+  "mobile.reminder.pause.hour2": "2 horas",
+  "mobile.reminder.pause.today": "Hoy",
+  "mobile.reminder.pause.forever": "Hasta que lo reactive",
+  "mobile.reminder.pause.until": "Se reanuda a las {time}",
   "mobile.reminder.pause.description":
     "Desactiva temporalmente todos los recordatorios; los registros de bebida se pueden añadir a mano igualmente",
   "mobile.reminder.quiet.title": "Horas de silencio",

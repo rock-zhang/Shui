@@ -281,6 +281,8 @@ export const enUS = {
     "Unable to read local records right now. Please try again.",
 
   "mobile.today.next.loadingSettings": "Loading reminder settings...",
+  "mobile.today.next.pausedUntil": "Paused until {time}",
+  "mobile.today.next.resume": "Resume",
   "mobile.today.next.paused": "Reminders are paused",
   "mobile.today.next.goalReached":
     "Daily goal reached, reminders paused",
@@ -368,6 +370,11 @@ export const enUS = {
   "mobile.reminder.sound.description":
     "Plays a water drop sound when a reminder arrives",
   "mobile.reminder.pause.title": "Pause reminders",
+  "mobile.reminder.pause.hour1": "1 hour",
+  "mobile.reminder.pause.hour2": "2 hours",
+  "mobile.reminder.pause.today": "Today",
+  "mobile.reminder.pause.forever": "Until I turn it back on",
+  "mobile.reminder.pause.until": "Resumes at {time}",
   "mobile.reminder.pause.description":
     "Temporarily turn off all reminders; drink records can still be added manually",
   "mobile.reminder.quiet.title": "Quiet hours",

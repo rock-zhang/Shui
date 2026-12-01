@@ -54,6 +54,7 @@ import {
   findNextReminder,
   type NextReminderText,
 } from "@/lib/reminder-schedule";
+import { isPauseActive } from "@/lib/pause";
 import { useMobileConfig } from "./config-context";
 import { NotificationNudge } from "./notification-nudge";
 import { StreakProtectCard } from "./streak-protect-card";
@@ -162,7 +163,8 @@ function NextReminderLine({
   todayTotal: number;
 }) {
   const { t, locale } = useI18n();
-  const { alert, general, hydrated, scheduleRevision } = useMobileConfig();
+  const { alert, general, hydrated, patchGeneral, scheduleRevision } =
+    useMobileConfig();
   const { isTauri } = usePlatform();
   const [nextAt, setNextAt] = useState<number | null | undefined>(undefined);
   // idle = 首次读取中；unavailable = 没有原生命令（桌面预览），退回纯函数推算。
@@ -253,10 +255,30 @@ function NextReminderLine({
       </p>
     );
   }
-  if (general.isPaused) {
+  if (isPauseActive(general)) {
+    // 限时暂停要把「什么时候回来提醒」写出来，否则用户只看到「已暂停」，
+    // 分不清是两小时后自动恢复还是自己关掉了忘了开。恢复入口就放在同一行，
+    // 这是首页唯一能看到暂停状态的地方，让用户不必再找设置。
+    const until = general.pausedUntil ?? 0;
+    const resumeAt =
+      until > now
+        ? new Date(until).toLocaleTimeString(locale, {
+            hour: "2-digit",
+            minute: "2-digit",
+          })
+        : "";
     return (
       <p className="mt-0.5 text-xs text-muted-foreground">
-        {t("mobile.today.next.paused")}
+        {resumeAt
+          ? t("mobile.today.next.pausedUntil", { time: resumeAt })
+          : t("mobile.today.next.paused")}
+        <button
+          type="button"
+          onClick={() => patchGeneral({ isPaused: false, pausedUntil: 0 })}
+          className="ml-1 font-medium text-foreground underline underline-offset-2"
+        >
+          {t("mobile.today.next.resume")}
+        </button>
       </p>
     );
   }
@@ -304,7 +326,7 @@ function NextReminderLine({
         quietEnabled: general.quietEnabled,
         quietStart: general.quietStart,
         quietEnd: general.quietEnd,
-        isPaused: general.isPaused,
+        isPaused: isPauseActive(general),
         goal,
         todayTotal,
       },
