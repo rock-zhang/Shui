@@ -25,6 +25,7 @@ import {
   track,
 } from "@/lib/analytics";
 import { mountInAppReview } from "@/lib/review";
+import { maybeRunAutoBackup } from "@/lib/auto-backup";
 import { proModule } from "@/pro";
 import { MOBILE_TABS, MobileTabBar } from "./mobile-tab-bar";
 import { useI18n, type Locale, type MessageKey } from "@/lib/i18n";
@@ -228,6 +229,17 @@ export function MobileApp() {
   // 没配对过的用户 readPersistedRoom 直接返回，不会产生任何网络请求。
   useEffect(() => {
     void proModule.restoreSync("mobile");
+  }, []);
+
+  // 加密自动备份：冷启动与回前台各触发一次。后端按「数据是否变化 + 6 小时」
+  // 节流，没开启备份的用户不会产生任何原生调用开销。
+  useEffect(() => {
+    void maybeRunAutoBackup();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void maybeRunAutoBackup();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
 
   const changeTab = useCallback((next: MobileTabId) => {

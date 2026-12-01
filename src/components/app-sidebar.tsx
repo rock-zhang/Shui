@@ -5,6 +5,7 @@ import {
   Info,
   Droplets,
   MonitorSmartphone,
+  Sparkles,
 } from "lucide-react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
@@ -23,18 +24,26 @@ import {
 } from "@/components/ui/sidebar";
 import { usePlatform } from "@/hooks/use-platform";
 import { useI18n, type MessageKey } from "@/lib/i18n";
+import { isProEdition } from "@/lib/edition";
 import { useUpdate } from "@/components/update-provider";
 import { UpdateDot } from "@/components/ui/update-dot";
 
 /**
- * 免费版和 Pro 版共用同一个同步入口：
- * 免费版渲染今日同步，Pro 版渲染完整多端同步。
+ * 免费桌面版没有同步实现，这里改成「升级 Pro」入口；
+ * Pro 桌面版（NEXT_PUBLIC_EDITION=pro）继续指向真实同步页。
  */
-const proEntry: { titleKey: MessageKey; url: string; icon: typeof Settings } = {
-  titleKey: "settings.nav.sync",
-  url: "/setting/sync/",
-  icon: MonitorSmartphone,
-};
+const proEntry: { titleKey: MessageKey; url: string; icon: typeof Settings } =
+  isProEdition
+    ? {
+        titleKey: "settings.nav.sync",
+        url: "/setting/sync/",
+        icon: MonitorSmartphone,
+      }
+    : {
+        titleKey: "settings.nav.pro",
+        url: "/setting/pro/",
+        icon: Sparkles,
+      };
 
 const items: Array<{ titleKey: MessageKey; url: string; icon: typeof Settings }> = [
   {

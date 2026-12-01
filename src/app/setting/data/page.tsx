@@ -11,13 +11,13 @@ import {
   previewDrinkImport, type ImportPreview,
 } from "@/lib/data-backup";
 
-type Notice = { key: MessageKey; params?: Record<string, string | number> };
-
 /** Firebase 只在真正进入数据页并渲染这一块时才加载。 */
 const CloudBackupCard = dynamic(
   () => import("@/components/cloud-backup-card").then((mod) => mod.CloudBackupCard),
   { ssr: false }
 );
+
+type Notice = { key: MessageKey; params?: Record<string, string | number> };
 
 export default function DataPage() {
   const { t, locale } = useI18n();

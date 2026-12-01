@@ -40,10 +40,14 @@ import {
 import { LanguagePicker } from "@/components/language-picker";
 import { proModule } from "@/pro";
 import { isProEdition } from "@/lib/edition";
+import { useEntitlement } from "@/hooks/use-entitlement";
 import { ProTeaser } from "@/components/pro-teaser";
+import { AutoBackupCard } from "./auto-backup-card";
+import { isAutoBackupSupported } from "@/lib/auto-backup";
+import { ProIntroSheet } from "./pro-intro-sheet";
 import { MobileRow, MobileSection, MobileSegmented } from "./ui";
 
-/** 免费版是今日同步卡片；Pro 版是完整多端同步卡片。 */
+/** 免费版为 null，渲染升级提示；Pro 版是真实同步卡片。 */
 const SyncCard = proModule.SyncCard;
 
 /** Firebase 只在真正渲染云备份这一块时才加载。 */
@@ -66,6 +70,7 @@ export function MeTab({ onOpenFeedback }: { onOpenFeedback: () => void }) {
     { value: "dark", label: t("common.dark") },
   ];
   const { theme, setTheme } = useTheme();
+  const { entitlement } = useEntitlement();
   const [mounted, setMounted] = useState(false);
   const [version, setVersion] = useState("");
   const [busy, setBusy] = useState(false);
@@ -73,6 +78,7 @@ export function MeTab({ onOpenFeedback }: { onOpenFeedback: () => void }) {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [error, setError] = useState("");
   const [analyticsOn, setAnalyticsOn] = useState(true);
+  const [proIntroOpen, setProIntroOpen] = useState(false);
   const locked = useRef(false);
   const {
     available: updateAvailable,
@@ -199,14 +205,24 @@ export function MeTab({ onOpenFeedback }: { onOpenFeedback: () => void }) {
         />
       </MobileSection>
 
-      {SyncCard ? <SyncCard variant="mobile" /> : null}
-      {!isProEdition ? <ProTeaser variant="mobile" /> : null}
-      <CloudBackupCard />
+      {SyncCard && <SyncCard variant="mobile" />}
+      {(!isProEdition || !entitlement.pro) && (
+        <ProTeaser
+          variant="mobile"
+          onOpenDetails={() => setProIntroOpen(true)}
+        />
+      )}
 
       <MobileSection
         title={t("mobile.me.data.title")}
         description={t("mobile.me.data.description")}
       >
+        {mounted && isAutoBackupSupported() && (
+          <div className="mb-3">
+            <AutoBackupCard onImported={emitRefresh} />
+          </div>
+        )}
+        <CloudBackupCard />
         <MobileRow
           title={t("mobile.me.export.title")}
           description={t("mobile.me.export.description")}
@@ -501,6 +517,11 @@ export function MeTab({ onOpenFeedback }: { onOpenFeedback: () => void }) {
           aria-hidden="true"
         />
       </button>
+
+      <ProIntroSheet
+        open={proIntroOpen}
+        onClose={() => setProIntroOpen(false)}
+      />
     </>
   );
 }

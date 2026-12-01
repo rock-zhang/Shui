@@ -159,6 +159,8 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.lifecycle:lifecycle-process:2.10.0")
+    // 加密自动备份：通过 SAF 目录（DocumentFile）读写用户选择的备份文件夹。
+    implementation("androidx.documentfile:documentfile:1.1.0")
     // Play In-App Review：只在 Google Play 渠道有意义，侧载包调用会失败，
     // 由 ReviewPlugin 统一 try-catch 降级，不影响其它功能。
     // 该库只依赖 play-services-tasks，不引入广告 ID 相关权限。
