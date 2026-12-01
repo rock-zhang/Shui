@@ -4,7 +4,7 @@
 
 推送 `v*` 标签会触发 [GitHub Actions](../.github/workflows/publish.yaml)，自动完成免费版桌面端的多平台构建、创建 Release 并更新自动更新清单；[android-release.yml](../.github/workflows/android-release.yml) 同时产出免费版侧载 APK。
 
-> 本文档只覆盖**免费版**发布，两仓内容一致，属共享文档。Google Play AAB 与 Pro 桌面端的打包流程只在私有仓，见 `docs/release-pro.md`。
+> 本文档只覆盖**免费版**发布，两仓内容一致。Google Play AAB 与 Pro 桌面端的打包流程只在私有仓维护，不在本仓。
 
 ## 0. 构建与分发分工
 
