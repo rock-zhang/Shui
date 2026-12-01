@@ -1113,7 +1113,7 @@ export const frFR = {
     "pro.locked.description": "La carte de chaleur annuelle et l'export de données font partie de l'achat unique Pro.",
     "pro.upgrade": "Découvrir Pro",
     "settings.general.trayRing.title": "Anneau de progression dans la barre de menus",
-    "settings.general.trayRing.description": "Affiche la progression du jour dans la barre de menus (Pro)",
+    "settings.general.trayRing.description": "Affiche la progression du jour dans la barre de menus",
     "settings.statistics.heatmap.title": "Carte de chaleur annuelle d'hydratation",
     "settings.statistics.heatmap.description": "Chaque case est un jour ; plus c'est foncé, plus on approche de l'objectif",
 } satisfies Record<MessageKey, string>;

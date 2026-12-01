@@ -1122,7 +1122,7 @@ export const deDE = {
     "pro.locked.description": "Jahres-Heatmap und Datenexport gehören zum einmaligen Pro-Kauf.",
     "pro.upgrade": "Pro entdecken",
     "settings.general.trayRing.title": "Fortschrittsring in der Menüleiste",
-    "settings.general.trayRing.description": "Zeigt den heutigen Fortschritt als kleinen Ring in der Menüleiste (Pro)",
+    "settings.general.trayRing.description": "Zeigt den heutigen Fortschritt als kleinen Ring in der Menüleiste",
     "settings.statistics.heatmap.title": "Jahres-Hydrations-Heatmap",
     "settings.statistics.heatmap.description": "Jedes Feld ist ein Tag; dunkler bedeutet näher am Tagesziel",
 } satisfies Record<MessageKey, string>;

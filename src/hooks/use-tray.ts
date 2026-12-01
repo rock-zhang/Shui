@@ -106,7 +106,7 @@ export function useTray() {
     };
   }, [t, locale]);
 
-  // 菜单栏进度环由 Pro 模块自行判断权益并订阅数据；免费版直接返回空停止函数。
+  // 菜单栏进度环是免费功能，由 Pro 接缝挂载两仓共享的实现。
   useEffect(() => proModule.startTrayRing(), []);
 
   useEffect(() => {

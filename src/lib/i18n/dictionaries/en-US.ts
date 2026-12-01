@@ -1114,7 +1114,7 @@ export const enUS = {
     "pro.locked.description": "The yearly heatmap and data export are part of the one-time Pro purchase.",
     "pro.upgrade": "Learn about Pro",
     "settings.general.trayRing.title": "Menu bar progress ring",
-    "settings.general.trayRing.description": "Show today's hydration progress as a small ring in the menu bar (Pro)",
+    "settings.general.trayRing.description": "Show today's hydration progress as a small ring in the menu bar",
     "settings.statistics.heatmap.title": "Yearly hydration heatmap",
     "settings.statistics.heatmap.description": "Each square is a day; darker means closer to that day's goal",
 } satisfies Record<MessageKey, string>;

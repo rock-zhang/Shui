@@ -85,6 +85,18 @@ export const proModule: ProModule = {
   PurchaseCard: null,
 
   startTrayRing() {
-    return () => {};
+    // 免费功能：共享实现位于 src/lib/tray-ring.ts，不依赖权益。
+    let stopped = false;
+    let dispose: (() => void) | null = null;
+    void import("@/lib/tray-ring")
+      .then((module) => {
+        if (stopped) return;
+        dispose = module.startTrayRing();
+      })
+      .catch(() => {});
+    return () => {
+      stopped = true;
+      dispose?.();
+    };
   },
 };

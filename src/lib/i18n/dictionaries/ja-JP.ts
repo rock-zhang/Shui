@@ -1066,7 +1066,7 @@ export const jaJP = {
     "pro.locked.description": "年間ヒートマップとデータ書き出しは買い切り Pro の機能です。",
     "pro.upgrade": "Pro を見る",
     "settings.general.trayRing.title": "メニューバーの進捗リング",
-    "settings.general.trayRing.description": "メニューバーに今日の水分進捗を小さなリングで表示（Pro）",
+    "settings.general.trayRing.description": "メニューバーに今日の水分進捗を小さなリングで表示",
     "settings.statistics.heatmap.title": "年間の水分ヒートマップ",
     "settings.statistics.heatmap.description": "1マスが1日。色が濃いほど目標に近い",
 } satisfies Record<MessageKey, string>;

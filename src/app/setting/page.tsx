@@ -27,7 +27,6 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { LanguagePicker } from "@/components/language-picker";
 import { SectionHeading } from "@/components/ui/section-heading";
-import { useEntitlement } from "@/hooks/use-entitlement";
 
 /**
  * 「通用」只放跨页面通用的东西：外观、应用行为、隐私。
@@ -55,11 +54,9 @@ export default function Home() {
     isDesktopWidget: false,
     // 置顶开关：旧版本没有这个字段，默认开启。
     isDesktopWidgetAlwaysOnTop: true,
-    // 菜单栏进度环：Pro 功能，默认开启。
+    // 菜单栏进度环：默认开启。
     isTrayProgress: true,
   });
-  const { hasFeature } = useEntitlement();
-  const canWidget = hasFeature("widget");
   const { isMobile, isTauri } = usePlatform();
   const [analyticsOn, setAnalyticsOn] = useState(true);
 
@@ -237,18 +234,13 @@ export default function Home() {
             <div>
               <label className="flex items-center gap-1.5 text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
                 {t("settings.general.trayRing.title")}
-                {!canWidget && (
-                  <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600">
-                    Pro
-                  </span>
-                )}
               </label>
               <p className="text-[0.8rem] text-muted-foreground">
                 {t("settings.general.trayRing.description")}
               </p>
             </div>
             <Switch
-              disabled={!isTauri || !canWidget}
+              disabled={!isTauri}
               checked={config.isTrayProgress}
               aria-label={t("settings.general.trayRing.title")}
               onCheckedChange={async (checked) => {
@@ -261,18 +253,13 @@ export default function Home() {
             <div>
               <label className="flex items-center gap-1.5 text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
                 {t("settings.general.desktopWidget.title")}
-                {!canWidget && (
-                  <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600">
-                    Pro
-                  </span>
-                )}
               </label>
               <p className="text-[0.8rem] text-muted-foreground">
                 {t("settings.general.desktopWidget.description")}
               </p>
             </div>
             <Switch
-              disabled={!isTauri || !canWidget}
+              disabled={!isTauri}
               checked={config.isDesktopWidget}
               aria-label={t("settings.general.desktopWidget.title")}
               onCheckedChange={async (checked) => {

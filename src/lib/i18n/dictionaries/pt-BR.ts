@@ -1171,7 +1171,7 @@ export const ptBR = {
     "pro.locked.description": "O mapa de calor anual e a exportação de dados fazem parte da compra única Pro.",
     "pro.upgrade": "Conhecer o Pro",
     "settings.general.trayRing.title": "Anel de progresso na barra de menus",
-    "settings.general.trayRing.description": "Mostra o progresso de hoje como um pequeno anel na barra de menus (Pro)",
+    "settings.general.trayRing.description": "Mostra o progresso de hoje como um pequeno anel na barra de menus",
     "settings.statistics.heatmap.title": "Mapa de calor anual de hidratação",
     "settings.statistics.heatmap.description": "Cada quadrado é um dia; quanto mais escuro, mais perto da meta",
 } satisfies Record<MessageKey, string>;
