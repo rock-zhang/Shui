@@ -1059,27 +1059,30 @@ export function NotificationHealthCard() {
       )}
 
       {/* 引导只自动弹一次，跳过了就再无入口。权限没配齐时这里是主 CTA，
-          配齐后才退成低调的复查入口。 */}
-      {guideNeedsAttention ? (
-        <button
-          type="button"
-          onClick={openGuide}
-          className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 px-3 py-2.5 text-[13px] font-semibold text-white shadow-lg shadow-sky-500/20 transition-all duration-150 active:scale-[0.985]"
-        >
-          <BellRing aria-hidden="true" className="h-4 w-4" />
-          {t("mobile.health.openGuide")}
-          <ChevronRight aria-hidden="true" className="h-4 w-4" />
-        </button>
-      ) : (
-        <button
-          type="button"
-          onClick={openGuide}
-          className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-border px-3 py-2 text-xs text-muted-foreground transition-colors hover:border-sky-400/60 hover:text-foreground"
-        >
-          <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
-          {t("mobile.health.reviewGuide")}
-        </button>
-      )}
+          配齐后才退成低调的复查入口。
+          原生 Android 整块不显示：三步引导的第 3 步在本机没有东西可设
+          （见 nativeBackground），点进去只剩一句说明。 */}
+      {!nativeOs &&
+        (guideNeedsAttention ? (
+          <button
+            type="button"
+            onClick={openGuide}
+            className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 px-3 py-2.5 text-[13px] font-semibold text-white shadow-lg shadow-sky-500/20 transition-all duration-150 active:scale-[0.985]"
+          >
+            <BellRing aria-hidden="true" className="h-4 w-4" />
+            {t("mobile.health.openGuide")}
+            <ChevronRight aria-hidden="true" className="h-4 w-4" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={openGuide}
+            className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-border px-3 py-2 text-xs text-muted-foreground transition-colors hover:border-sky-400/60 hover:text-foreground"
+          >
+            <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+            {t("mobile.health.reviewGuide")}
+          </button>
+        ))}
     </MobileSection>
   );
 }

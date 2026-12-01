@@ -245,15 +245,25 @@ export function MissedAlarmDialog({
         </div>
 
         <footer className="px-5 pb-4 pt-2">
-          <div className="flex items-center justify-between">
-            <button
-              type="button"
-              onClick={openGuide}
-              className="flex items-center gap-1 rounded-lg px-1.5 py-2 text-xs text-muted-foreground transition-colors hover:text-foreground"
-            >
-              <Settings className="h-3.5 w-3.5" aria-hidden="true" />
-              {t("mobile.missed.viewSteps")}
-            </button>
+          {/* 原生 Android 没有第 3 步可看（见 BackgroundGuideCards），
+              正文里已经说明，这里就不再给一个点进去只剩一句话的入口。 */}
+          <div
+            className={
+              rom.key === "native"
+                ? "flex items-center justify-end"
+                : "flex items-center justify-between"
+            }
+          >
+            {rom.key !== "native" && (
+              <button
+                type="button"
+                onClick={openGuide}
+                className="flex items-center gap-1 rounded-lg px-1.5 py-2 text-xs text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+                {t("mobile.missed.viewSteps")}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void acknowledge()}
