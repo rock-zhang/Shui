@@ -10,6 +10,22 @@ test('free entitlement has no pro features', () => {
   assert.equal(entitlement.hasFeature(free, 'stats.export'), false);
 });
 
+test('desktop widget and tray ring are not pro features', () => {
+  const play = entitlement.normalizeEntitlement({
+    pro: true,
+    source: 'play',
+    features: [...entitlement.PRO_FEATURES],
+    expiresAt: null,
+    verifiedAt: 123,
+  });
+  assert.equal(play.pro, true);
+  assert.deepEqual(entitlement.PRO_FEATURES.sort(), [
+    'stats.export',
+    'stats.heatmap',
+    'sync.full',
+  ]);
+});
+
 test('desktop build alone never unlocks pro; only server-backed play does', () => {
   // 桌面端不收费：客户端构建来源一律降级为免费，只有服务端写入的 play 生效。
   const fakeBuild = entitlement.normalizeEntitlement({

@@ -1042,7 +1042,7 @@ export const zhTW = {
     "pro.locked.description": "全年熱力圖與資料匯出屬於一次性買斷的 Pro 功能。",
     "pro.upgrade": "了解 Pro",
     "settings.general.trayRing.title": "選單列進度環",
-    "settings.general.trayRing.description": "在選單列用小圓環顯示今日飲水進度（Pro）",
+    "settings.general.trayRing.description": "在選單列用小圓環顯示今日飲水進度",
     "settings.statistics.heatmap.title": "全年飲水熱力圖",
     "settings.statistics.heatmap.description": "每一格是一天，顏色越深越接近當天目標",
 } satisfies Record<MessageKey, string>;

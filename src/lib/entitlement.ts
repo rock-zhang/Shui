@@ -9,12 +9,7 @@
  * 绝不作为权益来源。服务端写入 Firestore 是唯一授权路径。
  */
 
-export type ProFeature =
-  | "sync.full"
-  | "stats.heatmap"
-  | "stats.export"
-  | "tray.ring"
-  | "widget";
+export type ProFeature = "sync.full" | "stats.heatmap" | "stats.export";
 
 export type EntitlementSource = "free" | "play";
 
@@ -32,8 +27,6 @@ export const PRO_FEATURES: readonly ProFeature[] = [
   "sync.full",
   "stats.heatmap",
   "stats.export",
-  "tray.ring",
-  "widget",
 ];
 
 const FEATURE_SET = new Set<string>(PRO_FEATURES);

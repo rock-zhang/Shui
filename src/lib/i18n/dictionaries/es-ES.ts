@@ -1157,7 +1157,7 @@ export const esES = {
     "pro.locked.description": "El mapa de calor anual y la exportación de datos forman parte de la compra única Pro.",
     "pro.upgrade": "Conocer Pro",
     "settings.general.trayRing.title": "Anillo de progreso en la barra de menús",
-    "settings.general.trayRing.description": "Muestra el progreso de hoy como un pequeño anillo en la barra de menús (Pro)",
+    "settings.general.trayRing.description": "Muestra el progreso de hoy como un pequeño anillo en la barra de menús",
     "settings.statistics.heatmap.title": "Mapa de calor anual de hidratación",
     "settings.statistics.heatmap.description": "Cada cuadro es un día; cuanto más oscuro, más cerca del objetivo",
 } satisfies Record<MessageKey, string>;

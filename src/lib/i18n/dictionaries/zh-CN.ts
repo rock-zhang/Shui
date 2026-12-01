@@ -1045,7 +1045,7 @@ export const zhCN = {
     "pro.upgrade": "了解 Pro",
     "settings.general.trayRing.title": "菜单栏进度环",
     "settings.general.trayRing.description":
-    "在菜单栏用小圆环显示今日饮水进度（Pro）",
+    "在菜单栏用小圆环显示今日饮水进度",
     "settings.statistics.heatmap.title": "全年饮水热力图",
     "settings.statistics.heatmap.description": "每一格是一天，颜色越深越接近当天目标",
 } as const;

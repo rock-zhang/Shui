@@ -1043,7 +1043,7 @@ export const koKR = {
     "pro.locked.description": "연간 히트맵과 데이터 내보내기는 일회성 Pro 구매에 포함됩니다.",
     "pro.upgrade": "Pro 알아보기",
     "settings.general.trayRing.title": "메뉴 막대 진행 링",
-    "settings.general.trayRing.description": "메뉴 막대에 오늘의 수분 진행률을 작은 링으로 표시 (Pro)",
+    "settings.general.trayRing.description": "메뉴 막대에 오늘의 수분 진행률을 작은 링으로 표시",
     "settings.statistics.heatmap.title": "연간 수분 히트맵",
     "settings.statistics.heatmap.description": "칸 하나가 하루이며, 색이 진할수록 그날 목표에 가깝습니다",
 } satisfies Record<MessageKey, string>;
