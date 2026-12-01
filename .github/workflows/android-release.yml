@@ -112,24 +112,6 @@ jobs:
             echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
           } >> "$GITHUB_ENV"
 
-      # Firebase 里只注册了 com.shui.app；免费版用独立包名时，
-      # 在 CI 工作区内临时改写配置文件，避免仓库里维护两份 google-services.json。
-      - name: Patch google-services package name
-        run: |
-          node -e '
-            const fs = require("fs");
-            const path = "src-tauri/gen/android/app/google-services.json";
-            const id = process.env.SHUI_APPLICATION_ID;
-            const json = JSON.parse(fs.readFileSync(path, "utf8"));
-            for (const c of json.client || []) {
-              if (c.client_info && c.client_info.android_client_info) {
-                c.client_info.android_client_info.package_name = id;
-              }
-            }
-            fs.writeFileSync(path, JSON.stringify(json, null, 2));
-            console.log("patched google-services package ->", id);
-          '
-
       # 前端只构建一次：tauri.conf.json 的 beforeBuildCommand 是 yarn build，
       # 这里用内联 config 关掉它，直接复用本步生成的 dist。
       - name: Build frontend once
@@ -138,6 +120,9 @@ jobs:
           NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ secrets.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN }}
           NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_PROJECT_ID }}
           NEXT_PUBLIC_FIREBASE_APP_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_APP_ID }}
+          # Android 的 Credential Manager 登录要静态内联这个 Web client id；
+          # 缺失时前端会把 Google 登录入口整体隐藏。它是公开值（会内联进产物）。
+          NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID: <google-web-client-id>
         run: corepack yarn build
 
       - name: Build Android APK
