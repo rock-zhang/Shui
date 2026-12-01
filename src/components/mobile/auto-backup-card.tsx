@@ -10,8 +10,17 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useI18n, type MessageKey } from "@/lib/i18n";
+import { useBackToClose } from "@/hooks/use-back-to-close";
 import {
   confirmDrinkImport,
   formatBackupDate,
@@ -70,7 +79,7 @@ function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-type View = "idle" | "enable" | "restore" | "preview" | "disable";
+type View = "idle" | "enable" | "restore" | "preview";
 
 export function AutoBackupCard({ onImported }: { onImported?: () => void }) {
   const { t, locale } = useI18n();
@@ -84,6 +93,14 @@ export function AutoBackupCard({ onImported }: { onImported?: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  /** 关闭自动备份是破坏性操作（加密口令与备份记录会一并清掉），走弹窗确认。 */
+  const [disableOpen, setDisableOpen] = useState(false);
+
+  // Dialog 被 Portal 到 body 外，系统返回键不会走 Radix 的 Esc 处理，
+  // 会直接退出 WebView；这里显式接管，返回键只关弹窗。
+  useBackToClose(disableOpen, () => {
+    if (!busy) setDisableOpen(false);
+  });
 
   const refresh = useCallback(async () => {
     try {
@@ -312,7 +329,7 @@ export function AutoBackupCard({ onImported }: { onImported?: () => void }) {
                 variant="ghost"
                 className="min-h-10"
                 disabled={busy}
-                onClick={() => setView("disable")}
+                onClick={() => setDisableOpen(true)}
               >
                 {t("autoBackup.disable")}
               </Button>
@@ -481,20 +498,6 @@ export function AutoBackupCard({ onImported }: { onImported?: () => void }) {
         </div>
       )}
 
-      {view === "disable" && (
-        <div className="mt-3 space-y-2 rounded-lg border border-destructive/30 p-2.5">
-          <p className="text-xs leading-5">{t("autoBackup.disableConfirm")}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" className="min-h-10" disabled={busy} onClick={disable}>
-              {t("autoBackup.disable")}
-            </Button>
-            <Button size="sm" variant="ghost" className="min-h-10" disabled={busy} onClick={reset}>
-              {t("common.cancel")}
-            </Button>
-          </div>
-        </div>
-      )}
-
       {busy && view === "idle" && (
         <p role="status" className="mt-2 text-xs text-muted-foreground">
           {t("settings.data.busy")}
@@ -510,6 +513,41 @@ export function AutoBackupCard({ onImported }: { onImported?: () => void }) {
           {error}
         </p>
       )}
+
+      <Dialog
+        open={disableOpen}
+        onOpenChange={(open) => {
+          if (!busy && !open) setDisableOpen(false);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("autoBackup.disable")}</DialogTitle>
+            <DialogDescription>{t("autoBackup.disableConfirm")}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              className="min-h-11"
+              disabled={busy}
+              onClick={() => setDisableOpen(false)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              variant="destructive"
+              className="min-h-11"
+              disabled={busy}
+              onClick={() => {
+                setDisableOpen(false);
+                disable();
+              }}
+            >
+              {busy ? t("settings.data.busy") : t("autoBackup.disable")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

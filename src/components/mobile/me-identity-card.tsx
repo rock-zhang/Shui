@@ -21,6 +21,7 @@ export function MeIdentityCard() {
   const { t } = useI18n();
   const {
     ready,
+    slow,
     account,
     googleAvailable,
     googleChecked,
@@ -33,7 +34,20 @@ export function MeIdentityCard() {
 
   // 没配 Firebase 就没有账号体系（FOSS 版），这块不该占版面。
   if (!configured) return null;
-  if (!ready) return <div className="mb-3 h-[92px] rounded-2xl border border-border/70 bg-card shadow-sm" aria-hidden="true" />;
+  // 身份还在恢复：给一句「处理中」而不是一块纯空白；断网时 3 秒后会降级成
+  // 「网络不可用」，不会永远卡在这个占位。
+  if (!ready) {
+    return (
+      <div
+        role="status"
+        className="mb-3 flex h-[92px] items-center justify-center rounded-2xl border border-border/70 bg-card shadow-sm"
+      >
+        <span className="text-xs text-muted-foreground">
+          {t("settings.data.cloud.working")}
+        </span>
+      </div>
+    );
+  }
 
   if (!account) {
     // 平台能力还没问出结论时先占位，否则会先闪一句「当前平台不支持登录」。
@@ -50,9 +64,11 @@ export function MeIdentityCard() {
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium leading-5">{t("account.notSignedIn")}</p>
             <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-              {googleAvailable
-                ? t("account.signInHint")
-                : t("account.unavailable")}
+              {slow
+                ? t("settings.data.cloud.error.network")
+                : googleAvailable
+                  ? t("account.signInHint")
+                  : t("account.unavailable")}
             </p>
           </div>
         </div>

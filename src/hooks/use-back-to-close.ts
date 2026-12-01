@@ -10,61 +10,83 @@ import { usePlatform } from "./use-platform";
  * goBack()（前端表现为 popstate），没有就直接结束 Activity 回桌面。
  * 本项目是 SPA，历史栈平时为空，所以弹窗开着时按返回键会直接退到桌面。
  *
- * 解法是「哨兵条目」：第一个浮层打开时向历史栈压入一条同文档的
- * pushState 记录，让返回键变成 WebView 内的后退；全局 popstate 监听
- * 收到后关闭栈顶浮层。最后一个浮层关闭时再用 history.back() 把哨兵
- * 消费掉，恢复「无历史可退 → 返回键退 App」的原有行为。
+ * 解法是「哨兵条目」：每个打开着的浮层往历史栈压一条同文档的
+ * pushState 记录，并把当时的层号写进 history.state。返回键触发 popstate 时
+ * 读当前条目的层号，把比它更深的浮层全部关掉。
  *
- * 多层弹窗共享同一个哨兵：popstate 关掉栈顶后若还有浮层，立即重压
- * 一条；各浮层通过 effect cleanup 注销，配合 stack 去重保证不会重复。
+ * 这里刻意不在 popstate 里重压哨兵：旧实现在关掉栈顶后立刻补一条，
+ * 嵌套浮层（子页里再开语言抽屉）时补压与组件卸载的先后顺序会把栈弄乱，
+ * 表现为「连按两次返回直接退桌面」。层号方案让每条历史记录与每个浮层
+ * 一一对应，返回几次就关几层，不依赖压栈时机。
+ *
+ * 组件主动关闭浮层（点按钮、上层卸载）时，把它占用的哨兵回收掉，
+ * 保证「没有浮层时返回键仍然退 App」。
  *
  * 只在 Android 注册（桌面/iOS 没有系统返回键，压哨兵只会污染历史栈）。
  */
 
 type CloseFn = () => void;
 
-/** 打开着的浮层的关闭函数，后进先出——返回键永远关最上面的那个。 */
-const stack: CloseFn[] = [];
-/** 历史栈顶是否压着哨兵条目。 */
-let armed = false;
+type Entry = { close: CloseFn };
 
-function arm() {
-  if (armed) return;
-  armed = true;
-  history.pushState({ __shuiBackGuard: true }, "");
-}
+/** 打开着的浮层，后进先出——返回键永远关最上面的那个。 */
+const stack: Entry[] = [];
+/** 当前条目的哨兵层数，与 history.state.__shuiBackGuard 保持同步。 */
+let guardDepth = 0;
+/** 已发出、还没等到 popstate 的 history.back() 次数（用于回收哨兵）。 */
+let pendingBacks = 0;
 
-function disarm() {
-  if (!armed) return;
-  armed = false;
-  // 消费哨兵条目；由此触发的 popstate 里 armed 已为 false，不会误关浮层。
-  history.back();
-}
-
-if (typeof window !== "undefined") {
-  window.addEventListener("popstate", () => {
-    if (!armed) return; // 页面自身的前进/后退，与哨兵无关
-    armed = false;
-    const top = stack[stack.length - 1];
-    if (top) top(); // 走组件自己的关闭流程，effect cleanup 会负责注销
-    if (stack.length > 0) arm(); // 顶层下面还有浮层，哨兵不能断
-  });
+function readGuardDepth(): number {
+  const state = history.state as { __shuiBackGuard?: unknown } | null;
+  const value = state?.__shuiBackGuard;
+  return typeof value === "number" && value > 0 ? value : 0;
 }
 
 function registerBackClose(close: CloseFn): () => void {
-  stack.push(close);
-  arm();
+  const entry: Entry = { close };
+  stack.push(entry);
+  guardDepth = stack.length;
+  history.pushState({ __shuiBackGuard: guardDepth }, "");
+
   let removed = false;
   return () => {
     if (removed) return;
     removed = true;
-    const idx = stack.indexOf(close);
-    // idx 为 -1 说明刚被 popstate 路径关掉（栈里已经弹掉了），直接返回；
-    // 此时的哨兵要么已被 popstate 消费，要么为更深的浮层保留。
-    if (idx === -1) return;
-    stack.splice(idx, 1);
-    if (stack.length === 0) disarm();
+    const index = stack.indexOf(entry);
+    // -1：返回键那条路径已经把它弹掉了，对应的历史条目也已被消费。
+    if (index === -1) return;
+    stack.splice(index, 1);
+    // 组件主动关闭：把自己那条哨兵退掉。同一帧可能有多个浮层一起卸载，
+    // 按差量补齐，避免历史栈里留下没人认领的条目。
+    while (guardDepth > stack.length) {
+      guardDepth -= 1;
+      pendingBacks += 1;
+      history.back();
+    }
   };
+}
+
+if (typeof window !== "undefined") {
+  // WebView 重建（改权限、极端情况下的 Activity 重启）会重新执行本模块，
+  // 但历史栈还在。把当前条目标记为「没有浮层」，避免旧层号让返回键失灵。
+  guardDepth = readGuardDepth();
+  if (guardDepth > 0) {
+    guardDepth = 0;
+    history.replaceState(null, "");
+  }
+
+  window.addEventListener("popstate", () => {
+    guardDepth = readGuardDepth();
+    // 自己回收哨兵触发的 popstate 不是用户按的返回键。
+    if (pendingBacks > 0) {
+      pendingBacks -= 1;
+      return;
+    }
+    // 用户返回：关掉比当前历史深度更深的浮层（正常一次只关一层）。
+    while (stack.length > guardDepth) {
+      stack.pop()?.close();
+    }
+  });
 }
 
 /**
