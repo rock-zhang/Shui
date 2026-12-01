@@ -738,6 +738,8 @@ export const zhCN = {
   "mobile.health.check.permissionHint": "系统未允许 Shui 发送通知，所有提醒会被静默丢弃",
   "mobile.health.check.exact": "精确闹钟",
   "mobile.health.check.exactHint": "未开启，到点提醒会被系统推迟十几分钟甚至更久",
+  "mobile.health.native.title": "后台限制",
+  "mobile.health.native.hint": "本机系统没有独立的自启动开关，后台只受电池优化限制",
   "mobile.health.check.style": "通知样式",
   "mobile.health.style.hintOk": "横幅、铃声、振动都已开启",
   "mobile.health.style.banner": "横幅",

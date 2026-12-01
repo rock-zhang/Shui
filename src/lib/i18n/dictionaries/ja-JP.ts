@@ -758,6 +758,8 @@ export const jaJP = {
   "mobile.health.check.permissionHint": "システムが Shui の通知を許可していないため、すべてのリマインダーが無音で破棄されます",
   "mobile.health.check.exact": "正確なアラーム",
   "mobile.health.check.exactHint": "オフです。時刻になってもリマインダーが 10 分以上遅れる可能性があります",
+  "mobile.health.native.title": "バックグラウンド制限",
+  "mobile.health.native.hint": "この端末に自前の自動起動スイッチはなく、バックグラウンドはバッテリー最適化だけで制限されます",
   "mobile.health.check.style": "通知スタイル",
   "mobile.health.style.hintOk": "バナー、音、バイブレーションがすべてオンです",
   "mobile.health.style.banner": "バナー",

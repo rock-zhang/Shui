@@ -735,6 +735,8 @@ export const zhTW = {
   "mobile.health.check.permissionHint": "系統未允許 Shui 傳送通知，所有提醒會被靜默丟棄",
   "mobile.health.check.exact": "精確鬧鐘",
   "mobile.health.check.exactHint": "未開啟，到點提醒會被系統延後十幾分鐘甚至更久",
+  "mobile.health.native.title": "背景限制",
+  "mobile.health.native.hint": "本機系統沒有獨立的自啟動開關，背景只受電池最佳化限制",
   "mobile.health.check.style": "通知樣式",
   "mobile.health.style.hintOk": "橫幅、鈴聲、震動都已開啟",
   "mobile.health.style.banner": "橫幅",

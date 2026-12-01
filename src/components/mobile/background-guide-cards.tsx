@@ -36,6 +36,9 @@ export async function openBackgroundSetting(command: Command, source: string) {
  * 自启动和「完全后台行为」是两道独立的门、入口也常常不在同一页，所以分别
  * 给出路径、分别提供入口。厂商开关没有公开 API，App 读不到真实状态，因此
  * 不保存、也不展示「已开启」——每次出现都请用户按路径自己检查一遍。
+ *
+ * 例外是原生 Android（rom.key === "native"）：系统里没有这两道门，画出来
+ * 只会让用户照着 MIUI 的路径找一个不存在的菜单，所以换成一句说明。
  */
 export function BackgroundGuideCards({
   rom,
@@ -57,6 +60,17 @@ export function BackgroundGuideCards({
     } finally {
       setPending(null);
     }
+  }
+
+  // 原生 Android（Pixel / Moto / Nothing / Sony 等）没有自启动与后台开关：
+  // 应用装完即可收 BOOT_COMPLETED，唯一的节能机制是 Doze 电池优化。
+  // 这里不画两张指向不存在菜单的卡片，只留一句说明。
+  if (rom.key === "native") {
+    return (
+      <div className="rounded-xl border border-border/70 bg-background/50 px-3 py-2.5 text-[11px] leading-4 text-muted-foreground">
+        {t("mobile.health.native.hint")}
+      </div>
+    );
   }
 
   return (

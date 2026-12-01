@@ -26,6 +26,7 @@ export type RomKey =
   | "harmony"
   | "flyme"
   | "oneui"
+  | "native"
   | "unknown";
 
 export interface RomProfile {
@@ -678,6 +679,34 @@ const PROFILES: Record<RomKey, RomDefinition> = {
       },
     },
   },
+  native: {
+    domestic: false,
+    fallback: {
+      // 原生 Android 没有独立的自启动 / 后台开关，只有 Doze 电池优化这一道。
+      // 这里的三组字段只是接口占位：体检卡与引导在 native 档下都不渲染它们，
+      // 统一换成一句「本机不需要设置」。填英文真值，避免误用时露出中文。
+      name: "Android",
+      autostartLabel: "Auto-start",
+      autostartPath: ["Settings", "Apps", "Shui"],
+      autostartHint: "This system has no separate auto-start switch",
+      backgroundLabel: "Background limits",
+      backgroundPath: ["Settings", "Apps", "Shui", "Battery"],
+      backgroundHint: "Only battery optimization limits background activity",
+      batteryLabel: "Battery optimization",
+    },
+    overrides: {
+      "zh-CN": {
+        name: null,
+        autostartLabel: "自启动",
+        autostartPath: ["设置", "应用", "Shui"],
+        autostartHint: "本机系统没有独立的自启动开关",
+        backgroundLabel: "后台限制",
+        backgroundPath: ["设置", "应用", "Shui", "电池"],
+        backgroundHint: "只有电池优化会限制后台",
+        batteryLabel: "电池优化",
+      },
+    },
+  },
   unknown: {
     domestic: false,
     fallback: {
@@ -796,6 +825,14 @@ export function romProfile(
   if (/(huawei|honor)/.test(text)) return buildProfile("harmony", locale, true);
   if (/meizu/.test(text)) return buildProfile("flyme", locale, true);
   if (/samsung/.test(text)) return buildProfile("oneui", locale, true);
+
+  // 原生 Android 阵营：Google Pixel、Motorola、Nothing、Sony、Nokia/HMD、Fairphone。
+  // 这些 ROM 不叠自己的应用级开关，应用装完就能收 BOOT_COMPLETED，唯一的节能
+  // 机制是 Doze + App Standby。所以体检卡与引导在 native 档下只保留电池优化一道，
+  // 不再引导用户去系统里找一个不存在的「自启动」菜单。
+  if (/(google|motorola|nothing|sony|hmd|nokia|fairphone)/.test(text)) {
+    return buildProfile("native", locale, false);
+  }
 
   // 华硕 / 联想这类少见的国产 ROM：认不出具体系统，但「应用级开关默认全关」
   // 的共性成立，仍按国内系统处理，避免引导对它们整段消失。

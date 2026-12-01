@@ -793,6 +793,8 @@ export const frFR = {
   "mobile.health.check.permissionHint": "Shui n'est pas autorisé à notifier : tous les rappels sont silencieusement jetés",
   "mobile.health.check.exact": "Alarmes exactes",
   "mobile.health.check.exactHint": "Désactivées — les rappels à l'heure peuvent être retardés de 10 minutes ou plus",
+  "mobile.health.native.title": "Limites d'arrière-plan",
+  "mobile.health.native.hint": "Ce système n'a pas de réglage de démarrage automatique ; seule l'optimisation de batterie limite l'arrière-plan",
   "mobile.health.check.style": "Style de notification",
   "mobile.health.style.hintOk": "Bannière, sonnerie et vibration sont activées",
   "mobile.health.style.banner": "Bannière",
