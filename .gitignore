@@ -57,6 +57,12 @@ key.properties
 # 本地打包输出（apk/dmg 验证用，不入库）
 /release-out/
 
+# Pro 更新清单与安装包的本地部署目录（CI 生成后直接推 Firebase Hosting，不入库）
+/website/updates/pro/
+/pro-artifacts/
+/pro-desktop-artifacts/
+/pro-android-artifacts/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

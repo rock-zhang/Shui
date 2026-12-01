@@ -13,104 +13,16 @@
 import { assertVersions } from "../../scripts/version.mjs";
 import { pathToFileURL } from "node:url";
 import { context, getOctokit } from "@actions/github";
+// 分类规则与 Pro 仓（scripts/pro-updater.mjs）共用，避免两条更新通道的
+// platforms key 映射漂移。
+import {
+  ARCH_ALIAS,
+  REQUIRED_PLATFORMS,
+  classify,
+  validateSignature,
+} from "../../scripts/tauri-bundle-classify.mjs";
 
-// 每个 matrix target 都应该产出一个主平台条目。缺任一个说明有 job 没传完
-// 产物，宁可让 CI 失败，也不要把残缺的 latest.json 推上线。
-// 临时热更新可设 UPDATER_ALLOW_MISSING_PLATFORMS=1 降级为警告。
-const REQUIRED_PLATFORMS = {
-  "darwin-aarch64": "aarch64-apple-darwin",
-  "darwin-x86_64": "x86_64-apple-darwin",
-  "windows-x86_64": "x86_64-pc-windows-msvc",
-  "windows-i686": "i686-pc-windows-msvc",
-  "windows-aarch64": "aarch64-pc-windows-msvc",
-  "linux-x86_64": "x86_64-unknown-linux-gnu",
-  "linux-aarch64": "aarch64-unknown-linux-gnu",
-};
-
-// tauri-action 的 updaterJsonPreferNsis 默认 false，主 key 指向 msi
-const ARCH_ALIAS = {
-  x64: "x86_64",
-  x86: "i686",
-  arm64: "aarch64",
-  amd64: "x86_64",
-  aarch64: "aarch64",
-};
-
-/**
- * 把 Tauri 产物文件名映射到 latest.json 的 platforms key。
- * fixed 是固定后缀的 key；main 是主 key（带优先级，用于 AppImage > deb > rpm）。
- */
-export function classify(assetName) {
-  const fixed = [];
-  let main = null;
-
-  // macOS: Shui_aarch64.app.tar.gz / Shui_x64.app.tar.gz
-  const mac = assetName.match(/_([a-z0-9]+)\.app\.tar\.gz$/);
-  if (mac) {
-    const arch =
-      mac[1] === "aarch64" ? "aarch64" : mac[1] === "x64" ? "x86_64" : null;
-    if (arch) {
-      fixed.push(`darwin-${arch}-app`);
-      main = { key: `darwin-${arch}`, priority: 10 };
-    }
-    return { fixed, main };
-  }
-
-  // Windows NSIS: Shui_0.2.32_x64-setup.exe
-  const nsis = assetName.match(/_([a-z0-9]+)-setup\.exe$/);
-  if (nsis) {
-    const arch = ARCH_ALIAS[nsis[1]];
-    if (arch) fixed.push(`windows-${arch}-nsis`);
-    return { fixed, main };
-  }
-
-  // Windows MSI: Shui_0.2.32_x64_en-US.msi
-  const msi = assetName.match(/_([a-z0-9]+)_en-US\.msi$/);
-  if (msi) {
-    const arch = ARCH_ALIAS[msi[1]];
-    if (arch) {
-      fixed.push(`windows-${arch}-msi`);
-      main = { key: `windows-${arch}`, priority: 10 };
-    }
-    return { fixed, main };
-  }
-
-  // Linux: AppImage / deb / rpm
-  const linuxArch = /amd64|x86_64/.test(assetName)
-    ? "x86_64"
-    : /arm64|aarch64/.test(assetName)
-      ? "aarch64"
-      : null;
-  if (linuxArch) {
-    if (assetName.endsWith(".AppImage")) {
-      fixed.push(`linux-${linuxArch}-appimage`);
-      main = { key: `linux-${linuxArch}`, priority: 30 };
-    } else if (assetName.endsWith(".deb")) {
-      fixed.push(`linux-${linuxArch}-deb`);
-      main = { key: `linux-${linuxArch}`, priority: 20 };
-    } else if (assetName.endsWith(".rpm")) {
-      fixed.push(`linux-${linuxArch}-rpm`);
-      main = { key: `linux-${linuxArch}`, priority: 10 };
-    }
-  }
-
-  return { fixed, main };
-}
-
-function validateSignature(signature, bundleName) {
-  let decoded;
-  try {
-    decoded = Buffer.from(signature, "base64").toString("utf8");
-  } catch {
-    throw new Error(`${bundleName}.sig 不是合法的 base64`);
-  }
-  if (
-    !decoded.startsWith("untrusted comment: signature from tauri secret key") ||
-    !decoded.includes("trusted comment:")
-  ) {
-    throw new Error(`${bundleName}.sig 不是 Tauri 生成的 minisign 签名`);
-  }
-}
+export { ARCH_ALIAS, REQUIRED_PLATFORMS, classify };
 
 /**
  * 从版本 release 的资产列表重建 latest.json。
