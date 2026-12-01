@@ -12,15 +12,92 @@
           "package_name": "com.shui.app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "273847953759-1dbhqn3btg6vpv0vvrmd1mlsbpn5d4d7.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.shui.app",
+            "certificate_hash": "c583492ff167deece0955c1ba2b8d82b185a5b89"
+          }
+        },
+        {
+          "client_id": "273847953759-ci8fu7akfv9pgqmqaafiorj1n792p3bl.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.shui.app",
+            "certificate_hash": "f87a756543e356f19c5fcd7ec301edefe1ec0908"
+          }
+        },
+        {
+          "client_id": "273847953759-ub58bvv1f9b1noonbd9hojvgqr8djr58.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.shui.app",
+            "certificate_hash": "505c9b73b91d165d6ab28224dd6926a3ec8d8b7a"
+          }
+        },
+        {
+          "client_id": "273847953759-m4egigbmnl2okufhmmpvmj7j13oagogn.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyAyNl3Wb4NCU35vaTl4t7cpnnSpKy-x2zo"
+        },
+        {
+          "current_key": "AIzaSyA7tZcvZ0ahNiQORylVtDq1grczWX58CNo"
         }
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "273847953759-5eo47mavb2ud6kpdn9g6ma20tll1g7i1.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:273847953759:android:a085e885eeed9b31bcaeea",
+        "android_client_info": {
+          "package_name": "com.shui.app.foss"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "273847953759-44euqla61mnjfhk22bq5qao6t1pfef41.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.shui.app.foss",
+            "certificate_hash": "f87a756543e356f19c5fcd7ec301edefe1ec0908"
+          }
+        },
+        {
+          "client_id": "273847953759-m4egigbmnl2okufhmmpvmj7j13oagogn.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAyNl3Wb4NCU35vaTl4t7cpnnSpKy-x2zo"
+        },
+        {
+          "current_key": "AIzaSyA7tZcvZ0ahNiQORylVtDq1grczWX58CNo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "273847953759-5eo47mavb2ud6kpdn9g6ma20tll1g7i1.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
