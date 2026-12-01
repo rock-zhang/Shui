@@ -43,10 +43,18 @@ const WATCH_INTERVAL_MS = 900;
 /**
  * 兜底轮询：回前台的三个事件（visibilitychange / focus / 原生 shui:foreground）
  * 在部分 ROM 上会全部丢失——ColorOS 实测从系统通知设置返回后页面一直停在旧快照，
- * 既不派发 visibilitychange，也不执行原生的 evaluateJavascript。卡片在可见时
- * 低频重读，任何触发丢失都能在几秒内自愈；读取只是本地查一次渠道状态，成本很低。
+ * 既不派发 visibilitychange，也不执行原生的 evaluateJavascript。
+ *
+ * 注意这里**不能**再加 `document.visibilityState === "visible"` 的前置判断：
+ * 事件既然丢了，visibilityState 往往也停在 hidden，判断为 false 就等于把这个
+ * 兜底自己关掉，表现为「改了铃声/振动回来，状态永远不回」。单次读取只是本地
+ * 查一次渠道状态，页面进后台时 WebView 会把 timer 节流到分钟级，成本可忽略。
  */
 const HEALTH_POLL_MS = 2_000;
+
+/** 回前台后的补充采样：窗口内均匀重读，覆盖 ROM 的延迟落盘。 */
+const FOLLOW_UP_WINDOW_MS = 6_000;
+const FOLLOW_UP_INTERVAL_MS = 900;
 
 /** 闹钟超过这么久没触发才判定「被系统拦了」，避开发送瞬间的正常抖动。 */
 const OVERDUE_TOLERANCE_S = 90;
@@ -236,7 +244,7 @@ export function NotificationHealthCard() {
   }, []);
 
   const clearFollowUps = useCallback(() => {
-    followUpTimers.current.forEach((id) => window.clearTimeout(id));
+    followUpTimers.current.forEach((id) => window.clearInterval(id));
     followUpTimers.current = [];
   }, []);
 
@@ -280,21 +288,27 @@ export function NotificationHealthCard() {
   );
 
   /**
-   * 从系统设置返回时刷新。除了立刻读一次，还在短窗口内补读几次：
+   * 从系统设置返回时刷新。除了立刻读一次，还在短窗口内持续重读：
    * 系统渠道的震动/声音/重要度在部分 ROM 上不是同步落盘的，onResume 当场读
    * 很可能拿到旧值；此前只读一次，之后没有任何读取来纠正，模块就一直停在改之前
-   * 的状态（表现为「改了震动但通知体检没反应」）。补读覆盖这段落盘延迟。
+   * 的状态（表现为「改了震动但通知体检没反应」）。
+   *
+   * 用 interval 而不是几个一次性 setTimeout：WebView 被 onPause 后一次性 timer
+   * 会被冻结，回前台时由系统批量补发，几次补读挤在同一帧跑完，等于只读了一次，
+   * 恰好错过那段落盘延迟。interval 是均匀采样，才真能覆盖。
    */
   const refreshFromForeground = useCallback(() => {
     void read();
     clearFollowUps();
-    for (const delay of [300, 800, 1500, 3000, 5000]) {
-      followUpTimers.current.push(
-        window.setTimeout(() => {
-          if (alive.current) void read();
-        }, delay)
-      );
-    }
+    const id = window.setInterval(() => {
+      if (!alive.current) {
+        window.clearInterval(id);
+        return;
+      }
+      void read();
+    }, FOLLOW_UP_INTERVAL_MS);
+    followUpTimers.current.push(id);
+    window.setTimeout(() => window.clearInterval(id), FOLLOW_UP_WINDOW_MS);
   }, [read, clearFollowUps]);
 
   useEffect(() => {
@@ -312,9 +326,8 @@ export function NotificationHealthCard() {
     // read()，不订阅就一直停在旧快照（表现为「打开引导」按钮和检查项不更新）。
     const offRefresh = onRefresh(() => refreshFromForeground());
     // 事件全丢时的兜底：只要卡片还挂在页面上就定期重读，避免状态永远停在旧值。
-    const poll = window.setInterval(() => {
-      if (document.visibilityState === "visible") void read();
-    }, HEALTH_POLL_MS);
+    // 刻意不看 visibilityState —— 理由见 HEALTH_POLL_MS 的注释。
+    const poll = window.setInterval(() => void read(), HEALTH_POLL_MS);
     return () => {
       alive.current = false;
       document.removeEventListener("visibilitychange", onForeground);
