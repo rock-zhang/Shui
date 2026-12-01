@@ -1,6 +1,6 @@
 # Shui 项目规则
 
-完整规则见根目录 `AGENTS.md` 与 `docs/open-core.md`，以下为硬性边界。
+完整规则见根目录 `AGENTS.md`，以下为硬性边界。
 
 ## 仓库
 

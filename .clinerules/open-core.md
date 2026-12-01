@@ -1,6 +1,6 @@
 # Shui 公开仓规则
 
-完整说明见根目录 `AGENTS.md` 和 `docs/open-core.md`。
+完整说明见根目录 `AGENTS.md`。
 
 - 本仓是公开免费版；付费能力不在本仓实现，也不接收相关提交。
 - `main` 是保护分支：只允许 PR + CI 合并，禁止直接 push。

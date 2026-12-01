@@ -80,4 +80,6 @@ node scripts/version.mjs check
 
 - 不提交 `node_modules`、`.next`、`dist`、签名文件或本地环境变量。
 - 修改公共代码时保持 i18n 词典键对齐（`tests/i18n.test.cjs` 会校验）。
-- 详细维护流程见 `docs/open-core.md`。
+- `google-services.json` 是 Firebase 客户端配置而非密钥，允许提交；桌面端 GA4 用的 `src-tauri/ga4.local.json` 属本地配置，禁止提交。
+- 发布流程与 CI Secrets 清单见 [docs/release.md](docs/release.md)。
+- 本仓由私有仓单向同步共享代码，**不要在公开仓直接改共享文件**（覆盖路径见 `.cursor/rules/open-core.mdc`），改动会在下次同步被覆盖。
