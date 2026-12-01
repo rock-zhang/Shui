@@ -23,6 +23,8 @@ pub mod store_fields {
     pub const ISFULLSCREEN: &str = "isFullScreen";
     pub const FULLSCREEN_SCOPE: &str = "fullScreenScope";
     pub const ISPAUSED: &str = "isPaused";
+    /// 暂停的自动恢复时刻（毫秒时间戳）；0 表示「直到手动恢复」。
+    pub const PAUSEDUNTIL: &str = "pausedUntil";
 }
 
 /// 全屏提醒铺在哪块屏上。
@@ -241,12 +243,27 @@ impl AppSettings {
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
 
-        let is_paused = config_store
+        let is_paused_raw = config_store
             .get(config_store_category::GENERAL)
             .and_then(|v| v.as_object().cloned())
             .and_then(|obj| obj.get(store_fields::ISPAUSED).cloned())
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
+
+        let paused_until = config_store
+            .get(config_store_category::GENERAL)
+            .and_then(|v| v.as_object().cloned())
+            .and_then(|obj| obj.get(store_fields::PAUSEDUNTIL).cloned())
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+
+        // 暂停分三态（见前端 src/lib/pause.ts）：未暂停 / 限时暂停 / 直到手动恢复。
+        // 这里把「限时暂停已过期」直接折算成未暂停，而不是等前端把 isPaused 写回
+        // false —— 桌面端托盘、到点拉起进程的检查都不会先跑一次归一化，读时判定
+        // 才能保证「暂停 1 小时」到点就真的恢复提醒。口径与 Kotlin 的
+        // ReminderReceiver.isPaused 保持一致。
+        let is_paused = is_paused_raw
+            && (paused_until <= 0 || Local::now().timestamp_millis() < paused_until);
 
         // 旧版本升级上来的用户没有这个字段，默认开启全屏（与前端 store.ts 一致）。
         let is_full_screen = config_store

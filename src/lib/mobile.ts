@@ -58,6 +58,8 @@ export interface GeneralConfig {
   isNotification: boolean;
   isSound: boolean;
   isPaused: boolean;
+  /** 暂停的自动恢复时刻（毫秒）；0 表示「直到手动恢复」。判定走 lib/pause.ts。 */
+  pausedUntil: number;
   /** No reminders are sent between quietStart and quietEnd when enabled. */
   quietEnabled: boolean;
   quietStart: string;
@@ -106,6 +108,7 @@ export const DEFAULT_GENERAL: GeneralConfig = {
   isNotification: true,
   isSound: true,
   isPaused: false,
+  pausedUntil: 0,
   quietEnabled: false,
   quietStart: "22:00",
   quietEnd: "07:00",

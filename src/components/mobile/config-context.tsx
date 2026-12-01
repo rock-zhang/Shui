@@ -276,6 +276,32 @@ export function MobileConfigProvider({ children }: { children: ReactNode }) {
     [persist]
   );
 
+  /**
+   * 限时暂停到期后自动恢复。
+   *
+   * 原生侧（ReminderReceiver.isPaused）也会按 pausedUntil 判过期，所以即使这
+   * 个定时器没跑，后台提醒也不会被误吞。但只在界面上「算成已恢复」不够：
+   * 配置里 isPaused 还是 true，下次原生读到旧副本时行为会不一致。所以到期
+   * 走一遍 patchGeneral，让新配置下发 + 按恢复后的节奏重排闹钟。
+   *
+   * 上限取 2^31-1 毫秒（setTimeout 的极限）：当前的档位最长是「今天」，
+   * 远小于这个值，加钳制只是防止以后加「暂停一周」时静默变成立即执行。
+   */
+  useEffect(() => {
+    if (!hydrated || !general.isPaused) return;
+    const until = general.pausedUntil ?? 0;
+    if (until <= 0) return;
+    const delay = Math.min(until - Date.now(), 2 ** 31 - 1);
+    if (delay <= 0) {
+      patchGeneral({ isPaused: false, pausedUntil: 0 });
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      patchGeneral({ isPaused: false, pausedUntil: 0 });
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [hydrated, general.isPaused, general.pausedUntil, patchGeneral]);
+
   const value = useMemo<MobileConfigValue>(
     () => ({
       alert,

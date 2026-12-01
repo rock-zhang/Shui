@@ -18,8 +18,13 @@ import { useNotificationPermission } from "./notification-permission-context";
 import { NotificationHealthCard } from "./notification-health-card";
 import { ExactAlarmNudge } from "./exact-alarm-nudge";
 import { MobileRow, MobileSection, MobileTimeInput } from "./ui";
-import { useI18n, WEEKDAY_LONG_KEYS, WEEKDAY_SHORT_KEYS } from "@/lib/i18n";
-
+import {
+  useI18n,
+  WEEKDAY_LONG_KEYS,
+  WEEKDAY_SHORT_KEYS,
+  type MessageKey,
+} from "@/lib/i18n";
+import { endOfToday, isPauseActive, PAUSE_HOUR_MS } from "@/lib/pause";
 function Chip({
   selected,
   onClick,
@@ -70,8 +75,41 @@ function ReminderSkeleton({ label }: { label: string }) {
   );
 }
 
+type PauseOptionKey = "hour1" | "hour2" | "today" | "forever";
+
+/**
+ * 暂停档位。`until` 在点击那一刻用当前时间求值，所以选「1 小时」永远是
+ * 「从现在起一小时」，不会因为页面开着很久而缩水。
+ */
+const PAUSE_OPTIONS: {
+  key: PauseOptionKey;
+  labelKey: MessageKey;
+  until: (now: number) => number;
+}[] = [
+  {
+    key: "hour1",
+    labelKey: "mobile.reminder.pause.hour1",
+    until: (now) => now + PAUSE_HOUR_MS,
+  },
+  {
+    key: "hour2",
+    labelKey: "mobile.reminder.pause.hour2",
+    until: (now) => now + PAUSE_HOUR_MS * 2,
+  },
+  {
+    key: "today",
+    labelKey: "mobile.reminder.pause.today",
+    until: () => endOfToday(),
+  },
+  {
+    key: "forever",
+    labelKey: "mobile.reminder.pause.forever",
+    until: () => 0,
+  },
+];
+
 export function ReminderTab() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { alert, general, hydrated, patchAlert, patchGeneral } =
     useMobileConfig();
   // 通知权限由 NotificationPermissionProvider 统一持有：今日 tab 的提示卡和
@@ -103,6 +141,33 @@ export function ReminderTab() {
   }
 
   if (!hydrated) return <ReminderSkeleton label={t("mobile.reminder.loading")} />;
+
+  // 暂停是「临时中断」而不是「关掉功能」，所以界面上必须一直说清什么时候回来：
+  // 限时档位写明恢复时刻，无限期档位写明要靠手动恢复，否则用户第二天发现不提醒
+  // 只会认为 App 坏了。
+  const pauseActive = isPauseActive(general);
+  const pausedUntil = general.pausedUntil ?? 0;
+  const pauseDescription = pauseActive
+    ? pausedUntil > 0
+      ? t("mobile.reminder.pause.until", {
+          time: new Date(pausedUntil).toLocaleTimeString(locale, {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        })
+      : t("mobile.reminder.pause.forever")
+    : t("mobile.reminder.pause.description");
+
+  /** 档位高亮用剩余时长反推，存的是绝对时刻，没有额外状态可依。 */
+  const pauseSelected = (key: PauseOptionKey) => {
+    if (!pauseActive) return false;
+    if (key === "forever") return pausedUntil === 0;
+    if (key === "today") return Math.abs(pausedUntil - endOfToday()) < 60_000;
+    const remaining = pausedUntil - Date.now();
+    return key === "hour1"
+      ? remaining > 0 && remaining <= PAUSE_HOUR_MS
+      : remaining > PAUSE_HOUR_MS && remaining <= PAUSE_HOUR_MS * 2;
+  };
 
   // 「想收通知」与「系统允许通知」是两件事：前者是 App 偏好，后者是系统权限。
   // 两者同时成立才会真正到达，所以只在这一行做联动提示，不再单列一个开关。
@@ -275,13 +340,41 @@ export function ReminderTab() {
         />
         <MobileRow
           title={t("mobile.reminder.pause.title")}
-          description={t("mobile.reminder.pause.description")}
+          description={pauseDescription}
           control={
             <Switch
-              checked={general.isPaused}
-              onCheckedChange={(value) => patchGeneral({ isPaused: value })}
+              checked={pauseActive}
+              onCheckedChange={(value) =>
+                patchGeneral(
+                  value
+                    ? // 默认 1 小时：开会、专注这类临时中断是绝大多数场景，
+                      // 让用户点一下就走，不必先想清楚要关多久。
+                      { isPaused: true, pausedUntil: Date.now() + PAUSE_HOUR_MS }
+                    : { isPaused: false, pausedUntil: 0 }
+                )
+              }
               aria-label={t("mobile.reminder.pause.title")}
             />
+          }
+          footer={
+            pauseActive ? (
+              <div className="flex flex-wrap gap-1.5 pb-1">
+                {PAUSE_OPTIONS.map((option) => (
+                  <Chip
+                    key={option.key}
+                    selected={pauseSelected(option.key)}
+                    onClick={() =>
+                      patchGeneral({
+                        isPaused: true,
+                        pausedUntil: option.until(Date.now()),
+                      })
+                    }
+                  >
+                    {t(option.labelKey)}
+                  </Chip>
+                ))}
+              </div>
+            ) : undefined
           }
         />
       </MobileSection>

@@ -264,6 +264,8 @@ export const zhCN = {
   "mobile.data.error": "暂时无法读取本地记录，请稍后重试",
 
   "mobile.today.next.loadingSettings": "正在读取提醒设置…",
+  "mobile.today.next.pausedUntil": "已暂停 · {time} 恢复",
+  "mobile.today.next.resume": "恢复",
   "mobile.today.next.paused": "提醒已暂停",
   "mobile.today.next.goalReached": "今日目标已达成，暂停提醒",
   "mobile.today.next.none": "当前设置下没有下一次提醒",
@@ -338,6 +340,11 @@ export const zhCN = {
   "mobile.reminder.sound.title": "提醒音效",
   "mobile.reminder.sound.description": "提醒到达时播放水滴声",
   "mobile.reminder.pause.title": "暂停提醒",
+  "mobile.reminder.pause.hour1": "1 小时",
+  "mobile.reminder.pause.hour2": "2 小时",
+  "mobile.reminder.pause.today": "今天",
+  "mobile.reminder.pause.forever": "直到手动恢复",
+  "mobile.reminder.pause.until": "{time} 恢复",
   "mobile.reminder.pause.description":
     "临时关闭全部提醒，饮水记录仍可手动添加",
   "mobile.reminder.quiet.title": "勿扰时段",

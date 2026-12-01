@@ -287,7 +287,7 @@ object ReminderScheduler {
     fun alertsEnabled(context: Context): Boolean {
         val root = config(context) ?: return false
         val general = root.optJSONObject("general") ?: return true
-        if (general.optBoolean("isPaused", false)) return false
+        if (isPausedIn(general)) return false
         return general.optBoolean("isNotification", true)
     }
 
@@ -742,7 +742,7 @@ object ReminderScheduler {
         val general = config(context)?.optJSONObject("general")
         // 刚点暂停、用户关掉系统通知、或无通知权限时不能把这次提醒静默吞掉：
         // 返回 defer 让 Rust 不盖账本，AlarmManager 那一路保留补偿机会。
-        if (general?.optBoolean("isPaused", false) == true) {
+        if (isPausedIn(general)) {
             Log.i(TAG, "deliverForeground=defer：已暂停，交给 AlarmManager")
             AnalyticsTracker.logReminderDelivered(context, "defer_paused")
             return "defer"
@@ -925,8 +925,25 @@ object ReminderScheduler {
         )
     }
 
+    /**
+     * 暂停此刻是否真的生效。
+     *
+     * 原来只看 isPaused 布尔值，一关就是无限期，恢复全靠用户自己记得回设置页打开。
+     * 现在多了 pausedUntil：0 表示「直到手动恢复」，>0 表示到该毫秒时刻自动恢复。
+     *
+     * 必须在读的时候算一遍，不能等谁把 isPaused 写回 false —— 闹钟到点拉起进程、
+     * 小组件刷新、通知投递这些路径都不会先跑一次归一化，靠「读时判定」才可靠。
+     * 口径与前端 src/lib/pause.ts 的 isPauseActive 一致。
+     */
     fun isPaused(context: Context): Boolean =
-        config(context)?.optJSONObject("general")?.optBoolean("isPaused", false) ?: false
+        isPausedIn(config(context)?.optJSONObject("general"))
+
+    /** 已拿到 general 对象时用这个，省一次 SharedPreferences 读取。 */
+    private fun isPausedIn(general: JSONObject?): Boolean {
+        if (general?.optBoolean("isPaused", false) != true) return false
+        val until = general.optLong("pausedUntil", 0L)
+        return until <= 0L || System.currentTimeMillis() < until
+    }
 
     fun cancel(context: Context) {
         val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -955,7 +972,7 @@ object ReminderScheduler {
         }
         val alert = root.optJSONObject("alert") ?: JSONObject()
         val general = root.optJSONObject("general") ?: JSONObject()
-        if (general.optBoolean("isPaused", false)) {
+        if (isPausedIn(general)) {
             cancel(context)
             return
         }

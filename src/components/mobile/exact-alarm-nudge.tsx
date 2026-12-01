@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { track } from "@/lib/analytics";
 import { useI18n } from "@/lib/i18n";
 import { readNotificationHealth, rescheduleReminders } from "@/lib/mobile";
+import { isPauseActive } from "@/lib/pause";
 import { useMobileConfig } from "./config-context";
 
 /** 从系统设置返回后短轮询：精确闹钟的开关改动不会派发可见性事件。 */
@@ -97,7 +98,7 @@ export function ExactAlarmNudge() {
   }
 
   // 用户自己关掉通知或暂停提醒时，不准时已经无所谓，再提示只是噪音。
-  const wanted = general.isNotification && !general.isPaused;
+  const wanted = general.isNotification && !isPauseActive(general);
   const visible = hydrated && wanted && granted === false;
 
   useEffect(() => {

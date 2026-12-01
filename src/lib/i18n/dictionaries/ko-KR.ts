@@ -265,6 +265,8 @@ export const koKR = {
   "mobile.data.error": "지금은 로컬 기록을 읽을 수 없어요. 잠시 후 다시 시도해 주세요",
 
   "mobile.today.next.loadingSettings": "알림 설정을 불러오는 중...",
+  "mobile.today.next.pausedUntil": "{time}까지 일시중지",
+  "mobile.today.next.resume": "재개",
   "mobile.today.next.paused": "알림이 일시정지 상태예요",
   "mobile.today.next.goalReached": "오늘 목표를 달성해 알림을 잠시 쉬어요",
   "mobile.today.next.none": "현재 설정으로는 다음 알림이 없어요",
@@ -339,6 +341,11 @@ export const koKR = {
   "mobile.reminder.sound.title": "알림 사운드",
   "mobile.reminder.sound.description": "알림이 도착하면 물방울 소리를 재생해요",
   "mobile.reminder.pause.title": "알림 일시정지",
+  "mobile.reminder.pause.hour1": "1시간",
+  "mobile.reminder.pause.hour2": "2시간",
+  "mobile.reminder.pause.today": "오늘",
+  "mobile.reminder.pause.forever": "직접 다시 켤 때까지",
+  "mobile.reminder.pause.until": "{time}에 재개",
   "mobile.reminder.pause.description":
     "모든 알림을 잠시 꺼요. 음수 기록은 직접 추가할 수 있어요",
   "mobile.reminder.quiet.title": "방해 금지 시간",
