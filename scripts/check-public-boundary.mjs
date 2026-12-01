@@ -70,7 +70,40 @@ const RULES = [
     match: (file) =>
       file === "firestore.rules" ||
       file === "firestore.indexes.json" ||
-      file === ".firebaserc",
+      file === ".firebaserc" ||
+      file === "firebase.json" ||
+      /^firebase\..*\.json$/.test(file),
+  },
+  {
+    rule: "官网资源与安装包二进制不进代码仓（由私有仓打包分发）",
+    match: (file) => file.startsWith("website/"),
+  },
+  {
+    rule: "双仓同步手册与 Pro / Play 发布流程只在私有仓",
+    match: (file) => file === "docs/open-core.md" || file === "docs/release-pro.md",
+  },
+  {
+    rule: "含签名与打包细节的维护者文档只在私有仓",
+    match: (file) => /^README-ANDROID(\.en)?\.md$/.test(file),
+  },
+  {
+    rule: "内部设计与待办文档只在私有仓",
+    match: (file) =>
+      file === "docs/product-todo.md" ||
+      file === "docs/cross-device-sync-prd.md" ||
+      /^docs\/firebase-(setup|sync-design)\.md$/.test(file),
+  },
+  {
+    rule: "私有测试依赖 Pro 实现，只放私有仓",
+    match: (file) =>
+      file === "tests/sync.test.cjs" || file === "tests/firebase-rules-smoke.py",
+  },
+  {
+    rule: "构建产物与临时备份不入库",
+    match: (file) =>
+      /^(dist|\.next)\//.test(file) ||
+      /^dist\.bak-/.test(file) ||
+      file === "package-bak.json",
   },
 ];
 
