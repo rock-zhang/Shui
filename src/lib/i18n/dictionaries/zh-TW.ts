@@ -135,7 +135,7 @@ export const zhTW = {
   "settings.nav.reminder": "提醒",
   "settings.nav.history": "飲水紀錄",
   "settings.nav.shortcut": "快速鍵",
-  "settings.nav.data": "備份與匯入",
+  "settings.nav.data": "資料與備份",
   "settings.nav.statistics": "統計",
   "settings.nav.about": "關於",
 
@@ -174,9 +174,15 @@ export const zhTW = {
   "settings.about.privacy": "隱私權政策",
   "settings.about.privacyAction": "檢視",
 
-  "settings.data.title": "備份與匯入",
+  "settings.data.title": "資料與備份",
   "settings.data.description":
-    "儲存和還原飲水紀錄，支援舊版每日總量和新版逐筆明細。",
+    "依資料存放位置分成兩塊：跟著帳號走的在上，能自己拿走的檔案在下。",
+  "settings.data.account.title": "帳號與同步",
+  "settings.data.account.description":
+    "需要登入或配對。資料存在帳號裡或裝置之間，換裝置登入即可找回。",
+  "settings.data.local.title": "本機備份",
+  "settings.data.local.description":
+    "不需要登入，產出的檔案可以自己保存或換裝置匯入；只含飲水紀錄，不含主題與設定。",
   "settings.data.backup.title": "備份飲水紀錄",
   "settings.data.backup.description":
     "JSON 備份保留每日總量、紀錄時間、歷史目標及復原資訊。不包含提醒統計、應用程式設定和主題。",
@@ -185,9 +191,15 @@ export const zhTW = {
   "settings.data.backup.canceled": "已取消儲存備份。",
   "settings.data.import.title": "匯入備份",
   "settings.data.import.description":
-    "選擇本功能匯出的 JSON 檔案（最多 16 MB）。確認前僅檢查與預覽；匯入只補足缺失日期，已有日期整天跳過，不累加或覆蓋。CSV 不支援匯入。",
+    "選擇匯出的 JSON 備份，或加密備份（.shui，需輸入口令）。確認前只檢查不寫入；匯入只補足缺失日期，已有日期整天跳過，不累加也不覆蓋。CSV 不支援匯入。",
   "settings.data.import.choose": "選擇備份檔案",
   "settings.data.import.canceled": "已取消選擇檔案。",
+  "settings.data.import.passphrase.title": "這是加密備份",
+  "settings.data.import.passphrase.description":
+    "輸入設定自動備份時的口令，解密後才會讀取裡面的記錄。口令不會上傳，忘記就無法還原。",
+  "settings.data.import.passphrase.confirm": "解密並預覽",
+  "settings.data.import.encryptedDesktop":
+    "這是 Android 端的加密備份（.shui）。請用 Shui Android 版「匯入」還原；桌面端只能讀 JSON 備份。",
   "settings.data.import.previewLabel": "匯入預覽",
   "settings.data.import.range": "{from} 至 {to}",
   "settings.data.import.backupRecords": "備份紀錄",
@@ -362,7 +374,7 @@ export const zhTW = {
     "目前為桌面預覽，通知由 Android 原生頻道傳送",
 
   "autoBackup.title": "自動加密備份",
-  "autoBackup.description": "開啟後，每天自動把飲水記錄加密存到你選擇的資料夾，換機也能還原。",
+  "autoBackup.description": "開啟後，每天自動把飲水記錄加密存到你選擇的資料夾，換機也能補齊；只含飲水記錄，不含設定與提醒統計。",
   "autoBackup.enable": "開啟自動備份",
   "autoBackup.disable": "關閉自動備份",
   "autoBackup.disableConfirm": "關閉後會刪除本機儲存的還原口令。既有備份檔仍保留在資料夾裡，但之後不會再自動備份。確定關閉？",
@@ -371,7 +383,7 @@ export const zhTW = {
   "autoBackup.lastBackup": "上次備份",
   "autoBackup.never": "尚未備份",
   "autoBackup.backupNow": "立即備份",
-  "autoBackup.restore": "從備份還原",
+  "autoBackup.restore": "補齊缺失記錄",
   "autoBackup.passphrase.title": "設定還原口令",
   "autoBackup.passphrase.description": "口令用於加密備份，至少 8 位；還原時也要輸入同一口令。",
   "autoBackup.passphrase.placeholder": "輸入還原口令",
@@ -381,16 +393,16 @@ export const zhTW = {
   "autoBackup.passphrase.warning": "口令不會上傳，Shui 也無法找回；請記牢或存放在密碼管理員裡。",
   "autoBackup.passphrase.confirm": "選擇資料夾並開啟",
   "autoBackup.restore.title": "選擇備份檔",
-  "autoBackup.restore.description": "輸入設定備份時的口令，解密後預覽要還原的記錄。",
+  "autoBackup.restore.description": "輸入設定備份時的口令，解密後才會讀取要補齊的記錄。",
   "autoBackup.restore.empty": "這個資料夾裡還沒有備份。",
   "autoBackup.restore.passphrasePlaceholder": "輸入備份口令",
   "autoBackup.restore.preview": "解密並預覽",
   "autoBackup.restore.wrongPassphrase": "口令錯誤或備份檔已損壞。",
   "autoBackup.enabled": "已開啟",
   "autoBackup.folderUnavailable": "備份資料夾無法使用，請重新選擇。",
-  "mobile.me.data.title": "備份與匯入",
+  "mobile.me.data.title": "本機備份",
   "mobile.me.data.description":
-    "JSON 備份保留每日總量、逐筆明細與歷史目標；不含主題和設定",
+    "不需要登入。備份保留每日總量、逐筆明細與歷史目標，不含主題和設定",
   "mobile.me.export.title": "匯出備份",
   "mobile.me.export.description":
     "產生 JSON 後透過系統分享儲存到檔案應用程式或傳給自己",
@@ -415,6 +427,16 @@ export const zhTW = {
     "檢視資料收集範圍、第三方服務與刪除方式",
   "mobile.me.privacy.policyAction": "檢視",
   "mobile.me.about.title": "關於",
+  "mobile.settings.back": "返回",
+  "account.notSignedIn": "尚未登入",
+  "mobile.me.entry.account": "帳號與同步",
+  "mobile.me.entry.backup": "本機備份",
+  "mobile.me.entry.appearance": "外觀與語言",
+  "mobile.me.entry.privacy": "隱私與統計",
+  "mobile.me.entry.about": "關於與更新",
+  "mobile.me.entry.feedback": "意見回饋",
+  "mobile.me.state.on": "已開啟",
+  "mobile.me.state.off": "未開啟",
   "mobile.me.about.description":
     "一個幫你養成健康飲水習慣的小工具。按你設定的目標，在合適的時間提醒你喝水，並記錄每一次堅持。",
   "mobile.me.about.version": "目前版本",
@@ -1129,6 +1151,10 @@ export const zhTW = {
   "settings.data.cloud.needAccount": "請先建立帳號或登入。",
   "settings.data.cloud.error.generic": "操作失敗，請重試。",
   "settings.data.cloud.error.emailInUse": "此電子郵件已被使用，請直接登入。",
+
+  "account.signInHint": "換台裝置登入同一帳號即可解鎖 Pro",
+  "account.proLocked": "Pro 未解鎖",
+  "account.unavailable": "這台裝置暫不支援 Google 登入",
   "settings.data.cloud.error.invalidCredentials": "電子郵件或密碼不正確。",
   "settings.data.cloud.error.weakPassword": "密碼至少需要 6 位。",
   "settings.data.cloud.error.invalidEmail": "電子郵件格式不正確。",

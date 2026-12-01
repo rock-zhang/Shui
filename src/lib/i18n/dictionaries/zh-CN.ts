@@ -134,7 +134,7 @@ export const zhCN = {
   "settings.nav.reminder": "提醒",
   "settings.nav.history": "饮水记录",
   "settings.nav.shortcut": "快捷键",
-  "settings.nav.data": "备份与导入",
+  "settings.nav.data": "数据与备份",
   "settings.nav.statistics": "统计",
   "settings.nav.about": "关于",
 
@@ -173,9 +173,15 @@ export const zhCN = {
   "settings.about.privacy": "隐私政策",
   "settings.about.privacyAction": "查看",
 
-  "settings.data.title": "备份与导入",
+  "settings.data.title": "数据与备份",
   "settings.data.description":
-    "保存和恢复饮水记录，支持旧版每日总量和新版逐笔明细。",
+    "按数据存放位置分成两块：跟着账号走的在上，能自己拿走的文件在下。",
+  "settings.data.account.title": "账号与同步",
+  "settings.data.account.description":
+    "需要登录或配对。数据存在账号里或设备之间，换设备登录即可找回。",
+  "settings.data.local.title": "本地备份",
+  "settings.data.local.description":
+    "不需要登录，产出的文件可以自己保存或换设备导入；只含饮水记录，不含主题与设置。",
   "settings.data.backup.title": "备份饮水记录",
   "settings.data.backup.description":
     "JSON 备份保留每日总量、记录时间、历史目标及撤销信息。不包含提醒统计、应用设置和主题。",
@@ -184,9 +190,15 @@ export const zhCN = {
   "settings.data.backup.canceled": "已取消保存备份。",
   "settings.data.import.title": "导入备份",
   "settings.data.import.description":
-    "选择本功能导出的 JSON 文件（最多 16 MB）。确认前仅检查和预览；导入只补充缺失日期，已有日期整天跳过，不累加或覆盖。CSV 不支持导入。",
+    "选择导出的 JSON 备份，或加密备份（.shui，需输入口令）。确认前只检查不写入；导入只补充缺失日期，已有日期整天跳过，不累加也不覆盖。CSV 不支持导入。",
   "settings.data.import.choose": "选择备份文件",
   "settings.data.import.canceled": "已取消选择文件。",
+  "settings.data.import.passphrase.title": "这是加密备份",
+  "settings.data.import.passphrase.description":
+    "输入设置自动备份时的口令，解密后才会读取里面的记录。口令不会上传，忘记就无法恢复。",
+  "settings.data.import.passphrase.confirm": "解密并预览",
+  "settings.data.import.encryptedDesktop":
+    "这是 Android 端的加密备份（.shui）。请用 Shui Android 版「导入」恢复；桌面端只能读 JSON 备份。",
   "settings.data.import.previewLabel": "导入预览",
   "settings.data.import.range": "{from} 至 {to}",
   "settings.data.import.backupRecords": "备份记录",
@@ -361,7 +373,7 @@ export const zhCN = {
     "当前为桌面预览，通知由 Android 原生通道发送",
 
   "autoBackup.title": "自动加密备份",
-  "autoBackup.description": "开启后，每天自动把饮水记录加密保存到你选择的文件夹，换机也能恢复。",
+  "autoBackup.description": "开启后，每天自动把饮水记录加密保存到你选择的文件夹，换机也能补齐；只含饮水记录，不含设置与提醒统计。",
   "autoBackup.enable": "开启自动备份",
   "autoBackup.disable": "关闭自动备份",
   "autoBackup.disableConfirm": "关闭后会删除本机保存的恢复口令。已有备份文件仍保留在文件夹里，但之后不会再自动备份。确定关闭？",
@@ -370,7 +382,7 @@ export const zhCN = {
   "autoBackup.lastBackup": "上次备份",
   "autoBackup.never": "尚未备份",
   "autoBackup.backupNow": "立即备份",
-  "autoBackup.restore": "从备份恢复",
+  "autoBackup.restore": "补齐缺失记录",
   "autoBackup.passphrase.title": "设置恢复口令",
   "autoBackup.passphrase.description": "口令用于加密备份，至少 8 位；恢复时也要输入同一口令。",
   "autoBackup.passphrase.placeholder": "输入恢复口令",
@@ -387,16 +399,16 @@ export const zhCN = {
   "autoBackup.restore.wrongPassphrase": "口令错误或备份文件已损坏。",
   "autoBackup.enabled": "已开启",
   "autoBackup.folderUnavailable": "备份文件夹不可用，请重新选择。",
-  "mobile.me.data.title": "备份与导入",
+  "mobile.me.data.title": "本地备份",
   "mobile.me.data.description":
-    "JSON 备份保留每日总量、逐笔明细与历史目标；不含主题和设置",
+    "不需要登录。备份保留每日总量、逐笔明细与历史目标，不含主题和设置",
   "mobile.me.export.title": "导出备份",
   "mobile.me.export.description":
     "生成 JSON 后通过系统分享保存到文件应用或发给自己",
   "mobile.me.export.action": "导出",
   "mobile.me.import.title": "导入备份",
   "mobile.me.import.description":
-    "仅补充缺失日期，已有日期整天跳过，不覆盖",
+    "JSON 或加密备份（.shui，需口令）；仅补充缺失日期，已有日期整天跳过",
   "mobile.me.import.choose": "选择文件",
   "mobile.me.import.importing": "导入中…",
   "mobile.me.import.confirm": "确认导入",
@@ -414,6 +426,16 @@ export const zhCN = {
     "查看数据收集范围、第三方服务与删除方式",
   "mobile.me.privacy.policyAction": "查看",
   "mobile.me.about.title": "关于",
+  "mobile.settings.back": "返回",
+  "account.notSignedIn": "尚未登录",
+  "mobile.me.entry.account": "账号与同步",
+  "mobile.me.entry.backup": "本地备份",
+  "mobile.me.entry.appearance": "外观与语言",
+  "mobile.me.entry.privacy": "隐私与统计",
+  "mobile.me.entry.about": "关于与更新",
+  "mobile.me.entry.feedback": "意见反馈",
+  "mobile.me.state.on": "已开启",
+  "mobile.me.state.off": "未开启",
   "mobile.me.about.description":
     "一个帮你养成健康饮水习惯的小工具。按你设定的目标，在合适的时间提醒你喝水，并记录每一次坚持。",
   "mobile.me.about.version": "当前版本",
@@ -1135,6 +1157,10 @@ export const zhCN = {
   "settings.data.cloud.needAccount": "请先创建账号或登录。",
   "settings.data.cloud.error.generic": "操作失败，请重试。",
   "settings.data.cloud.error.emailInUse": "该邮箱已被使用，请直接登录。",
+
+  "account.signInHint": "换台设备登录同一账号即可解锁 Pro",
+  "account.proLocked": "Pro 未解锁",
+  "account.unavailable": "这台设备暂不支持 Google 登录",
   "settings.data.cloud.error.invalidCredentials": "邮箱或密码不正确。",
   "settings.data.cloud.error.weakPassword": "密码至少需要 6 位。",
   "settings.data.cloud.error.invalidEmail": "邮箱格式不正确。",

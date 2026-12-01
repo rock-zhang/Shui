@@ -17,7 +17,7 @@
   "notification.test.body": "リマインダーはこのように表示されます。これが見えていれば、すべて正常です。",
   "dialog.export_backup.title": "飲水記録のバックアップ",
   "dialog.import_backup.title": "飲水記録のバックアップを選択",
-  "dialog.backup_filter": "Shui の JSON バックアップ",
+  "dialog.backup_filter": "Shui のバックアップ",
   "dialog.export_csv.title": "飲水記録を書き出す",
   "err.write_unavailable": "飲水データの書き込みが一時的に利用できません。しばらくしてからお試しください。",
   "err.store_unavailable": "飲水データが一時的に利用できません",

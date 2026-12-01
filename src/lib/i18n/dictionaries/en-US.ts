@@ -141,7 +141,7 @@ export const enUS = {
   "settings.nav.reminder": "Reminders",
   "settings.nav.history": "History",
   "settings.nav.shortcut": "Shortcuts",
-  "settings.nav.data": "Backup & import",
+  "settings.nav.data": "Data & backup",
   "settings.nav.statistics": "Statistics",
   "settings.nav.about": "About",
 
@@ -183,9 +183,15 @@ export const enUS = {
   "settings.about.privacy": "Privacy policy",
   "settings.about.privacyAction": "View",
 
-  "settings.data.title": "Backup & import",
+  "settings.data.title": "Data & backup",
   "settings.data.description":
-    "Save and restore drink records, with support for legacy daily totals and detailed entries.",
+    "Split by where the data lives: what follows your account on top, what you can carry away as a file below.",
+  "settings.data.account.title": "Account & sync",
+  "settings.data.account.description":
+    "Requires sign-in or pairing. Data lives in your account or across devices, so a new device recovers it by signing in.",
+  "settings.data.local.title": "Local backup",
+  "settings.data.local.description":
+    "No sign-in needed. The exported file is yours to keep or import on another device; drink records only, no theme or settings.",
   "settings.data.backup.title": "Back up drink records",
   "settings.data.backup.description":
     "The JSON backup keeps daily totals, entry times, historical goals, and undo info. It does not include reminder stats, app settings, or theme.",
@@ -194,9 +200,15 @@ export const enUS = {
   "settings.data.backup.canceled": "Backup save canceled.",
   "settings.data.import.title": "Import backup",
   "settings.data.import.description":
-    "Choose a JSON file exported by this feature (up to 16 MB). It is only checked and previewed until you confirm. Import adds missing dates only; existing dates are skipped entirely and never merged or overwritten. CSV import is not supported.",
+    "Choose a JSON backup exported by this feature, or an encrypted backup (.shui, passphrase required). It is only checked and previewed until you confirm. Import adds missing dates only; existing dates are skipped entirely and never merged or overwritten. CSV import is not supported.",
   "settings.data.import.choose": "Choose backup file",
   "settings.data.import.canceled": "File selection canceled.",
+  "settings.data.import.passphrase.title": "This backup is encrypted",
+  "settings.data.import.passphrase.description":
+    "Enter the passphrase you set for auto backup. Nothing is read until it decrypts. The passphrase is never uploaded, and it cannot be recovered if you forget it.",
+  "settings.data.import.passphrase.confirm": "Decrypt and preview",
+  "settings.data.import.encryptedDesktop":
+    "This is an encrypted backup from Android (.shui). Restore it with Shui on Android — the desktop app can only read JSON backups.",
   "settings.data.import.previewLabel": "Import preview",
   "settings.data.import.range": "{from} to {to}",
   "settings.data.import.backupRecords": "Backup records",
@@ -392,7 +404,7 @@ export const enUS = {
     "Desktop preview: notifications are sent by the Android native channel",
 
   "autoBackup.title": "Encrypted auto backup",
-  "autoBackup.description": "Once enabled, your drink log is encrypted and saved to the folder you choose every day, so you can restore it on a new device.",
+  "autoBackup.description": "Once enabled, your drink log is encrypted and saved to the folder you choose every day, so a new device can fill in what's missing. Records only — settings and reminder stats are not included.",
   "autoBackup.enable": "Turn on auto backup",
   "autoBackup.disable": "Turn off auto backup",
   "autoBackup.disableConfirm": "Turning this off removes the recovery passphrase stored on this device. Existing backup files stay in the folder, but no new backups will be written. Turn it off?",
@@ -401,7 +413,7 @@ export const enUS = {
   "autoBackup.lastBackup": "Last backup",
   "autoBackup.never": "Not backed up yet",
   "autoBackup.backupNow": "Back up now",
-  "autoBackup.restore": "Restore from backup",
+  "autoBackup.restore": "Fill in missing records",
   "autoBackup.passphrase.title": "Set a recovery passphrase",
   "autoBackup.passphrase.description": "The passphrase encrypts your backups. Use at least 8 characters; you'll enter the same passphrase when restoring.",
   "autoBackup.passphrase.placeholder": "Enter a recovery passphrase",
@@ -411,16 +423,16 @@ export const enUS = {
   "autoBackup.passphrase.warning": "The passphrase is never uploaded and can't be recovered by Shui. Remember it or keep it in a password manager.",
   "autoBackup.passphrase.confirm": "Choose folder and enable",
   "autoBackup.restore.title": "Choose a backup file",
-  "autoBackup.restore.description": "Enter the passphrase used for this backup, then preview the records before restoring.",
+  "autoBackup.restore.description": "Enter the passphrase used for this backup; records are only read after it decrypts.",
   "autoBackup.restore.empty": "There are no backups in this folder yet.",
   "autoBackup.restore.passphrasePlaceholder": "Enter the backup passphrase",
   "autoBackup.restore.preview": "Decrypt and preview",
   "autoBackup.restore.wrongPassphrase": "Wrong passphrase or the backup file is damaged.",
   "autoBackup.enabled": "On",
   "autoBackup.folderUnavailable": "The backup folder is unavailable. Please choose it again.",
-  "mobile.me.data.title": "Backup & import",
+  "mobile.me.data.title": "Local backup",
   "mobile.me.data.description":
-    "The JSON backup keeps daily totals, detailed entries, and historical goals; theme and settings are not included",
+    "No sign-in needed. The backup keeps daily totals, detailed entries, and historical goals; theme and settings are not included",
   "mobile.me.export.title": "Export backup",
   "mobile.me.export.description":
     "Generates JSON and shares it through the system to save or send to yourself",
@@ -445,6 +457,16 @@ export const enUS = {
     "See what is collected, which third parties are involved, and how to delete it",
   "mobile.me.privacy.policyAction": "View",
   "mobile.me.about.title": "About",
+  "mobile.settings.back": "Back",
+  "account.notSignedIn": "Not signed in",
+  "mobile.me.entry.account": "Account & sync",
+  "mobile.me.entry.backup": "Local backup",
+  "mobile.me.entry.appearance": "Appearance & language",
+  "mobile.me.entry.privacy": "Privacy & statistics",
+  "mobile.me.entry.about": "About & updates",
+  "mobile.me.entry.feedback": "Feedback",
+  "mobile.me.state.on": "On",
+  "mobile.me.state.off": "Off",
   "mobile.me.about.description":
     "A small tool that helps you build a healthy hydration habit. Based on your goal, it reminds you to drink at the right times and records every effort.",
   "mobile.me.about.version": "Current version",
@@ -1201,6 +1223,10 @@ export const enUS = {
   "settings.data.cloud.needAccount": "Create an account or sign in first.",
   "settings.data.cloud.error.generic": "Something went wrong. Please try again.",
   "settings.data.cloud.error.emailInUse": "This email is already in use. Please sign in instead.",
+
+  "account.signInHint": "Sign in with the same account on a new device to unlock Pro",
+  "account.proLocked": "Pro locked",
+  "account.unavailable": "Google sign-in is not available on this device",
   "settings.data.cloud.error.invalidCredentials": "Incorrect email or password.",
   "settings.data.cloud.error.weakPassword": "Password must be at least 6 characters.",
   "settings.data.cloud.error.invalidEmail": "Invalid email address.",

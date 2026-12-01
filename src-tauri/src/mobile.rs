@@ -803,5 +803,13 @@ pub async fn preview_drink_import(
     if picked.is_empty() {
         return Ok(None);
     }
-    data_backup::preview_backup_from_path(&app, PathBuf::from(picked))
+    let path = PathBuf::from(picked);
+    let (file_name, bytes) = data_backup::read_backup_file(&path)?;
+    if data_backup::is_encrypted_backup(&bytes) {
+        // 加密备份要靠口令解密，先记下文件位置，由前端问完口令再回来。
+        data_backup::remember_encrypted_pending(file_name, path);
+        return Err("backup_needs_passphrase".into());
+    }
+    data_backup::clear_encrypted_pending();
+    data_backup::preview_backup_from_bytes(&app, file_name, &bytes)
 }

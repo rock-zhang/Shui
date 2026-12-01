@@ -17,7 +17,7 @@
   "notification.test.body": "Voici à quoi ressembleront les rappels. Si vous voyez celle-ci, tout fonctionne.",
   "dialog.export_backup.title": "Sauvegarde des enregistrements de boissons",
   "dialog.import_backup.title": "Choisir une sauvegarde des boissons",
-  "dialog.backup_filter": "Sauvegarde JSON de Shui",
+  "dialog.backup_filter": "Sauvegarde Shui",
   "dialog.export_csv.title": "Exporter les enregistrements de boissons",
   "err.write_unavailable": "L'enregistrement des boissons est momentanément indisponible. Réessayez dans un instant.",
   "err.store_unavailable": "Les données de boisson sont temporairement indisponibles",

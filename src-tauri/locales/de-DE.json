@@ -17,7 +17,7 @@
   "notification.test.body": "So werden Erinnerungen erscheinen. Wenn Sie diese sehen, funktioniert alles.",
   "dialog.export_backup.title": "Backup der Trinkmeldungen",
   "dialog.import_backup.title": "Backup der Trinkmeldungen wählen",
-  "dialog.backup_filter": "Shui-JSON-Backup",
+  "dialog.backup_filter": "Shui-Backup",
   "dialog.export_csv.title": "Trinkmeldungen exportieren",
   "err.write_unavailable": "Der Trinkdaten-Speicher ist gerade belegt. Bitte kurz warten und erneut versuchen.",
   "err.store_unavailable": "Die Trinkdaten sind vorübergehend nicht verfügbar",

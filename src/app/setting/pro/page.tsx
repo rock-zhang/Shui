@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { trackFunnel } from "@/lib/analytics";
 
 /**
@@ -23,10 +23,7 @@ import { Button } from "@/components/ui/button";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { PRO_COMPARE_ROWS, proCompareKey } from "@/lib/pro-copy";
 import { useEntitlement } from "@/hooks/use-entitlement";
-import {
-  watchCloudIdentity,
-  type CloudIdentity,
-} from "@/lib/firebase/identity";
+import { useCloudAccount } from "@/hooks/use-cloud-account";
 
 const STORE_URL = "https://play.google.com/store/apps/details?id=com.shui.app";
 
@@ -171,14 +168,14 @@ export default function ProPage() {
  * 桌面端的账号与买断状态。
  *
  * 桌面不做应用内支付：这里只展示是否已通过同一 Google 账号读到 Play 买断。
- * 登录入口在「数据」页的云备份卡片，未登录时仍显示登录按钮。
+ * 未登录时当场给登录按钮——这张卡片先说「你还没解锁」，就必须同时给出
+ * 「怎么解锁」，让用户自己去别的页面找登录入口是断链。
  */
 function ProAccountStatus() {
   const { t } = useI18n();
   const { entitlement, loading } = useEntitlement();
-  const [identity, setIdentity] = useState<CloudIdentity | null>(null);
-
-  useEffect(() => watchCloudIdentity(setIdentity), []);
+  const { account, configured, googleAvailable, busy, failed, signIn } =
+    useCloudAccount();
 
   if (loading) return null;
 
@@ -194,10 +191,24 @@ function ProAccountStatus() {
         )}
         {t(unlocked ? "pro.account.unlocked" : "pro.account.locked")}
       </p>
-      {identity && !identity.anonymous && identity.email && (
+      {account?.email && (
         <p className="mt-1 break-all text-xs text-muted-foreground">
-          {t("settings.data.cloud.signedInAs", { email: identity.email })}
+          {t("settings.data.cloud.signedInAs", { email: account.email })}
         </p>
+      )}
+      {!account && configured && googleAvailable && (
+        <div className="mt-3">
+          <Button size="sm" disabled={busy} onClick={() => void signIn()}>
+            {busy
+              ? t("settings.data.cloud.working")
+              : t("settings.data.cloud.continueWithGoogle")}
+          </Button>
+          {failed && (
+            <p role="alert" className="mt-2 text-xs text-destructive">
+              {t("settings.data.cloud.error.google")}
+            </p>
+          )}
+        </div>
       )}
     </div>
   );

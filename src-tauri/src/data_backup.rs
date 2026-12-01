@@ -8,7 +8,7 @@ use std::{
     fs::{self, File, OpenOptions},
     hash::{Hash, Hasher},
     io::{Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
         Mutex,
@@ -25,6 +25,10 @@ const FORMAT: &str = "shui-drink-backup";
 const FORMAT_CLOUD: &str = "shui-cloud-backup";
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_NUMBER: u64 = 9_007_199_254_740_991;
+/// Android 加密备份（`.shui`）的信封格式标记，与明文备份的 [`FORMAT`] 区分。
+const ENCRYPTED_FORMAT: &str = "shui-auto-backup";
+/// 判断载体只看文件头：信封的 `format` 字段排在最前面，读 512 字节足够。
+const ENVELOPE_PROBE_BYTES: usize = 512;
 /// 云快照最多保留约 20 年的日期；防止异常数据把文档撑爆。
 const MAX_CLOUD_DAYS: usize = 20 * 366;
 type Days = BTreeMap<String, Value>;
@@ -111,6 +115,57 @@ impl Pending {
 
 static PENDING: Mutex<Option<Pending>> = Mutex::new(None);
 static SEQUENCE: AtomicU64 = AtomicU64::new(1);
+/// 用户选中了加密备份、但还没输入口令时的暂存位置。
+///
+/// 只存应用自己复制到缓存目录的那份副本，口令到手后交给 Android 侧解密，
+/// 进程内不留明文，也不会跨两次导入复用。
+static PENDING_ENCRYPTED: Mutex<Option<(String, PathBuf)>> = Mutex::new(None);
+
+/// 文件是不是 Android 加密备份（`.shui`）。
+///
+/// 只认 `format` 标记而不是「JSON 解析失败」来判定：解析失败既可能是加密，
+/// 也可能是文件损坏，混在一起就只能给用户一句没用的「格式不支持」。
+pub fn is_encrypted_backup(bytes: &[u8]) -> bool {
+    let marker = ENCRYPTED_FORMAT.as_bytes();
+    let head = &bytes[..bytes.len().min(ENVELOPE_PROBE_BYTES)];
+    head.windows(marker.len()).any(|window| window == marker)
+}
+
+/// 记下待解密的加密备份，等前端把口令送进来。
+#[cfg(target_os = "android")]
+pub fn remember_encrypted_pending(file_name: String, path: PathBuf) {
+    if let Ok(mut slot) = PENDING_ENCRYPTED.lock() {
+        *slot = Some((file_name, path));
+    }
+}
+
+/// 取走待解密的加密备份。
+///
+/// 用「读」而不是「取」：口令输错要能原地重试，不能逼用户重新挑一次文件。
+/// 真正清空在预览成功之后（[`clear_encrypted_pending`]）。
+#[cfg(target_os = "android")]
+pub fn peek_encrypted_pending() -> Option<(String, PathBuf)> {
+    PENDING_ENCRYPTED.lock().ok().and_then(|slot| slot.clone())
+}
+
+/// 清掉待解密的加密备份：用户取消、或改走普通导入时调用。
+pub fn clear_encrypted_pending() {
+    if let Ok(mut slot) = PENDING_ENCRYPTED.lock() {
+        *slot = None;
+    }
+}
+
+/// 读用户选中的备份文件，返回文件名与原始字节。
+///
+/// 加密与明文两条路都要先看内容才能分流，读取因此独立出来。
+pub fn read_backup_file(path: &Path) -> Result<(String, Vec<u8>), String> {
+    let file_name = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    Ok((file_name, read_limited(path)?))
+}
 
 pub fn init(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // Initialize before the timer or webviews access this Store. All drink
@@ -441,40 +496,39 @@ pub async fn export_drink_backup(app_handle: AppHandle) -> Result<Option<String>
 #[tauri::command]
 pub async fn preview_drink_import(app_handle: AppHandle) -> Result<Option<ImportPreview>, String> {
     *PENDING.lock().map_err(|_| t("err.import_state_unavailable"))? = None;
+    clear_encrypted_pending();
     let file = app_handle
         .dialog()
         .file()
         .set_title(crate::localization::t("dialog.import_backup.title"))
-        .add_filter(crate::localization::t("dialog.backup_filter"), &["json"])
+        // 同时允许选加密备份：桌面端解密不了，但能给出「去 Android 恢复」的明确指引，
+        // 比让用户在筛选器里找不到文件、或读到一句「不是有效的备份」要好。
+        .add_filter(crate::localization::t("dialog.backup_filter"), &["json", "shui"])
         .blocking_pick_file();
     let Some(file) = file else {
         return Ok(None);
     };
     let path = file.into_path().map_err(|e| e.to_string())?;
-    preview_backup_from_path(&app_handle, path)
-}
-
-/// 从指定路径预览导入。Android 用系统文件选择器拿到 content URI 后复制到
-/// 缓存目录，再复用这段校验 / 合并逻辑，避免两套数据口径。
-pub fn preview_backup_from_path(
-    app_handle: &AppHandle,
-    path: std::path::PathBuf,
-) -> Result<Option<ImportPreview>, String> {
-    let file_name = path
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned();
-    preview_backup_from_bytes(app_handle, file_name, &read_limited(&path)?)
+    let (file_name, bytes) = read_backup_file(&path)?;
+    // 派生密钥要 Android Keystore 参与（口令 → PBKDF2 → 本机密钥），桌面端没有这条路。
+    if is_encrypted_backup(&bytes) {
+        return Err("backup_encrypted_desktop".into());
+    }
+    preview_backup_from_bytes(&app_handle, file_name, &bytes)
 }
 
 /// 从内存字节预览导入。加密备份在 Android 侧解密后直接走这里，
 /// 避免把明文落到临时文件；普通 JSON 导入也复用同一段校验与合并逻辑。
+/// 明文与加密两种载体最终都在这里汇合，合并口径因此只有一份。
 pub fn preview_backup_from_bytes(
     app_handle: &AppHandle,
     file_name: String,
     bytes: &[u8],
 ) -> Result<Option<ImportPreview>, String> {
+    // 加密信封必须先解密；走到这里说明调用方漏了载体探测，不要让它误报成「格式不支持」。
+    if is_encrypted_backup(bytes) {
+        return Err("backup_encrypted".into());
+    }
     let backup = parse_backup(bytes)?;
     let (_, result) = {
         let _writer = WRITER.lock().map_err(|_| t("err.store_unavailable"))?;
@@ -910,6 +964,18 @@ mod tests {
         json!({ "schemaVersion": 1, "total": 900, "goal": 1500,
             "entries": [{ "amount": 100, "timestamp": "2026-10-22T01:00:00Z", "requestId": "manual:one" }],
             "revokedRequestIds": ["manual:revoked"] })
+    }
+
+    /// 加密备份与明文备份要能被分流，否则用户选到 .shui 只会得到一句
+    /// 「不是有效的备份」，根本不知道下一步该输口令。
+    #[test]
+    fn distinguishes_encrypted_envelope_from_plain_backup() {
+        let encrypted = br#"{"format":"shui-auto-backup","version":1,"kdf":"PBKDF2-HMAC-SHA256","iterations":210000,"salt":"c2FsdA==","nonce":"bm9uY2U=","data":"ZGF0YQ=="}"#;
+        assert!(is_encrypted_backup(encrypted));
+        assert!(!is_encrypted_backup(&encode(BTreeMap::new())));
+        // 损坏/截断的文件不该被误判成加密备份，仍走原来的解析报错路径。
+        assert!(!is_encrypted_backup(b"{\"format\":\"shui-drink"));
+        assert!(!is_encrypted_backup(b""));
     }
 
     fn backup(days: Days) -> Backup {

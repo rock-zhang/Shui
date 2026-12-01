@@ -214,10 +214,19 @@ export async function signInWithGoogleIdToken(idToken: string): Promise<void> {
       await linkWithCredential(user, credential);
       return;
     } catch (error) {
-      if (!isCredentialAlreadyInUse(error)) throw error;
+      if (!isCredentialAlreadyInUse(error)) {
+        // 打码：只输出错误码，不输出 token。
+        console.error(`[google] link failed code=${authErrorCode(error)}`);
+        throw error;
+      }
     }
   }
-  await signInWithCredential(instance, credential);
+  try {
+    await signInWithCredential(instance, credential);
+  } catch (error) {
+    console.error(`[google] signIn failed code=${authErrorCode(error)}`);
+    throw error;
+  }
 }
 
 /** 邮箱魔法链接需要公网落地页；未配置时调用方应隐藏入口。 */

@@ -142,7 +142,7 @@ export const ptBR = {
   "settings.nav.reminder": "Lembretes",
   "settings.nav.history": "Histórico",
   "settings.nav.shortcut": "Atalhos",
-  "settings.nav.data": "Backup e importação",
+  "settings.nav.data": "Dados e backup",
   "settings.nav.statistics": "Estatísticas",
   "settings.nav.about": "Sobre",
 
@@ -185,9 +185,15 @@ export const ptBR = {
   "settings.about.privacy": "Política de privacidade",
   "settings.about.privacyAction": "Ver",
 
-  "settings.data.title": "Backup e importação",
+  "settings.data.title": "Dados e backup",
   "settings.data.description":
-    "Salve e restaure registros de bebida, com suporte a totais diários antigos e registros detalhados.",
+    "Dois blocos por onde os dados ficam: em cima o que segue sua conta, embaixo o que você leva como arquivo.",
+  "settings.data.account.title": "Conta e sincronização",
+  "settings.data.account.description":
+    "Exige login ou pareamento. Os dados ficam na sua conta ou entre aparelhos, e um aparelho novo os recupera ao entrar.",
+  "settings.data.local.title": "Backup local",
+  "settings.data.local.description":
+    "Sem login. O arquivo exportado é seu: guarde ou importe em outro aparelho; só registros de bebida, sem tema nem configurações.",
   "settings.data.backup.title": "Fazer backup dos registros",
   "settings.data.backup.description":
     "O backup JSON guarda totais diários, horários das bebidas, metas históricas e informações de desfazer. Não inclui estatísticas de lembretes, configurações nem tema.",
@@ -199,6 +205,12 @@ export const ptBR = {
     "Escolha um arquivo JSON exportado por esta função (até 16 MB). Antes de confirmar, só checamos e mostramos a prévia. A importação adiciona só datas que faltam; datas existentes são puladas por inteiro, sem mesclar nem sobrescrever. CSV não é suportado.",
   "settings.data.import.choose": "Escolher arquivo de backup",
   "settings.data.import.canceled": "Seleção de arquivo cancelada.",
+  "settings.data.import.passphrase.title": "Este backup é criptografado",
+  "settings.data.import.passphrase.description":
+    "Digite a senha que você definiu no backup automático. Os registros só são lidos depois de descriptografados. A senha não é enviada e não pode ser recuperada se você esquecê-la.",
+  "settings.data.import.passphrase.confirm": "Descriptografar e visualizar",
+  "settings.data.import.encryptedDesktop":
+    "Este é um backup criptografado do Android (.shui). Restaure no Shui para Android — o app de desktop só lê backups JSON.",
   "settings.data.import.previewLabel": "Prévia da importação",
   "settings.data.import.range": "{from} a {to}",
   "settings.data.import.backupRecords": "Registros do backup",
@@ -425,9 +437,9 @@ export const ptBR = {
   "autoBackup.restore.wrongPassphrase": "Senha incorreta ou arquivo de backup danificado.",
   "autoBackup.enabled": "Ativado",
   "autoBackup.folderUnavailable": "A pasta de backup não está disponível. Escolha novamente.",
-  "mobile.me.data.title": "Backup e importação",
+  "mobile.me.data.title": "Backup local",
   "mobile.me.data.description":
-    "O backup JSON guarda totais diários, registros detalhados e metas históricas; não inclui tema nem configurações",
+    "Sem login. O backup guarda totais diários, registros detalhados e metas históricas; não inclui tema nem configurações",
   "mobile.me.export.title": "Exportar backup",
   "mobile.me.export.description":
     "Gera o JSON e compartilha pelo sistema para salvar ou enviar a você mesmo",
@@ -452,6 +464,16 @@ export const ptBR = {
     "Veja o que é coletado, quais terceiros participam e como excluir",
   "mobile.me.privacy.policyAction": "Ver",
   "mobile.me.about.title": "Sobre",
+  "mobile.settings.back": "Voltar",
+  "account.notSignedIn": "Não conectado",
+  "mobile.me.entry.account": "Conta e sincronização",
+  "mobile.me.entry.backup": "Backup local",
+  "mobile.me.entry.appearance": "Aparência e idioma",
+  "mobile.me.entry.privacy": "Privacidade e estatísticas",
+  "mobile.me.entry.about": "Sobre e atualizações",
+  "mobile.me.entry.feedback": "Feedback",
+  "mobile.me.state.on": "Ativado",
+  "mobile.me.state.off": "Desativado",
   "mobile.me.about.description":
     "Um pequeno app que ajuda você a criar o hábito de se hidratar bem. Com base na sua meta, lembra de beber nos horários certos e registra cada conquista.",
   "mobile.me.about.version": "Versão atual",
@@ -1258,6 +1280,10 @@ export const ptBR = {
   "settings.data.cloud.needAccount": "Crie uma conta ou entre primeiro.",
   "settings.data.cloud.error.generic": "Algo deu errado. Tente novamente.",
   "settings.data.cloud.error.emailInUse": "Este e-mail já está em uso. Entre em vez disso.",
+
+  "account.signInHint": "Entre com a mesma conta em outro aparelho para desbloquear o Pro",
+  "account.proLocked": "Pro bloqueado",
+  "account.unavailable": "O login com Google não está disponível neste aparelho",
   "settings.data.cloud.error.invalidCredentials": "E-mail ou senha incorretos.",
   "settings.data.cloud.error.weakPassword": "A senha precisa ter pelo menos 6 caracteres.",
   "settings.data.cloud.error.invalidEmail": "Endereço de e-mail inválido.",

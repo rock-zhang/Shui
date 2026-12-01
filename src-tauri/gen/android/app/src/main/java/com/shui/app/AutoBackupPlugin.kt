@@ -20,6 +20,7 @@ import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import org.json.JSONObject
+import java.io.File
 import java.security.KeyStore
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
@@ -52,6 +53,12 @@ internal class ReadBackupArgs {
 @InvokeArg
 internal class BackupNameArgs {
     lateinit var name: String
+}
+
+@InvokeArg
+internal class DecryptPathArgs {
+    lateinit var path: String
+    lateinit var passphrase: String
 }
 
 /**
@@ -287,21 +294,11 @@ class AutoBackupPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject("backup_unreadable")
                 return
             }
-            val envelope = JSONObject(String(bytes, Charsets.UTF_8))
-            if (envelope.optString("format") != FORMAT || envelope.optInt("version") != VERSION) {
+            val plaintext = try {
+                decryptEnvelopeBytes(bytes, args.passphrase)
+            } catch (error: BackupFormatError) {
                 invoke.reject("backup_invalid")
                 return
-            }
-            val salt = decode(envelope.getString("salt"))
-            val nonce = decode(envelope.getString("nonce"))
-            val ciphertext = decode(envelope.getString("data"))
-            val key = deriveKey(
-                args.passphrase,
-                salt,
-                envelope.optInt("iterations", ITERATIONS).coerceIn(100_000, 600_000)
-            )
-            val plaintext = try {
-                decryptEnvelope(ciphertext, nonce, key)
             } catch (error: Throwable) {
                 // GCM 认证失败统一当作口令错误，不区分文件损坏，避免泄露信息。
                 invoke.reject("wrong_passphrase")
@@ -312,6 +309,44 @@ class AutoBackupPlugin(private val activity: Activity) : Plugin(activity) {
             Log.w(TAG, "读取备份失败：${error.message}")
             invoke.reject("backup_unreadable")
         }
+    }
+
+    /**
+     * 解密任意一份经系统文件选择器拿到的加密备份。
+     *
+     * [readBackup] 只能读自动备份目录里的文件（换机或目录授权丢失就读不到），
+     * 这里认路径，所以微信、网盘、电脑传过来的 .shui 同样能恢复——
+     * 密钥靠口令现推，不依赖本机暂存的那份派生密钥。
+     */
+    @Command
+    fun decryptBackupPath(invoke: Invoke) {
+        val args = invoke.parseArgs(DecryptPathArgs::class.java)
+        val bytes = try {
+            val imports = File(activity.cacheDir, "imports").canonicalFile
+            val target = File(args.path).canonicalFile
+            // 只解密应用自己复制到缓存目录的副本，避免被当成任意文件读取器。
+            val outside = !target.path.startsWith(imports.path + File.separator)
+            if (outside || !target.isFile || target.length() > MAX_FILE_BYTES) {
+                invoke.reject("backup_invalid")
+                return
+            }
+            target.readBytes()
+        } catch (error: Throwable) {
+            Log.w(TAG, "读取待解密备份失败：${error.message}")
+            invoke.reject("backup_invalid")
+            return
+        }
+        val plaintext = try {
+            decryptEnvelopeBytes(bytes, args.passphrase)
+        } catch (error: BackupFormatError) {
+            invoke.reject("backup_invalid")
+            return
+        } catch (error: Throwable) {
+            // 与 readBackup 一致：GCM 认证失败一律当作口令错误，不区分文件损坏。
+            invoke.reject("wrong_passphrase")
+            return
+        }
+        invoke.resolve(JSObject().apply { put("plaintext", encode(plaintext)) })
     }
 
     @Command
@@ -375,6 +410,40 @@ class AutoBackupPlugin(private val activity: Activity) : Plugin(activity) {
     // ------------------------------------------------------------------
     // 加解密
     // ------------------------------------------------------------------
+
+    /** 信封结构不合法：不是 .shui、版本不认识，或字段缺失。 */
+    private class BackupFormatError : Exception()
+
+    /**
+     * 解一份加密信封。
+     *
+     * 信封自带 salt / nonce / iterations，密钥完全由口令推导——Keystore 只负责
+     * 在本机暂存派生结果，不参与解密，因此同一份 .shui 换台设备输对口径令就能解。
+     */
+    private fun decryptEnvelopeBytes(bytes: ByteArray, passphrase: String): ByteArray {
+        val envelope = try {
+            JSONObject(String(bytes, Charsets.UTF_8))
+        } catch (error: Throwable) {
+            throw BackupFormatError()
+        }
+        if (envelope.optString("format") != FORMAT || envelope.optInt("version") != VERSION) {
+            throw BackupFormatError()
+        }
+        val salt: ByteArray
+        val nonce: ByteArray
+        val ciphertext: ByteArray
+        val iterations: Int
+        try {
+            salt = decode(envelope.getString("salt"))
+            nonce = decode(envelope.getString("nonce"))
+            ciphertext = decode(envelope.getString("data"))
+            iterations = envelope.optInt("iterations", ITERATIONS).coerceIn(100_000, 600_000)
+        } catch (error: Throwable) {
+            throw BackupFormatError()
+        }
+        val key = deriveKey(passphrase, salt, iterations)
+        return decryptEnvelope(ciphertext, nonce, key)
+    }
 
     private fun encryptEnvelope(plaintext: ByteArray, key: SecretKey, salt: ByteArray): ByteArray {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")

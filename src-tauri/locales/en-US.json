@@ -17,7 +17,7 @@
   "notification.test.body": "This is how reminders will look. Seeing this means notifications are working.",
   "dialog.export_backup.title": "Back up drink records",
   "dialog.import_backup.title": "Choose a drink records backup",
-  "dialog.backup_filter": "Shui JSON backup",
+  "dialog.backup_filter": "Shui backup",
   "dialog.export_csv.title": "Export drink records",
   "err.write_unavailable": "Drink storage is busy. Try again shortly.",
   "err.store_unavailable": "Drink data is temporarily unavailable",

@@ -395,6 +395,7 @@ pub fn run() {
         auto_backup::auto_backup_disable,
         auto_backup::auto_backup_list,
         auto_backup::auto_backup_preview,
+        auto_backup::auto_backup_import_encrypted,
         auto_backup::auto_backup_delete,
         commands::get_app_runtime_info,
         #[cfg(feature = "sideload")]

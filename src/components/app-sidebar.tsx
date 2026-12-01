@@ -4,7 +4,6 @@ import {
   Settings,
   Info,
   Droplets,
-  MonitorSmartphone,
   Sparkles,
 } from "lucide-react";
 import { usePathname } from "next/navigation";
@@ -16,12 +15,14 @@ import { DatabaseBackup } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
+import { SidebarAccount } from "@/components/sidebar-account";
 import { usePlatform } from "@/hooks/use-platform";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { isProEdition } from "@/lib/edition";
@@ -29,21 +30,22 @@ import { useUpdate } from "@/components/update-provider";
 import { UpdateDot } from "@/components/ui/update-dot";
 
 /**
- * 免费桌面版没有同步实现，这里改成「升级 Pro」入口；
- * Pro 桌面版（NEXT_PUBLIC_EDITION=pro）继续指向真实同步页。
+ * 免费桌面版没有同步实现，这里放「升级 Pro」入口。
+ *
+ * Pro 版不再单列「同步」：多端同步和云备份同属「账号与同步」，
+ * 统一从「数据与备份」页进。同一个功能在 nav 和页面里各占一个入口，
+ * 用户会以为是两件事（这也是把云备份从「备份与导入」拆出来的同一条理由）。
  */
-const proEntry: { titleKey: MessageKey; url: string; icon: typeof Settings } =
+const proEntries: Array<{ titleKey: MessageKey; url: string; icon: typeof Settings }> =
   isProEdition
-    ? {
-        titleKey: "settings.nav.sync",
-        url: "/setting/sync/",
-        icon: MonitorSmartphone,
-      }
-    : {
-        titleKey: "settings.nav.pro",
-        url: "/setting/pro/",
-        icon: Sparkles,
-      };
+    ? []
+    : [
+        {
+          titleKey: "settings.nav.pro",
+          url: "/setting/pro/",
+          icon: Sparkles,
+        },
+      ];
 
 const items: Array<{ titleKey: MessageKey; url: string; icon: typeof Settings }> = [
   {
@@ -61,7 +63,7 @@ const items: Array<{ titleKey: MessageKey; url: string; icon: typeof Settings }>
     url: "/setting/history/",
     icon: Droplets,
   },
-  proEntry,
+  ...proEntries,
   {
     titleKey: "settings.nav.statistics",
     url: "/setting/statistics/",
@@ -117,6 +119,11 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
+      {/* 账号是全局状态（Pro 按 uid 解锁、云备份、多端同步都依赖它），
+          所以固定在底部常驻，不塞进任何一页里。 */}
+      <SidebarFooter>
+        <SidebarAccount />
+      </SidebarFooter>
     </Sidebar>
   );
 }

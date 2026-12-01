@@ -142,7 +142,7 @@ export const deDE = {
   "settings.nav.reminder": "Erinnerungen",
   "settings.nav.history": "Trinkverlauf",
   "settings.nav.shortcut": "Tastenkürzel",
-  "settings.nav.data": "Sichern & Import",
+  "settings.nav.data": "Daten & Sicherung",
   "settings.nav.statistics": "Statistiken",
   "settings.nav.about": "Über",
 
@@ -185,9 +185,15 @@ export const deDE = {
   "settings.about.privacy": "Datenschutzerklärung",
   "settings.about.privacyAction": "Ansehen",
 
-  "settings.data.title": "Sichern & Import",
+  "settings.data.title": "Daten & Sicherung",
   "settings.data.description":
-    "Trinkmeldungen sichern und wiederherstellen, mit Unterstützung für tägliche Gesamtmengen der alten Version und einzelne Einträge.",
+    "Zwei Blöcke nach Speicherort: oben, was dem Konto folgt; unten, was Sie als Datei mitnehmen können.",
+  "settings.data.account.title": "Konto & Synchronisierung",
+  "settings.data.account.description":
+    "Erfordert Anmeldung oder Kopplung. Die Daten liegen im Konto oder zwischen Geräten, ein neues Gerät holt sie per Anmeldung zurück.",
+  "settings.data.local.title": "Lokales Backup",
+  "settings.data.local.description":
+    "Ohne Anmeldung. Die exportierte Datei bleibt Ihre: aufbewahren oder auf einem anderen Gerät importieren; nur Trinkverlauf, ohne Thema und Einstellungen.",
   "settings.data.backup.title": "Trinkverlauf sichern",
   "settings.data.backup.description":
     "Das JSON-Backup enthält tägliche Gesamtmengen, Eintragszeiten, historische Ziele und Rückgängig-Infos. Es enthält keine Erinnerungsstatistiken, App-Einstellungen oder Themen.",
@@ -199,6 +205,12 @@ export const deDE = {
     "Wählen Sie eine mit dieser Funktion exportierte JSON-Datei (max. 16 MB). Bis zur Bestätigung wird nur geprüft und angezeigt. Der Import ergänzt nur fehlende Tage; vorhandene Tage werden vollständig übersprungen und nie zusammengeführt oder überschrieben. CSV-Import wird nicht unterstützt.",
   "settings.data.import.choose": "Backup-Datei wählen",
   "settings.data.import.canceled": "Dateiauswahl abgebrochen.",
+  "settings.data.import.passphrase.title": "Diese Sicherung ist verschlüsselt",
+  "settings.data.import.passphrase.description":
+    "Gib die Passphrase ein, die du für die automatische Sicherung festgelegt hast. Die Einträge werden erst nach dem Entschlüsseln gelesen. Die Passphrase wird nie hochgeladen und kann nicht wiederhergestellt werden.",
+  "settings.data.import.passphrase.confirm": "Entschlüsseln und prüfen",
+  "settings.data.import.encryptedDesktop":
+    "Das ist eine verschlüsselte Sicherung von Android (.shui). Stelle sie in Shui für Android wieder her – die Desktop-App liest nur JSON-Sicherungen.",
   "settings.data.import.previewLabel": "Import-Vorschau",
   "settings.data.import.range": "{from} bis {to}",
   "settings.data.import.backupRecords": "Backup-Einträge",
@@ -425,9 +437,9 @@ export const deDE = {
   "autoBackup.restore.wrongPassphrase": "Falsche Passphrase oder die Sicherungsdatei ist beschädigt.",
   "autoBackup.enabled": "Aktiv",
   "autoBackup.folderUnavailable": "Der Sicherungsordner ist nicht verfügbar. Bitte erneut wählen.",
-  "mobile.me.data.title": "Sichern & Import",
+  "mobile.me.data.title": "Lokales Backup",
   "mobile.me.data.description":
-    "Das JSON-Backup enthält tägliche Gesamtmengen, einzelne Einträge und historische Ziele; Thema und Einstellungen sind nicht enthalten",
+    "Ohne Anmeldung. Das Backup enthält tägliche Gesamtmengen, einzelne Einträge und historische Ziele; Thema und Einstellungen sind nicht enthalten",
   "mobile.me.export.title": "Backup exportieren",
   "mobile.me.export.description":
     "Erzeugt JSON und teilt es über das System, um es zu speichern oder an sich selbst zu senden",
@@ -452,6 +464,16 @@ export const deDE = {
     "Sehen Sie, was erfasst wird, welche Dritte beteiligt sind und wie man es löscht",
   "mobile.me.privacy.policyAction": "Ansehen",
   "mobile.me.about.title": "Über",
+  "mobile.settings.back": "Zurück",
+  "account.notSignedIn": "Nicht angemeldet",
+  "mobile.me.entry.account": "Konto & Sync",
+  "mobile.me.entry.backup": "Lokales Backup",
+  "mobile.me.entry.appearance": "Darstellung & Sprache",
+  "mobile.me.entry.privacy": "Privatsphäre & Statistik",
+  "mobile.me.entry.about": "Info & Updates",
+  "mobile.me.entry.feedback": "Feedback",
+  "mobile.me.state.on": "An",
+  "mobile.me.state.off": "Aus",
   "mobile.me.about.description":
     "Ein kleines Werkzeug, das Ihnen beim Aufbau gesunder Trinkgewohnheiten hilft. Nach Ihrem Ziel erinnert es Sie zur passenden Zeit ans Trinken und hält jede Anstrengung fest.",
   "mobile.me.about.version": "Aktuelle Version",
@@ -1209,6 +1231,10 @@ export const deDE = {
   "settings.data.cloud.needAccount": "Erstelle zuerst ein Konto oder melde dich an.",
   "settings.data.cloud.error.generic": "Etwas ist schiefgelaufen. Bitte versuche es erneut.",
   "settings.data.cloud.error.emailInUse": "Diese E-Mail wird bereits verwendet. Bitte melde dich an.",
+
+  "account.signInHint": "Mit demselben Konto auf einem anderen Gerät anmelden, um Pro freizuschalten",
+  "account.proLocked": "Pro nicht freigeschaltet",
+  "account.unavailable": "Google-Anmeldung ist auf diesem Gerät nicht verfügbar",
   "settings.data.cloud.error.invalidCredentials": "E-Mail oder Passwort ist falsch.",
   "settings.data.cloud.error.weakPassword": "Das Passwort muss mindestens 6 Zeichen haben.",
   "settings.data.cloud.error.invalidEmail": "Ungültige E-Mail-Adresse.",

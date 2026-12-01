@@ -17,7 +17,7 @@
   "notification.test.body": "Así se verán los recordatorios. Si ves esta, todo funciona.",
   "dialog.export_backup.title": "Copia de registros de bebida",
   "dialog.import_backup.title": "Elegir copia de registros de bebida",
-  "dialog.backup_filter": "Copia JSON de Shui",
+  "dialog.backup_filter": "Copia de Shui",
   "dialog.export_csv.title": "Exportar registros de bebida",
   "err.write_unavailable": "El almacenamiento de bebidas no está disponible. Inténtalo en breve.",
   "err.store_unavailable": "Los datos de bebida no están disponibles temporalmente",

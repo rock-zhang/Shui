@@ -143,7 +143,7 @@ export const frFR = {
   "settings.nav.reminder": "Rappels",
   "settings.nav.history": "Historique",
   "settings.nav.shortcut": "Raccourcis",
-  "settings.nav.data": "Sauvegarde et import",
+  "settings.nav.data": "Données et sauvegarde",
   "settings.nav.statistics": "Statistiques",
   "settings.nav.about": "À propos",
 
@@ -185,9 +185,15 @@ export const frFR = {
   "settings.about.privacy": "Politique de confidentialité",
   "settings.about.privacyAction": "Consulter",
 
-  "settings.data.title": "Sauvegarde et import",
+  "settings.data.title": "Données et sauvegarde",
   "settings.data.description":
-    "Enregistrez et restaurez vos boissons, avec prise en charge des anciens totaux journaliers et des entrées détaillées.",
+    "Deux blocs selon l'emplacement : en haut ce qui suit votre compte, en bas ce que vous emportez en fichier.",
+  "settings.data.account.title": "Compte et synchronisation",
+  "settings.data.account.description":
+    "Nécessite une connexion ou un appairage. Les données vivent dans votre compte ou entre appareils : un nouvel appareil les récupère en se connectant.",
+  "settings.data.local.title": "Sauvegarde locale",
+  "settings.data.local.description":
+    "Sans connexion. Le fichier exporté reste à vous : conservez-le ou importez-le sur un autre appareil ; historique de boissons uniquement, sans thème ni réglages.",
   "settings.data.backup.title": "Sauvegarder les boissons",
   "settings.data.backup.description":
     "La sauvegarde JSON conserve les totaux journaliers, les horaires, les objectifs passés et les informations d'annulation. Sans les statistiques de rappels, les réglages ni le thème.",
@@ -199,6 +205,12 @@ export const frFR = {
     "Choisissez un fichier JSON exporté par cette fonction (16 Mo max). Tout n'est que vérifié et prévisualisé jusqu'à confirmation. L'import n'ajoute que les jours manquants ; les jours existants sont ignorés en bloc, sans fusion ni écrasement. Le CSV n'est pas pris en charge.",
   "settings.data.import.choose": "Choisir un fichier de sauvegarde",
   "settings.data.import.canceled": "Sélection de fichier annulée.",
+  "settings.data.import.passphrase.title": "Cette sauvegarde est chiffrée",
+  "settings.data.import.passphrase.description":
+    "Saisissez la phrase secrète définie pour la sauvegarde automatique. Les entrées ne sont lues qu'après déchiffrement. La phrase n'est jamais envoyée et ne peut pas être récupérée.",
+  "settings.data.import.passphrase.confirm": "Déchiffrer et prévisualiser",
+  "settings.data.import.encryptedDesktop":
+    "Il s'agit d'une sauvegarde chiffrée d'Android (.shui). Restaurez-la avec Shui sur Android ; la version bureau ne lit que les sauvegardes JSON.",
   "settings.data.import.previewLabel": "Aperçu de l'import",
   "settings.data.import.range": "Du {from} au {to}",
   "settings.data.import.backupRecords": "Enregistrements de la sauvegarde",
@@ -420,9 +432,9 @@ export const frFR = {
   "autoBackup.restore.wrongPassphrase": "Phrase secrète incorrecte ou fichier de sauvegarde endommagé.",
   "autoBackup.enabled": "Activée",
   "autoBackup.folderUnavailable": "Le dossier de sauvegarde est indisponible. Veuillez le choisir à nouveau.",
-  "mobile.me.data.title": "Sauvegarde et import",
+  "mobile.me.data.title": "Sauvegarde locale",
   "mobile.me.data.description":
-    "La sauvegarde JSON conserve totaux journaliers, entrées détaillées et objectifs passés ; ni thème ni réglages",
+    "Sans connexion. La sauvegarde conserve totaux journaliers, entrées détaillées et objectifs passés ; ni thème ni réglages",
   "mobile.me.export.title": "Exporter la sauvegarde",
   "mobile.me.export.description":
     "Génère un JSON puis le partage via le système pour l'enregistrer ou vous l'envoyer",
@@ -447,6 +459,16 @@ export const frFR = {
     "Voir les données collectées, les services tiers impliqués et la suppression",
   "mobile.me.privacy.policyAction": "Consulter",
   "mobile.me.about.title": "À propos",
+  "mobile.settings.back": "Retour",
+  "account.notSignedIn": "Non connecté",
+  "mobile.me.entry.account": "Compte et synchro",
+  "mobile.me.entry.backup": "Sauvegarde locale",
+  "mobile.me.entry.appearance": "Apparence et langue",
+  "mobile.me.entry.privacy": "Confidentialité et statistiques",
+  "mobile.me.entry.about": "À propos et mises à jour",
+  "mobile.me.entry.feedback": "Vos retours",
+  "mobile.me.state.on": "Activé",
+  "mobile.me.state.off": "Désactivé",
   "mobile.me.about.description":
     "Un petit outil qui vous aide à bâtir une saine habitude d'hydratation. Selon votre objectif, il vous rappelle de boire au bon moment et consigne chaque effort.",
   "mobile.me.about.version": "Version actuelle",
@@ -1200,6 +1222,10 @@ export const frFR = {
   "settings.data.cloud.needAccount": "Créez d'abord un compte ou connectez-vous.",
   "settings.data.cloud.error.generic": "Une erreur s'est produite. Veuillez réessayer.",
   "settings.data.cloud.error.emailInUse": "Cet e-mail est déjà utilisé. Connectez-vous plutôt.",
+
+  "account.signInHint": "Connectez-vous avec le même compte sur un autre appareil pour débloquer Pro",
+  "account.proLocked": "Pro non débloqué",
+  "account.unavailable": "La connexion Google n'est pas disponible sur cet appareil",
   "settings.data.cloud.error.invalidCredentials": "E-mail ou mot de passe incorrect.",
   "settings.data.cloud.error.weakPassword": "Le mot de passe doit contenir au moins 6 caractères.",
   "settings.data.cloud.error.invalidEmail": "Adresse e-mail invalide.",

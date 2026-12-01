@@ -1,0 +1,107 @@
+"use client";
+
+/**
+ * 侧边栏底部的账号入口。
+ *
+ * 桌面端不做应用内支付，Pro 权益靠「登录同一 Google 账号」按 uid 解锁，
+ * 所以登录不是「备份功能的附属步骤」，而是全局状态。放在侧边栏底部：
+ * 永远可见（0 步），未登录时一步拉起授权，已登录时顺带回答「我解锁了没」。
+ *
+ * 未登录文案不给「登录 / 注册」这类空话——用户点它得有理由，
+ * 所以提示行直接写明登录换来什么（换设备解锁 Pro）。
+ */
+import Link from "next/link";
+import { ChevronRight } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
+import { useCloudAccount } from "@/hooks/use-cloud-account";
+import { useEntitlement } from "@/hooks/use-entitlement";
+import { cn } from "@/lib/utils";
+
+export function SidebarAccount() {
+  const { t } = useI18n();
+  const { ready, account, googleAvailable, googleChecked, configured, busy, failed, signIn } =
+    useCloudAccount();
+  const { entitlement, loading: entitlementLoading } = useEntitlement();
+
+  // 没配 Firebase 就没有账号体系，入口不该出现。
+  if (!configured) return null;
+  // 身份确定前占住高度：Firebase 恢复持久化用户是异步的，
+  // 先渲染按钮再跳成邮箱会让每次启动都闪一下。
+  if (!ready) return <div className="h-[54px]" aria-hidden="true" />;
+
+  if (!account) {
+    // 平台能力还没问出结论，先占位。这里若当成 false，会先闪一句
+    // 「当前平台不支持登录」再变成按钮——比空白更难解释。
+    if (!googleChecked) return <div className="h-[54px]" aria-hidden="true" />;
+    if (!googleAvailable) {
+      return (
+        <p className="px-2 text-[11px] leading-4 text-muted-foreground">
+          {t("account.unavailable")}
+        </p>
+      );
+    }
+    return (
+      <div>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void signIn()}
+          className="flex h-8 w-full items-center justify-center rounded-md border border-border px-2 text-xs font-medium transition-colors hover:bg-accent disabled:opacity-50"
+        >
+          {busy
+            ? t("settings.data.cloud.working")
+            : t("settings.data.cloud.continueWithGoogle")}
+        </button>
+        <p
+          className={cn(
+            "mt-1.5 px-1 text-[11px] leading-4",
+            failed ? "text-destructive" : "text-muted-foreground"
+          )}
+        >
+          {failed
+            ? t("settings.data.cloud.error.google")
+            : t("account.signInHint")}
+        </p>
+      </div>
+    );
+  }
+
+  const email = account.email ?? "";
+  // Gmail 的本地部分通常能认出人；邮箱缺失时退回首字母占位。
+  const initial = (email[0] ?? "?").toUpperCase();
+  const unlocked = entitlement.pro;
+
+  return (
+    <Link
+      href="/setting/data/"
+      title={email || t("settings.data.account.title")}
+      className="flex min-h-[54px] items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-accent"
+    >
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-medium text-primary">
+        {initial}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-xs leading-4">
+          {email || t("settings.data.account.title")}
+        </span>
+        <span
+          className={cn(
+            "block text-[11px] leading-4",
+            unlocked
+              ? "text-muted-foreground"
+              : "text-amber-600 dark:text-amber-500",
+            // 权益首帧恒为 free，加载完再刷新。占着位置但不可见，
+            // 否则每次启动都会先闪一行琥珀色的「Pro 未解锁」。
+            entitlementLoading && "invisible"
+          )}
+        >
+          {t(unlocked ? "pro.account.unlocked" : "account.proLocked")}
+        </span>
+      </span>
+      <ChevronRight
+        className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
+    </Link>
+  );
+}

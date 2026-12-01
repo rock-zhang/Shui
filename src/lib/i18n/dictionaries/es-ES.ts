@@ -140,7 +140,7 @@ export const esES = {
   "settings.nav.reminder": "Recordatorios",
   "settings.nav.history": "Historial",
   "settings.nav.shortcut": "Atajos",
-  "settings.nav.data": "Copia e importación",
+  "settings.nav.data": "Datos y copia",
   "settings.nav.statistics": "Estadísticas",
   "settings.nav.about": "Acerca de",
 
@@ -182,9 +182,15 @@ export const esES = {
   "settings.about.privacy": "Política de privacidad",
   "settings.about.privacyAction": "Ver",
 
-  "settings.data.title": "Copia e importación",
+  "settings.data.title": "Datos y copia",
   "settings.data.description":
-    "Guarda y restaura registros de bebida, con soporte de totales diarios antiguos y entradas detalladas.",
+    "Dos bloques según dónde viven los datos: arriba lo que sigue a tu cuenta, abajo lo que te llevas como archivo.",
+  "settings.data.account.title": "Cuenta y sincronización",
+  "settings.data.account.description":
+    "Requiere iniciar sesión o emparejar. Los datos viven en tu cuenta o entre dispositivos: uno nuevo los recupera al iniciar sesión.",
+  "settings.data.local.title": "Copia local",
+  "settings.data.local.description":
+    "Sin iniciar sesión. El archivo exportado es tuyo: guárdalo o impórtalo en otro dispositivo; solo registros de bebida, sin tema ni ajustes.",
   "settings.data.backup.title": "Copia de seguridad de registros",
   "settings.data.backup.description":
     "La copia JSON guarda totales diarios, horas de las entradas, objetivos históricos e información de deshacer. No incluye estadísticas de recordatorios, ajustes ni tema.",
@@ -196,6 +202,12 @@ export const esES = {
     "Elige un archivo JSON exportado por esta función (máx. 16 MB). Hasta que confirmes, solo se comprueba y previsualiza. La importación añade solo las fechas que faltan; las fechas existentes se saltan por completo y nunca se fusionan ni sobrescriben. No se admite importar CSV.",
   "settings.data.import.choose": "Elegir archivo de copia",
   "settings.data.import.canceled": "Selección de archivo cancelada.",
+  "settings.data.import.passphrase.title": "Esta copia está cifrada",
+  "settings.data.import.passphrase.description":
+    "Introduce la contraseña que configuraste para la copia automática. Los registros solo se leen tras descifrarlos. La contraseña no se sube y no se puede recuperar si la olvidas.",
+  "settings.data.import.passphrase.confirm": "Descifrar y previsualizar",
+  "settings.data.import.encryptedDesktop":
+    "Es una copia cifrada de Android (.shui). Restáurala con Shui para Android; la versión de escritorio solo lee copias JSON.",
   "settings.data.import.previewLabel": "Vista previa de la importación",
   "settings.data.import.range": "{from} a {to}",
   "settings.data.import.backupRecords": "Registros de la copia",
@@ -417,9 +429,9 @@ export const esES = {
   "autoBackup.restore.wrongPassphrase": "Contraseña incorrecta o archivo de copia dañado.",
   "autoBackup.enabled": "Activada",
   "autoBackup.folderUnavailable": "La carpeta de copia no está disponible. Vuelve a elegirla.",
-  "mobile.me.data.title": "Copia e importación",
+  "mobile.me.data.title": "Copia local",
   "mobile.me.data.description":
-    "La copia JSON guarda totales diarios, entradas detalladas y objetivos históricos; no incluye tema ni ajustes",
+    "Sin iniciar sesión. La copia guarda totales diarios, entradas detalladas y objetivos históricos; no incluye tema ni ajustes",
   "mobile.me.export.title": "Exportar copia",
   "mobile.me.export.description":
     "Genera un JSON y lo comparte por el sistema para guardarlo o enviártelo",
@@ -444,6 +456,16 @@ export const esES = {
     "Consulta qué se recopila, qué terceros intervienen y cómo eliminarlo",
   "mobile.me.privacy.policyAction": "Ver",
   "mobile.me.about.title": "Acerca de",
+  "mobile.settings.back": "Atrás",
+  "account.notSignedIn": "Sin iniciar sesión",
+  "mobile.me.entry.account": "Cuenta y sincronización",
+  "mobile.me.entry.backup": "Copia local",
+  "mobile.me.entry.appearance": "Apariencia e idioma",
+  "mobile.me.entry.privacy": "Privacidad y estadísticas",
+  "mobile.me.entry.about": "Acerca de y actualizaciones",
+  "mobile.me.entry.feedback": "Comentarios",
+  "mobile.me.state.on": "Activado",
+  "mobile.me.state.off": "Desactivado",
   "mobile.me.about.description":
     "Una pequeña herramienta que te ayuda a crear el hábito de una hidratación sana. Según tu objetivo, te recuerda beber a la hora adecuada y registra cada esfuerzo.",
   "mobile.me.about.version": "Versión actual",
@@ -1244,6 +1266,10 @@ export const esES = {
   "settings.data.cloud.needAccount": "Primero crea una cuenta o inicia sesión.",
   "settings.data.cloud.error.generic": "Algo salió mal. Inténtalo de nuevo.",
   "settings.data.cloud.error.emailInUse": "Este correo ya está en uso. Inicia sesión.",
+
+  "account.signInHint": "Inicia sesión con la misma cuenta en otro dispositivo para desbloquear Pro",
+  "account.proLocked": "Pro bloqueado",
+  "account.unavailable": "El inicio de sesión con Google no está disponible en este dispositivo",
   "settings.data.cloud.error.invalidCredentials": "Correo o contraseña incorrectos.",
   "settings.data.cloud.error.weakPassword": "La contraseña debe tener al menos 6 caracteres.",
   "settings.data.cloud.error.invalidEmail": "Dirección de correo no válida.",
