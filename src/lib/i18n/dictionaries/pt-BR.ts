@@ -833,6 +833,8 @@ export const ptBR = {
   "mobile.health.check.exact": "Alarmes precisos",
   "mobile.health.check.exactHint":
     "Desativado — lembretes programados podem atrasar 10 minutos ou mais",
+  "mobile.health.native.title": "Limites em segundo plano",
+  "mobile.health.native.hint": "Este sistema não tem um botão de início automático; apenas a otimização de bateria limita o segundo plano",
   "mobile.health.check.style": "Estilo da notificação",
   "mobile.health.style.hintOk": "Banner, som e vibração estão ativados",
   "mobile.health.style.banner": "Banner",

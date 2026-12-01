@@ -485,6 +485,8 @@ export function NotificationHealthCard() {
   }
 
   const rom = romFromHealth(health, locale);
+  /** 原生 Android（Pixel / Moto / Nothing / Sony 等）：没有独立的自启动与后台开关。 */
+  const nativeOs = rom.key === "native";
   // 品牌名可能有认不出来的时候，退回「本机系统」，路径本身仍然准确。
   const romBrand = t("mobile.health.rom.pathHint", {
     brand: rom.name ?? t("mobile.health.rom.genericBrand"),
@@ -648,6 +650,21 @@ export function NotificationHealthCard() {
         </div>
       ),
     },
+    // 原生 Android（Pixel / Moto / Nothing / Sony 等）没有独立的「自启动」与
+    // 「允许后台运行」开关：应用装完就能收 BOOT_COMPLETED，唯一的节能机制是
+    // Doze + App Standby，也就是后面那步电池优化。这里压成一行说明，避免用户
+    // 照着 MIUI 的路径去系统里找一个根本不存在的菜单。
+    ...(nativeOs
+      ? [
+          {
+            key: "nativeBackground",
+            title: t("mobile.health.native.title"),
+            ok: true,
+            optional: true,
+            hint: t("mobile.health.native.hint"),
+          } satisfies Step,
+        ]
+      : []),
     {
       key: "autostart",
       title: rom.autostartLabel,
@@ -762,13 +779,24 @@ export function NotificationHealthCard() {
     },
   ];
 
-  const failedCount = steps.filter(
+  /**
+   * native 档隐藏自启动与后台行为这两步（它们在本机不存在），计数、高亮与渲染
+   * 统一按这份过滤后的列表走，避免索引错位。
+   */
+  const visibleSteps = nativeOs
+    ? steps.filter((item) => item.key !== "autostart" && item.key !== "background")
+    : steps;
+
+  const failedCount = visibleSteps.filter(
     (item) => !item.ok && !item.manual && !item.optional
   ).length;
   // 高亮「当前该做的那一步」；可检测项都通过后，高亮第一个仍需人工确认的项。
-  const firstFailed = steps.findIndex((item) => !item.ok && !item.manual);
+  // optional 项（电池白名单）不算失败，否则它会长期占住高亮位并显得像告警。
+  const firstFailed = visibleSteps.findIndex(
+    (item) => !item.ok && !item.manual && !item.optional
+  );
   const currentIndex =
-    firstFailed >= 0 ? firstFailed : steps.findIndex((item) => item.manual);
+    firstFailed >= 0 ? firstFailed : visibleSteps.findIndex((item) => item.manual);
 
   // 排期已过期很久仍没动静——比任何配置项都说明问题，必须顶到最前面。
   const overdueSeconds =
@@ -830,7 +858,7 @@ export function NotificationHealthCard() {
           </span>
         </div>
         <div className="divide-y divide-border/50">
-          {steps.map((step, index) => {
+          {visibleSteps.map((step, index) => {
             const isCurrent = index === currentIndex;
             return (
               <div

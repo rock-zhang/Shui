@@ -736,6 +736,8 @@ export const koKR = {
   "mobile.health.check.permissionHint": "시스템이 Shui 알림을 허용하지 않으면 모든 알림이 조용히 버려져요",
   "mobile.health.check.exact": "정확한 알람",
   "mobile.health.check.exactHint": "꺼져 있으면 예정된 알림이 십몇 분 이상 밀릴 수 있어요",
+  "mobile.health.native.title": "백그라운드 제한",
+  "mobile.health.native.hint": "이 기기에는 별도의 자동 실행 스위치가 없고, 배터리 최적화만 백그라운드를 제한합니다",
   "mobile.health.check.style": "알림 스타일",
   "mobile.health.style.hintOk": "배너, 벨소리, 진동이 모두 켜져 있어요",
   "mobile.health.style.banner": "배너",

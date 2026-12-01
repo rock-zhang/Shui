@@ -792,6 +792,8 @@ export const enUS = {
   "mobile.health.check.permissionHint": "Shui isn't allowed to send notifications, so all reminders are silently discarded",
   "mobile.health.check.exact": "Exact alarms",
   "mobile.health.check.exactHint": "Off — timed reminders may be delayed by 10+ minutes or more",
+  "mobile.health.native.title": "Background limits",
+  "mobile.health.native.hint": "This system has no separate auto-start switch; only battery optimization limits background",
   "mobile.health.check.style": "Notification style",
   "mobile.health.style.hintOk": "Banner, ringtone and vibration are all on",
   "mobile.health.style.banner": "Banner",

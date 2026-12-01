@@ -819,6 +819,8 @@ export const esES = {
   "mobile.health.check.exact": "Alarmas exactas",
   "mobile.health.check.exactHint":
     "Apagado: los recordatorios pueden retrasarse 10 minutos o más",
+  "mobile.health.native.title": "Límites en segundo plano",
+  "mobile.health.native.hint": "Este sistema no tiene un interruptor de inicio automático; solo la optimización de batería limita el segundo plano",
   "mobile.health.check.style": "Estilo de notificación",
   "mobile.health.style.hintOk": "Banner, tono y vibración están activados",
   "mobile.health.style.banner": "Banner",

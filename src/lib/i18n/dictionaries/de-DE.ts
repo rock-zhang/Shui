@@ -802,6 +802,8 @@ export const deDE = {
   "mobile.health.check.permissionHint": "Shui darf keine Benachrichtigungen senden, alle Erinnerungen werden still verworfen",
   "mobile.health.check.exact": "Exakte Alarme",
   "mobile.health.check.exactHint": "Aus — getaktete Erinnerungen können sich um 10 Minuten oder mehr verzögern",
+  "mobile.health.native.title": "Hintergrundlimits",
+  "mobile.health.native.hint": "Dieses System hat keinen eigenen Autostart-Schalter; nur die Akku-Optimierung begrenzt den Hintergrund",
   "mobile.health.check.style": "Benachrichtigungsstil",
   "mobile.health.style.hintOk": "Banner, Klingelton und Vibration sind alle aktiv",
   "mobile.health.style.banner": "Banner",

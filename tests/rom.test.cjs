@@ -63,3 +63,20 @@ test('language switch keeps identity and domestic flag', () => {
   assert.equal(unknown.domestic, false);
   assert.equal(unknown.name, null);
 });
+
+test('native Android brands get the native profile, others stay unknown', () => {
+  // 这些 ROM 不叠自己的应用级开关，体检卡与引导据此跳过「自启动 / 后台」两步。
+  for (const brand of ['Google', 'motorola', 'Nothing', 'Sony', 'HMD Global', 'Fairphone']) {
+    const profile = api.romProfile(brand, null, 'en-US');
+    assert.equal(profile.key, 'native', brand);
+    assert.equal(profile.domestic, false, brand);
+  }
+
+  // 认不出就还是 unknown：Tecno / Infinix 这类其实有自启动管理，
+  // 误判成 native 会让真正需要设置的用户看不到入口。
+  for (const brand of ['Tecno', 'Infinix', 'Itel', 'Wiko']) {
+    const profile = api.romProfile(brand, null, 'en-US');
+    assert.equal(profile.key, 'unknown', brand);
+    assert.equal(profile.domestic, false, brand);
+  }
+});
