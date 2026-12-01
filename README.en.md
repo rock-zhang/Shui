@@ -43,9 +43,9 @@ A cross-platform water reminder app for macOS / Windows / Linux / Android — fu
   - JSON backups preserve daily totals, historical goals, individual entries and revoked request IDs
   - Preview before importing; confirmation only adds missing dates without overwriting existing days
   - Repeated imports do not accumulate totals; failed saves can be retried
-- 🔄 Cross-device sync (optional, [product design](docs/cross-device-sync-prd.md))
+- 🔄 Cross-device sync (optional; the free edition syncs today's progress only)
   - One computer and one phone, connected with an 8-character pairing code — no account required
-  - Drink records, reminder settings and theme sync both ways; only one device owns reminders at a time, so you never get double alerts
+  - Once paired you can see the combined total for today and each device's online state; syncing history, reminder settings and theme is a Pro capability
   - Off by default; with sync off, data stays on your device, logging works offline, and changes sync automatically once you reconnect
 
 ## 🖥 Application Interface
@@ -107,7 +107,7 @@ sudo xattr -r -d com.apple.quarantine /Applications/Shui.app
 
 The Android build ships as a standalone app. It shares the same drink data with the desktop build, while reminders, notifications, system bars and other native capabilities are reimplemented.
 
-Feature mapping, system-bar theming, the background reminder pipeline, and the **full APK / AAB production build flow** (release keystore, signing configuration, versionCode derivation, signature verification, CI, troubleshooting) all live in **[README-ANDROID.en.md](README-ANDROID.en.md)**.
+Feature mapping, system-bar theming and the background reminder pipeline are covered by the source; the sideload APK build and release flow lives in [docs/release.md](docs/release.md).
 
 ## 🛣 Development Roadmap
 
