@@ -135,7 +135,7 @@ export const koKR = {
   "settings.nav.reminder": "알림",
   "settings.nav.history": "음수 기록",
   "settings.nav.shortcut": "단축키",
-  "settings.nav.data": "백업과 가져오기",
+  "settings.nav.data": "데이터와 백업",
   "settings.nav.statistics": "통계",
   "settings.nav.about": "정보",
 
@@ -174,9 +174,15 @@ export const koKR = {
   "settings.about.privacy": "개인정보 처리방침",
   "settings.about.privacyAction": "보기",
 
-  "settings.data.title": "백업과 가져오기",
+  "settings.data.title": "데이터와 백업",
   "settings.data.description":
-    "음수 기록을 저장하고 복원해요. 이전 버전의 일별 총량과 새 버전의 항목별 기록을 모두 지원해요.",
+    "데이터가 어디에 있는지로 나눈 두 블록이에요. 위는 계정을 따라가는 것, 아래는 파일로 직접 챙길 수 있는 것이에요.",
+  "settings.data.account.title": "계정과 동기화",
+  "settings.data.account.description":
+    "로그인이나 페어링이 필요해요. 데이터가 계정이나 기기 사이에 있어 새 기기에서 로그인하면 찾을 수 있어요.",
+  "settings.data.local.title": "로컬 백업",
+  "settings.data.local.description":
+    "로그인 없이 쓸 수 있어요. 내보낸 파일은 직접 보관하거나 다른 기기에서 가져올 수 있어요. 음수 기록만 담기고 테마와 설정은 빠져요.",
   "settings.data.backup.title": "음수 기록 백업",
   "settings.data.backup.description":
     "JSON 백업에는 일별 총량, 기록 시간, 과거 목표, 되돌리기 정보가 담겨요. 알림 통계, 앱 설정, 테마는 포함되지 않아요.",
@@ -188,6 +194,12 @@ export const koKR = {
     "이 기능에서 내보낸 JSON 파일(최대 16 MB)을 선택해요. 확인 전까지는 검사와 미리보기만 해요. 가져오기는 없는 날짜만 추가하고, 이미 있는 날짜는 하루 전체를 건너뛰며 합산하거나 덮어쓰지 않아요. CSV는 가져오기를 지원하지 않아요.",
   "settings.data.import.choose": "백업 파일 선택",
   "settings.data.import.canceled": "파일 선택을 취소했어요.",
+  "settings.data.import.passphrase.title": "암호화된 백업이에요",
+  "settings.data.import.passphrase.description":
+    "자동 백업 때 설정한 비밀번호를 입력하세요. 복호화한 뒤에야 기록을 읽습니다. 비밀번호는 전송되지 않으며 잊으면 복구할 수 없어요.",
+  "settings.data.import.passphrase.confirm": "복호화하고 미리보기",
+  "settings.data.import.encryptedDesktop":
+    "Android용 암호화 백업(.shui)이에요. Shui Android 앱에서 복원하세요. 데스크톱 앱은 JSON 백업만 읽을 수 있어요.",
   "settings.data.import.previewLabel": "가져오기 미리보기",
   "settings.data.import.range": "{from} ~ {to}",
   "settings.data.import.backupRecords": "백업 기록",
@@ -388,9 +400,9 @@ export const koKR = {
   "autoBackup.restore.wrongPassphrase": "암호가 틀렸거나 백업 파일이 손상되었습니다.",
   "autoBackup.enabled": "켜짐",
   "autoBackup.folderUnavailable": "백업 폴더를 사용할 수 없습니다. 다시 선택해 주세요.",
-  "mobile.me.data.title": "백업과 가져오기",
+  "mobile.me.data.title": "로컬 백업",
   "mobile.me.data.description":
-    "JSON 백업에는 일별 총량, 항목별 기록, 과거 목표가 담겨요. 테마와 설정은 제외돼요",
+    "로그인 없이 쓸 수 있어요. 백업에는 일별 총량, 항목별 기록, 과거 목표가 담기고 테마와 설정은 제외돼요",
   "mobile.me.export.title": "백업 내보내기",
   "mobile.me.export.description":
     "JSON을 만든 뒤 시스템 공유로 파일 앱에 저장하거나 나에게 보낼 수 있어요",
@@ -415,6 +427,16 @@ export const koKR = {
     "데이터 수집 범위, 제3자 서비스, 삭제 방법을 확인해요",
   "mobile.me.privacy.policyAction": "보기",
   "mobile.me.about.title": "정보",
+  "mobile.settings.back": "뒤로",
+  "account.notSignedIn": "로그인 안 됨",
+  "mobile.me.entry.account": "계정 및 동기화",
+  "mobile.me.entry.backup": "로컬 백업",
+  "mobile.me.entry.appearance": "화면과 언어",
+  "mobile.me.entry.privacy": "개인정보 및 통계",
+  "mobile.me.entry.about": "정보 및 업데이트",
+  "mobile.me.entry.feedback": "피드백",
+  "mobile.me.state.on": "켜짐",
+  "mobile.me.state.off": "꺼짐",
   "mobile.me.about.description":
     "건강한 수분 보충 습관을 만들도록 돕는 작은 도구예요. 설정한 목표에 맞춰 적절한 시간에 물 마시기를 알려드리고 매번의 꾸준함을 기록해요.",
   "mobile.me.about.version": "현재 버전",
@@ -1130,6 +1152,10 @@ export const koKR = {
   "settings.data.cloud.needAccount": "먼저 계정을 만들거나 로그인하세요.",
   "settings.data.cloud.error.generic": "작업에 실패했습니다. 다시 시도하세요.",
   "settings.data.cloud.error.emailInUse": "이미 사용 중인 이메일입니다. 로그인하세요.",
+
+  "account.signInHint": "다른 기기에서 같은 계정으로 로그인하면 Pro가 열려요",
+  "account.proLocked": "Pro 잠김",
+  "account.unavailable": "이 기기에서는 Google 로그인을 쓸 수 없어요",
   "settings.data.cloud.error.invalidCredentials": "이메일 또는 비밀번호가 올바르지 않습니다.",
   "settings.data.cloud.error.weakPassword": "비밀번호는 6자 이상이어야 합니다.",
   "settings.data.cloud.error.invalidEmail": "이메일 형식이 올바르지 않습니다.",

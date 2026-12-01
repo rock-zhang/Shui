@@ -17,7 +17,7 @@
   "notification.test.body": "之後提醒會以這個形式出現，看到這一條表示傳送正常",
   "dialog.export_backup.title": "備份飲水紀錄",
   "dialog.import_backup.title": "選擇飲水紀錄備份",
-  "dialog.backup_filter": "Shui JSON 備份",
+  "dialog.backup_filter": "Shui 備份",
   "dialog.export_csv.title": "匯出飲水紀錄",
   "err.write_unavailable": "飲水寫入暫不可用",
   "err.store_unavailable": "飲水資料暫不可用",

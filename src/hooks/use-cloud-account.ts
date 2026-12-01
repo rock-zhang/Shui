@@ -1,0 +1,205 @@
+"use client";
+
+/**
+ * 账号状态的唯一入口。
+ *
+ * 登录动作原先只存在于云备份卡片内部，Pro 解锁页和侧边栏只能「引用」它、
+ * 不能「发起」它——于是桌面端登录要三层点击，Pro 页摆着「未解锁」却没有按钮。
+ * 这里把身份、Google 可登录性、登录/退出收敛成一处，UI 只负责展示。
+ *
+ * 用模块级 store + useSyncExternalStore，而不是每个组件各自 useState：
+ * 侧边栏、云备份卡、Pro 页三处同时挂载时，Firebase 的 auth 监听只应注册一次；
+ * 更要紧的是 `busy` / `failed` 必须共享——从侧边栏登录时，云备份卡上的
+ * 「使用 Google 继续」也该同时置灰，否则用户会点第二次。
+ */
+import { useSyncExternalStore } from "react";
+import {
+  isCloudConfigured,
+  signInWithGoogleIdToken,
+  signOutCloudAccount,
+  watchCloudIdentity,
+  type CloudIdentity,
+} from "@/lib/firebase/identity";
+import {
+  googleLastAudience,
+  googleSignInAvailable,
+  googleWebClientId,
+  requestGoogleIdToken,
+} from "@/lib/firebase/google";
+
+interface Snapshot {
+  identity: CloudIdentity | null;
+  ready: boolean;
+  googleAvailable: boolean;
+  /** `googleAvailable` 是否已有结论。未确定时不能当成 false 渲染「不支持登录」。 */
+  googleChecked: boolean;
+  busy: boolean;
+  failed: boolean;
+  /** 失败原因（Firebase error code + id_token aud），供界面上给出可诊断的提示。 */
+  errorDetail: string | null;
+}
+
+const INITIAL: Snapshot = {
+  identity: null,
+  ready: false,
+  googleAvailable: false,
+  googleChecked: false,
+  busy: false,
+  failed: false,
+  errorDetail: null,
+};
+
+let current: Snapshot = INITIAL;
+const listeners = new Set<() => void>();
+let teardown: (() => void) | null = null;
+/** 登录/退出期间吞掉重复点击；放在 store 里才是全局互斥。 */
+let inflightSignIn: Promise<void> | null = null;
+let signingOut = false;
+
+function publish(patch: Partial<Snapshot>) {
+  current = { ...current, ...patch };
+  for (const listener of listeners) listener();
+}
+
+function start() {
+  if (teardown) return;
+  const unsubscribe = watchCloudIdentity((identity) =>
+    publish({ identity, ready: true })
+  );
+  let cancelled = false;
+  void googleSignInAvailable()
+    .then((available) => {
+      if (!cancelled) publish({ googleAvailable: available, googleChecked: true });
+    })
+    .catch(() => {
+      if (!cancelled) publish({ googleChecked: true });
+    });
+  teardown = () => {
+    cancelled = true;
+    unsubscribe();
+    teardown = null;
+  };
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  start();
+  return () => {
+    listeners.delete(listener);
+    // 最后一个消费者离场才断开监听；重新挂载时 start() 会再注册，
+    // 且保留上一轮的 identity / ready，避免回退到「加载中」闪一下。
+    if (listeners.size === 0) teardown?.();
+  };
+}
+
+const getSnapshot = () => current;
+const getServerSnapshot = () => INITIAL;
+
+/** 用户关掉账号选择器不是错误，不该在任何界面上红一行字。 */
+function isCancellation(error: unknown) {
+  return (error instanceof Error ? error.message : String(error)) ===
+    "google_cancelled";
+}
+
+/**
+ * 登录一次。失败直接抛出，由调用方决定怎么表达。
+ *
+ * 用「保存 Promise」而不是布尔锁：购买流程必须等这次登录真正结束才能继续，
+ * 直接 return 会让它拿着匿名 uid 去买，买了就跟账号绑不上。
+ */
+export async function ensureSignedIn(): Promise<void> {
+  if (inflightSignIn) return inflightSignIn;
+  const task = (async () => {
+    publish({ busy: true, failed: false, errorDetail: null });
+    try {
+      const idToken = await requestGoogleIdToken();
+      await signInWithGoogleIdToken(idToken);
+    } catch (error) {
+      if (!isCancellation(error)) {
+        const code =
+          (error as { code?: string } | null)?.code ??
+          (error instanceof Error ? error.message : String(error));
+        publish({
+          failed: true,
+          errorDetail: `${code} | aud=${googleLastAudience() || "-"} | cid=${googleWebClientId() || "-"}`,
+        });
+      }
+      throw error;
+    } finally {
+      publish({ busy: false });
+    }
+  })();
+  inflightSignIn = task.finally(() => {
+    inflightSignIn = null;
+  });
+  return inflightSignIn;
+}
+
+/** UI 用的登录：错误落到 store 的 `failed` 上，不往调用方抛。 */
+export async function signInWithGoogle(): Promise<void> {
+  try {
+    await ensureSignedIn();
+  } catch {
+    // 交由 failed 渲染；取消登录连 failed 都不置位。
+  }
+}
+
+/**
+ * 退出登录。失败向上抛，由调用方决定文案——卡片自己有错误映射表，
+ * 侧边栏不展示退出错误，两者对同一个错误的处理并不相同。
+ */
+export async function signOutOfGoogle(): Promise<void> {
+  if (signingOut) return;
+  signingOut = true;
+  publish({ busy: true });
+  try {
+    // 登录还没结束就点退出，等它落地再退，避免两个认证动作互相覆盖。
+    if (inflightSignIn) await inflightSignIn.catch(() => {});
+    // 退出后会立刻补一个匿名身份，跨端与权益链路不断。
+    await signOutCloudAccount();
+  } finally {
+    signingOut = false;
+    publish({ busy: false });
+  }
+}
+
+export interface CloudAccountState {
+  /** 原始身份，可能是匿名账号。 */
+  identity: CloudIdentity | null;
+  /** 真账号；未登录或仍是匿名时是 null。 */
+  account: CloudIdentity | null;
+  /** 身份是否已确定。Firebase 恢复持久化用户是异步的，不能挂载时直接读 currentUser。 */
+  ready: boolean;
+  /** 本机是否具备 Google 登录能力（桌面走系统浏览器 + 127.0.0.1 回环）。 */
+  googleAvailable: boolean;
+  /** 上面那个结论是否已得出。false 时才该显示「当前平台不支持登录」。 */
+  googleChecked: boolean;
+  /** Firebase 是否配置齐全；没配就完全没有账号体系，UI 不该出现入口。 */
+  configured: boolean;
+  busy: boolean;
+  /** Google 登录失败。用户主动取消账号选择器不算失败。 */
+  failed: boolean;
+  /** 失败时的可诊断信息（Firebase error code + aud + client id）。 */
+  errorDetail: string | null;
+  signIn: () => Promise<void>;
+  signOut: () => Promise<void>;
+}
+
+export function useCloudAccount(): CloudAccountState {
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const { identity } = snapshot;
+
+  return {
+    identity,
+    account: identity && !identity.anonymous ? identity : null,
+    ready: snapshot.ready,
+    googleAvailable: snapshot.googleAvailable,
+    googleChecked: snapshot.googleChecked,
+    configured: isCloudConfigured(),
+    busy: snapshot.busy,
+    failed: snapshot.failed,
+    errorDetail: snapshot.errorDetail,
+    signIn: signInWithGoogle,
+    signOut: signOutOfGoogle,
+  };
+}

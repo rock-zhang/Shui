@@ -138,7 +138,7 @@ export const jaJP = {
   "settings.nav.reminder": "リマインダー",
   "settings.nav.history": "飲水履歴",
   "settings.nav.shortcut": "ショートカット",
-  "settings.nav.data": "バックアップとインポート",
+  "settings.nav.data": "データとバックアップ",
   "settings.nav.statistics": "統計",
   "settings.nav.about": "情報",
 
@@ -180,9 +180,15 @@ export const jaJP = {
   "settings.about.privacy": "プライバシーポリシー",
   "settings.about.privacyAction": "表示",
 
-  "settings.data.title": "バックアップとインポート",
+  "settings.data.title": "データとバックアップ",
   "settings.data.description":
-    "飲水記録の保存と復元。旧形式の 1 日合計と新形式の明細に対応しています。",
+    "データの保存先で分けた 2 つのブロックです。上はアカウントに紐づくもの、下はファイルとして持ち出せるものです。",
+  "settings.data.account.title": "アカウントと同期",
+  "settings.data.account.description":
+    "ログインまたはペアリングが必要です。データはアカウント内か端末間にあり、新しい端末でもログインすれば戻せます。",
+  "settings.data.local.title": "ローカルバックアップ",
+  "settings.data.local.description":
+    "ログイン不要。書き出したファイルは自分で保管でき、別の端末で読み込めます。飲水記録のみで、テーマと設定は含まれません。",
   "settings.data.backup.title": "飲水記録をバックアップ",
   "settings.data.backup.description":
     "JSON バックアップには 1 日の合計、記録時刻、過去の目標、取り消し情報が含まれます。リマインダー統計、アプリ設定、テーマは含まれません。",
@@ -194,6 +200,12 @@ export const jaJP = {
     "この機能が書き出した JSON ファイル（最大 16 MB）を選択してください。確定までは確認とプレビューのみを行います。インポートは不足している日のみを追加し、既存の日は丸ごとスキップします。加算や上書きはしません。CSV はインポートに対応していません。",
   "settings.data.import.choose": "バックアップファイルを選択",
   "settings.data.import.canceled": "ファイルの選択をキャンセルしました。",
+  "settings.data.import.passphrase.title": "これは暗号化バックアップです",
+  "settings.data.import.passphrase.description":
+    "自動バックアップで設定したパスワードを入力してください。復号してから記録を読み込みます。パスワードは送信されず、忘れると復元できません。",
+  "settings.data.import.passphrase.confirm": "復号してプレビュー",
+  "settings.data.import.encryptedDesktop":
+    "Android 版の暗号化バックアップ（.shui）です。Shui Android 版の「インポート」で復元してください。デスクトップ版は JSON バックアップのみ読み込めます。",
   "settings.data.import.previewLabel": "インポートプレビュー",
   "settings.data.import.range": "{from} 〜 {to}",
   "settings.data.import.backupRecords": "バックアップ記録",
@@ -401,9 +413,9 @@ export const jaJP = {
   "autoBackup.restore.wrongPassphrase": "パスフレーズが違うか、バックアップファイルが破損しています。",
   "autoBackup.enabled": "有効",
   "autoBackup.folderUnavailable": "バックアップフォルダーを利用できません。もう一度選択してください。",
-  "mobile.me.data.title": "バックアップとインポート",
+  "mobile.me.data.title": "ローカルバックアップ",
   "mobile.me.data.description":
-    "JSON バックアップには 1 日の合計、明細、過去の目標が含まれます。テーマと設定は含まれません",
+    "ログイン不要。バックアップには 1 日の合計、明細、過去の目標が含まれます。テーマと設定は含まれません",
   "mobile.me.export.title": "バックアップを書き出す",
   "mobile.me.export.description":
     "JSON を生成し、システム共有からファイルアプリに保存するか、自分宛てに送れます",
@@ -428,6 +440,16 @@ export const jaJP = {
     "データの収集範囲、関わる第三者サービス、削除方法を確認できます",
   "mobile.me.privacy.policyAction": "表示",
   "mobile.me.about.title": "このアプリについて",
+  "mobile.settings.back": "戻る",
+  "account.notSignedIn": "未ログイン",
+  "mobile.me.entry.account": "アカウントと同期",
+  "mobile.me.entry.backup": "ローカルバックアップ",
+  "mobile.me.entry.appearance": "外観と言語",
+  "mobile.me.entry.privacy": "プライバシーと統計",
+  "mobile.me.entry.about": "アプリ情報と更新",
+  "mobile.me.entry.feedback": "フィードバック",
+  "mobile.me.state.on": "オン",
+  "mobile.me.state.off": "オフ",
   "mobile.me.about.description":
     "健康的な水分補給の習慣づくりをサポートする小さなツールです。設定した目標に合わせて適切なタイミングで飲水を促し、毎日の頑張りを記録します。",
   "mobile.me.about.version": "現在のバージョン",
@@ -1153,6 +1175,10 @@ export const jaJP = {
   "settings.data.cloud.needAccount": "先にアカウントを作成するかログインしてください。",
   "settings.data.cloud.error.generic": "操作に失敗しました。もう一度お試しください。",
   "settings.data.cloud.error.emailInUse": "このメールアドレスは既に使われています。ログインしてください。",
+
+  "account.signInHint": "別の端末で同じアカウントにログインすると Pro が解除されます",
+  "account.proLocked": "Pro は未解除",
+  "account.unavailable": "この端末では Google ログインを利用できません",
   "settings.data.cloud.error.invalidCredentials": "メールアドレスまたはパスワードが正しくありません。",
   "settings.data.cloud.error.weakPassword": "パスワードは 6 文字以上必要です。",
   "settings.data.cloud.error.invalidEmail": "メールアドレスの形式が正しくありません。",

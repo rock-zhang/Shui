@@ -17,7 +17,7 @@
   "notification.test.body": "알림이 이렇게 표시돼요. 이것을 보고 있다면 모두 정상이에요.",
   "dialog.export_backup.title": "음수 기록 백업",
   "dialog.import_backup.title": "음수 기록 백업 선택",
-  "dialog.backup_filter": "Shui JSON 백업",
+  "dialog.backup_filter": "Shui 백업",
   "dialog.export_csv.title": "음수 기록 내보내기",
   "err.write_unavailable": "음수 기록 저장소가 일시적으로 사용 중이에요. 잠시 후 다시 시도해 주세요.",
   "err.store_unavailable": "음수 데이터를 일시적으로 사용할 수 없어요",

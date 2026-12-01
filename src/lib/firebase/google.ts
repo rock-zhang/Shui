@@ -11,6 +11,39 @@ import { detectPlatform } from "@/lib/mobile";
 /** 必须写成静态 process.env.NEXT_PUBLIC_*，Next 才会在编译期内联。 */
 const WEB_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? "";
 
+/** 最近一次拿到的 id_token 的 aud，用于排查 audience 不匹配。 */
+let lastAudience = "";
+
+/**
+ * 只解出 aud/iss/email，绝不输出 token 本体。
+ * Firebase 的 INVALID_IDP_RESPONSE 几乎都是 aud 与 provider 配置的 Web client 不一致。
+ */
+function describeIdToken(token: string): string {
+  try {
+    const part = token.split(".")[1] ?? "";
+    const base64 = part.replace(/-/g, "+").replace(/_/g, "/");
+    const json = JSON.parse(atob(base64)) as {
+      aud?: string;
+      iss?: string;
+      email?: string;
+    };
+    lastAudience = json.aud ?? "";
+    return `aud=${json.aud} iss=${json.iss} email=${json.email ?? "-"}`;
+  } catch {
+    return "aud=unparsable";
+  }
+}
+
+/** 当前 Web client ID（诊断用）。 */
+export function googleWebClientId(): string {
+  return WEB_CLIENT_ID;
+}
+
+/** 最近一次 id_token 的 aud（诊断用）。 */
+export function googleLastAudience(): string {
+  return lastAudience;
+}
+
 function normalizeError(error: unknown): Error {
   const message =
     typeof error === "string"
@@ -55,6 +88,7 @@ export async function requestGoogleIdToken(): Promise<string> {
         webClientId: WEB_CLIENT_ID,
       });
       if (!token) throw new Error("google_failed");
+      console.warn(`[google] id_token ${describeIdToken(token)}`);
       return token;
     }
     if (kind === "web") throw new Error("google_not_configured");

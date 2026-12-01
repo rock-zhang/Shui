@@ -146,11 +146,22 @@ class GoogleAuthPlugin(private val activity: Activity) : Plugin(activity) {
 
     private fun extractIdToken(response: GetCredentialResponse): String? {
         val credential = response.credential
+        // ColorOS 等机型在系统 Credential Manager 与 Google Play 服务之间还有一层
+        // 厂商选择器（com.oplus.credentialmanager.CredentialSelectorActivity）。
+        // 中转后 credential 常常退化成 CustomCredential，type 是
+        // TYPE_GOOGLE_ID_TOKEN_CREDENTIAL（不带 _SIWG_ 后缀），原先只认
+        // _SIWG_ 后缀，于是拿到 null，最终报 google_failed。
+        Log.i(TAG, "凭据类型：${credential.type} / ${credential::class.java.name}")
         return when {
             credential is GoogleIdTokenCredential -> credential.idToken
             credential is CustomCredential &&
-                credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_SIWG_CREDENTIAL ->
-                GoogleIdTokenCredential.createFrom(credential.data).idToken
+                (
+                    credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL ||
+                        credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_SIWG_CREDENTIAL
+                    ) ->
+                runCatching { GoogleIdTokenCredential.createFrom(credential.data).idToken }
+                    .onFailure { Log.w(TAG, "凭据解析失败：${it.message}") }
+                    .getOrNull()
             else -> null
         }
     }

@@ -255,3 +255,36 @@ pub async fn auto_backup_delete(app: AppHandle, name: String) -> Result<(), Stri
     native::<Value>(&app, "deleteBackup", json!({ "name": name }))?;
     Ok(())
 }
+
+/// 「导入」入口选中加密备份后，用口令解密再走同一套预览。
+///
+/// 与 [`auto_backup_preview`] 的区别是文件来源：那个只能列备份文件夹里的文件，
+/// 这个解的是用户刚从任意位置（系统分享、网盘、电脑传输）挑进来的副本。
+#[tauri::command]
+pub async fn auto_backup_import_encrypted(
+    app: AppHandle,
+    passphrase: String,
+) -> Result<ImportPreview, String> {
+    let (file_name, path) = data_backup::peek_encrypted_pending()
+        .ok_or_else(|| "backup_needs_source".to_string())?;
+    let read = native::<ReadResult>(
+        &app,
+        "decryptBackupPath",
+        json!({ "path": path.to_string_lossy(), "passphrase": passphrase }),
+    )
+    .map_err(|error| {
+        if error.contains("wrong_passphrase") {
+            // 口令错误不清暂存，用户可以直接改一个再试。
+            "auto_backup_wrong_passphrase".to_string()
+        } else {
+            error
+        }
+    })?;
+    let bytes = BASE64
+        .decode(read.plaintext)
+        .map_err(|_| "backup_invalid".to_string())?;
+    let preview = data_backup::preview_backup_from_bytes(&app, file_name, &bytes)?
+        .ok_or_else(|| "backup_invalid".to_string())?;
+    data_backup::clear_encrypted_pending();
+    Ok(preview)
+}

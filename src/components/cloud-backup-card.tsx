@@ -6,17 +6,7 @@ import { Cloud } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useI18n, type MessageKey } from "@/lib/i18n";
-import {
-  isCloudConfigured,
-  signInWithGoogleIdToken,
-  signOutCloudAccount,
-  watchCloudIdentity,
-  type CloudIdentity,
-} from "@/lib/firebase/identity";
-import {
-  googleSignInAvailable,
-  requestGoogleIdToken,
-} from "@/lib/firebase/google";
+import { useCloudAccount } from "@/hooks/use-cloud-account";
 import {
   deleteCloudBackup,
   readCloudBackupState,
@@ -72,13 +62,29 @@ function cloudErrorKey(error: unknown): MessageKey {
   }
 }
 
-export function CloudBackupCard() {
+/** 诊断用：把 Firestore 的真实错误码拼成一行短文本。 */
+function describeFailure(error: unknown, scope: string): string {
+  const code =
+    error && typeof error === "object"
+      ? String((error as { code?: unknown }).code ?? "")
+      : "";
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return `${scope}:${code || "-"} ${message}`.slice(0, 180);
+}
+
+export function CloudBackupCard({  variant = "desktop",
+}: {
+  /** 移动端用卡片级圆角与触摸高度，和「我的」页其它卡片保持一致。 */
+  variant?: "desktop" | "mobile";
+} = {}) {
   const { t, locale } = useI18n();
+  const isMobile = variant === "mobile";
   const locked = useRef(false);
-  const [ready, setReady] = useState(false);
-  const [identity, setIdentity] = useState<CloudIdentity | null>(null);
-  const [googleAvailable, setGoogleAvailable] = useState(false);
-  const [busy, setBusy] = useState(false);
+  // 账号状态与侧边栏、Pro 页共用同一份 store：这里登录，侧边栏立刻显示邮箱；
+  // 侧边栏登录中，这里的按钮也一起置灰，避免重复拉起授权窗口。
+  const accountApi = useCloudAccount();
+  const account = accountApi.account;
+  const [working, setWorking] = useState(false);
   const [enabled, setEnabled] = useState(false);
   const [lastAt, setLastAt] = useState(0);
   const [cloud, setCloud] = useState<CloudBackupState | null>(null);
@@ -86,26 +92,11 @@ export function CloudBackupCard() {
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [errorKey, setErrorKey] = useState<MessageKey | null>(null);
+  /** 诊断用：云端操作的真实错误码。排查完可移除。 */
+  const [opDetail, setOpDetail] = useState<string | null>(null);
 
-  const account = identity && !identity.anonymous ? identity : null;
-
-  useEffect(() => {
-    const unsubscribe = watchCloudIdentity((next) => {
-      setIdentity(next);
-      setReady(true);
-    });
-    return unsubscribe;
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    void googleSignInAvailable().then((available) => {
-      if (!cancelled) setGoogleAvailable(available);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  // 云端操作的忙碌态 + 登录忙碌态，两者任一为真都该禁用按钮。
+  const busy = working || accountApi.busy;
 
   useEffect(() => {
     if (!account) {
@@ -128,8 +119,11 @@ export function CloudBackupCard() {
         setLastAt(last);
         setCloud(state);
         setCloudLoaded(true);
-      } catch {
-        if (!cancelled) setCloudLoaded(true);
+      } catch (failure) {
+        if (!cancelled) {
+          setCloudLoaded(true);
+          setOpDetail(describeFailure(failure, "read"));
+        }
       }
     })();
     return () => {
@@ -140,7 +134,7 @@ export function CloudBackupCard() {
   async function run(operation: () => Promise<void>) {
     if (locked.current) return;
     locked.current = true;
-    setBusy(true);
+    setWorking(true);
     setErrorKey(null);
     setNotice(null);
     setPending(null);
@@ -148,32 +142,12 @@ export function CloudBackupCard() {
       await operation();
     } catch (failure) {
       setErrorKey(cloudErrorKey(failure));
+      setOpDetail(describeFailure(failure, "op"));
     } finally {
       locked.current = false;
-      setBusy(false);
+      setWorking(false);
     }
   }
-
-  const googleSignIn = async () => {
-    if (locked.current) return;
-    locked.current = true;
-    setBusy(true);
-    setErrorKey(null);
-    setNotice(null);
-    try {
-      const idToken = await requestGoogleIdToken();
-      await signInWithGoogleIdToken(idToken);
-    } catch (failure) {
-      const message = failure instanceof Error ? failure.message : String(failure);
-      // 用户主动关掉账号选择器不提示错误。
-      if (message !== "google_cancelled") {
-        setErrorKey("settings.data.cloud.error.google");
-      }
-    } finally {
-      locked.current = false;
-      setBusy(false);
-    }
-  };
 
   const toggleAuto = async (next: boolean) => {
     setEnabled(next);
@@ -226,18 +200,25 @@ export function CloudBackupCard() {
       setNotice({ key: "settings.data.cloud.deleted" });
     });
 
-  const signOut = () =>
-    run(async () => {
-      await signOutCloudAccount();
-      setCloud(null);
-      setEnabled(false);
-      setLastAt(0);
-    });
+  // 退出后身份变空，上面那段 effect 会清掉 enabled / lastAt / cloud，
+  // 所以这里只需要发起退出，不用重复清理状态。
+  const signOut = () => run(() => accountApi.signOut());
 
-  if (!isCloudConfigured() || !ready) return null;
+  if (!accountApi.configured || !accountApi.ready) return null;
+
+  // 登录失败的错误来自共享 store（侧边栏登录失败也会在这里显示），
+  // 卡片自己的云端操作错误优先级更高。
+  const failureKey: MessageKey | null =
+    errorKey ?? (accountApi.failed ? "settings.data.cloud.error.google" : null);
 
   return (
-    <section className="mt-4 rounded-lg border p-4">
+    <section
+      className={
+        isMobile
+          ? "mb-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm"
+          : "rounded-lg border p-4"
+      }
+    >
       <div className="mb-2 flex items-center gap-2 text-sm font-medium">
         <Cloud className="h-4 w-4" />
         {t("settings.data.cloud.title")}
@@ -252,12 +233,18 @@ export function CloudBackupCard() {
             {t("settings.data.cloud.anonymous")}
           </p>
 
-          {googleAvailable && (
+          {accountApi.googleChecked && !accountApi.googleAvailable && (
+            <p className="text-xs leading-5 text-muted-foreground">
+              {t("account.unavailable")}
+            </p>
+          )}
+
+          {accountApi.googleAvailable && (
             <Button
               size="sm"
-              className="w-full"
+              className={isMobile ? "min-h-10 w-full" : "w-full"}
               disabled={busy}
-              onClick={() => void googleSignIn()}
+              onClick={() => void accountApi.signIn()}
             >
               {busy
                 ? t("settings.data.cloud.working")
@@ -321,7 +308,12 @@ export function CloudBackupCard() {
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={busy} onClick={backupNow}>
+            <Button
+              size="sm"
+              className={isMobile ? "min-h-10" : undefined}
+              disabled={busy}
+              onClick={backupNow}
+            >
               {busy
                 ? t("settings.data.cloud.working")
                 : t("settings.data.cloud.backupNow")}
@@ -329,6 +321,7 @@ export function CloudBackupCard() {
             <Button
               size="sm"
               variant="outline"
+              className={isMobile ? "min-h-10" : undefined}
               disabled={busy || !cloud || cloud.summary.days === 0}
               onClick={() => setPending("restore")}
             >
@@ -337,6 +330,7 @@ export function CloudBackupCard() {
             <Button
               size="sm"
               variant="outline"
+              className={isMobile ? "min-h-10" : undefined}
               disabled={busy || !cloud}
               onClick={() => setPending("delete")}
             >
@@ -400,9 +394,15 @@ export function CloudBackupCard() {
           {t(notice.key, notice.params)}
         </p>
       )}
-      {errorKey && (
+      {failureKey && (
         <p role="alert" className="mt-3 text-sm leading-5 text-destructive">
-          {t(errorKey)}
+          {t(failureKey)}
+        </p>
+      )}
+      {/* 诊断信息：Firebase 的 error code + id_token 的 aud。排查完可移除。 */}
+      {failureKey && (accountApi.errorDetail || opDetail) && (
+        <p className="mt-1 break-all font-mono text-[10px] leading-4 text-muted-foreground">
+          {accountApi.errorDetail ?? opDetail}
         </p>
       )}
     </section>

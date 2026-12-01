@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 
@@ -82,6 +83,53 @@ export function MobileRow({
       </div>
       {footer && <div className="pb-1 pt-1.5">{footer}</div>}
     </div>
+  );
+}
+
+/**
+ * 「我的」页的二级入口行：图标 + 标题 + 右侧状态摘要 + 箭头。
+ *
+ * 状态摘要不能省：把内容收进子页后，用户得能在入口上看到
+ * 「账号是否登录」「备份开没开」「当前版本」，否则每件事都要点进去确认一次。
+ */
+export function MobileEntryRow({
+  icon,
+  title,
+  status,
+  onClick,
+  tourId,
+}: {
+  icon: ReactNode;
+  title: string;
+  /** 右侧灰色摘要，如「未登录」「已开启」「v0.6.1」。 */
+  status?: ReactNode;
+  onClick: () => void;
+  tourId?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      data-onboarding={tourId}
+      className={cn(
+        "flex w-full items-center gap-3 border-b border-border/50 py-2 text-left last:border-0",
+        "transition-colors hover:bg-muted/40 active:bg-muted/60"
+      )}
+    >
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
+      {status && (
+        <span className="max-w-[45%] shrink-0 truncate text-xs text-muted-foreground">
+          {status}
+        </span>
+      )}
+      <ChevronRight
+        className="h-4 w-4 shrink-0 text-muted-foreground/70"
+        aria-hidden="true"
+      />
+    </button>
   );
 }
 
