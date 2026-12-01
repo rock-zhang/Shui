@@ -19,6 +19,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
+  isDebugBuild,
   onRefresh,
   readDiagnostics,
   readNotificationHealth,
@@ -207,6 +208,8 @@ function RomPathHint({
  * 中性状态 + 一个真正能弹出标准授权框的入口。
  */
 export function NotificationHealthCard() {
+  /** 运行详情是取证面板：只在 debug 包渲染，release 包整块隐藏（见 main.tsx 注入说明）。 */
+  const debugBuild = isDebugBuild();
   const { t, locale } = useI18n();
   const { canRequest, request } = useNotificationPermission();
   const [health, setHealth] = useState<NotificationHealth | null>(null);
@@ -842,8 +845,10 @@ export function NotificationHealthCard() {
       </div>
 
       {/* 运行层：权限、精确闹钟、渠道在别处已经能看能改，这里只补它们覆盖不到的
-          时间戳与设备状态，所以默认折叠，只在排查时展开。 */}
-      {diag && (
+          时间戳与设备状态，所以默认折叠，只在排查时展开。
+          release 包整块不渲染：这些字段是开发期取证用的，用户看不懂也改不了，
+          露出来只会让页面显得像没做完的后台工具。debug 包（tauri dev / debug APK）可见。 */}
+      {debugBuild && diag && (
         <details className="group mt-3 rounded-xl border border-border/70 bg-background/40">
           <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-xs [&::-webkit-details-marker]:hidden">
             <Activity aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
