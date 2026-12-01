@@ -35,8 +35,30 @@ git push origin v0.3.0      # 再推 tag，推送即触发发布流水线
 
 - **版本号与 tag 一致**：`0.3.0` 对应 `v0.3.0`，已由脚本绑定；若手工打 tag 时写错，CI 会在编译前的 `Verify version matches tag` 步骤 10 秒内失败，不会白跑 7 个构建 job
 - **`updater` Release 已存在且已发布**：自动更新端点固定为 `https://github.com/rock-zhang/Shui/releases/download/updater/latest.json`
-- **Secrets 已配置**：`TAURI_SIGNING_PRIVATE_KEY`（更新签名私钥）；若私钥带密码，还需 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。Android 侧载包还需要 `ANDROID_KEYSTORE_*` 系列（见第 6 节）
+- **Secrets 已配置**：见下方清单
 - **共享区已同步**：私有仓跑过 `yarn sync:open-core --dry-run`，输出 0 个不一致
+
+### 2.1 CI Secrets 清单
+
+两个发布 workflow 都声明了 `environment: production`。推荐在仓库 **Settings → Environments → production → Environment secrets** 添加，这样可以为发布环境单独设置审批与分支限制。
+
+| Secret | 用途 | 未配置时 |
+| --- | --- | --- |
+| `SHUI_GA4_MEASUREMENT_ID` | 桌面端 GA4 Measurement ID（`G-XXXX`） | 桌面统计跳过 |
+| `SHUI_GA4_API_SECRET` | 桌面端 GA4 Measurement Protocol API secret | 桌面统计跳过 |
+| `ANDROID_KEYSTORE_BASE64` | release keystore 的 base64 | 本地构建回退 debug；CI tag 发布直接失败 |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore 密码 | 同上 |
+| `ANDROID_KEY_ALIAS` | key alias | 同上 |
+| `ANDROID_KEY_PASSWORD` | key 密码 | 同上 |
+| `NEXT_PUBLIC_FIREBASE_API_KEY` | 免费今日同步的 Firebase Web API Key | 同步入口提示未配置，本地记录正常 |
+| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN` | Firebase Auth 域名（`<project>.firebaseapp.com`） | 同上 |
+| `NEXT_PUBLIC_FIREBASE_PROJECT_ID` | Firebase 项目 ID | 同上 |
+| `NEXT_PUBLIC_FIREBASE_APP_ID` | Firebase Web App ID（不是 Android App ID） | 同上 |
+| `TAURI_SIGNING_PRIVATE_KEY` | 桌面更新签名私钥 | 桌面发布失败 |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | 更新私钥密码 | 同上 |
+| `WINGET_TOKEN` | winget 发布用 classic PAT（`public_repo` + `workflow`） | winget 自动更新 PR 失败 |
+
+添加方式：仓库 → Settings → Secrets and variables → Actions → New repository secret；或用 CLI：`gh secret set SHUI_GA4_API_SECRET --env production`。keystore 值可用 `base64 -i release.jks | pbcopy`（macOS）生成。Secrets 只能写入、不能读回；轮换时直接覆盖。
 
 ## 3. 流水线说明
 

@@ -1,7 +1,7 @@
 # Shui repository instructions
 
 This repository is the **public free edition** of Shui (GitHub `rock-zhang/Shui`, Apache-2.0).
-Read `AGENTS.md` and `docs/open-core.md` before changing code.
+Read `AGENTS.md` before changing code.
 
 Hard rules:
 

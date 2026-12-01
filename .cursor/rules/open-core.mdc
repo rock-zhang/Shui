@@ -6,7 +6,7 @@ alwaysApply: true
 
 # Shui 仓库规则
 
-先阅读根目录 `AGENTS.md` 与 `docs/open-core.md`，本文件只列不可违反的硬约束。
+先阅读根目录 `AGENTS.md`，本文件只列不可违反的硬约束。
 
 - 本仓是公开免费版（GitHub `rock-zhang/Shui`，Apache-2.0），付费能力不在本仓实现。
 - `main` 是保护分支：只允许 PR + CI 合并，禁止直接 push。
