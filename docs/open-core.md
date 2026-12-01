@@ -37,6 +37,7 @@
 
 - Android 只发 `com.shui.app` 单包（pro edition）：免费用户在同一个包里使用本地记录、提醒、账号、云备份与今日同步，未买断时由 entitlement 锁定 Pro 能力。
 - 不再维护 `com.shui.app.foss` 独立包名；Play AAB 在私有仓本地构建，GitHub CI 只构建桌面免费版。
+- GitHub CI 额外产出免费版侧载 APK（`com.shui.app.foss`，无 Pro 代码），挂在 GitHub Release 供开源用户下载；官网只引导 Google Play，不链接这个 APK。
 - 签名通过本地 `key.properties` 或 CI Secrets 的 `ANDROID_KEYSTORE_*` 注入；未配置时回退 debug 签名，仅用于本地自测。
 - 仓库内保留 `google-services.json`，Android Analytics / Crashlytics 正常启用；
   它是 Firebase 客户端配置，不是密钥。
@@ -65,7 +66,7 @@
 ## 7. 发布
 
 - 推送 `v*` tag 只触发 `.github/workflows/publish.yaml`（桌面端各平台产物）。
-- Android 产物（Play AAB 与侧载 APK）在私有仓本地构建，GitHub CI 不再产出 Android 包。
+- Android 产物（Play AAB）在私有仓本地构建；公开仓 CI 另外产出免费版侧载 APK（`com.shui.app.foss`），挂在 GitHub Release，不发布到官网。
 - 发布前确认签名 secrets 已配置，并跑一遍提交前自检。
 
 ## 8. CI Secrets（GitHub Actions）
