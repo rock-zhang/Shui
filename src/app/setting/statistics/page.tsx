@@ -35,7 +35,7 @@ import {
   summarizeDrinkDays,
 } from "@/lib/drink-history";
 import { useI18n, type Locale, type MessageKey } from "@/lib/i18n";
-import { track } from "@/lib/analytics";
+import { track, trackFunnel } from "@/lib/analytics";
 import { getStreak, type StreakInfo } from "@/lib/streak";
 
 const PERIODS = [7, 30, 365] as const;
@@ -290,6 +290,14 @@ function DrinkPatternCards({ analysis }: { analysis: DrinkPatternAnalysis }) {
 
 function ProStatsTeaser() {
   const { t } = useI18n();
+  useEffect(() => {
+    // 用户真的滚到锁定区域才上报，是最强的付费意愿信号。
+    trackFunnel("pro_need_signal", {
+      surface: "stats_lock",
+      signal: "heatmap_locked",
+    });
+    trackFunnel("pro_view", { surface: "stats_lock" });
+  }, []);
   return (
     <section className="mt-4 overflow-hidden rounded-lg border shadow-xs">
       <div className="flex items-center justify-between gap-2 px-4 pt-4">
@@ -323,7 +331,17 @@ function ProStatsTeaser() {
         <p className="mt-1 text-xs text-muted-foreground">
           {t("pro.locked.description")}
         </p>
-        <Button asChild size="sm" className="mt-3 h-8">
+        <Button
+          asChild
+          size="sm"
+          className="mt-3 h-8"
+          onClick={() =>
+            trackFunnel("pro_cta_click", {
+              surface: "stats_lock",
+              channel: "play",
+            })
+          }
+        >
           <Link href="/setting/pro">{t("pro.upgrade")}</Link>
         </Button>
       </div>
@@ -534,6 +552,11 @@ export default function StatisticsPage() {
                   className="h-7 px-2.5 text-xs"
                   onClick={() => {
                     if (locked) {
+                      trackFunnel("pro_need_signal", {
+                        surface: "stats_lock",
+                        signal: "year_period_locked",
+                        period: String(value),
+                      });
                       toast.info(t("pro.locked.description"));
                       return;
                     }
@@ -542,6 +565,12 @@ export default function StatisticsPage() {
                         from: String(period),
                         to: String(value),
                       });
+                      if (value === 365) {
+                        trackFunnel("pro_first_use", {
+                          surface: "stats_lock",
+                          feature: "stats.year",
+                        });
+                      }
                     }
                     setPeriod(value);
                   }}

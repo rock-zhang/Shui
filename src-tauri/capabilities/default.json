@@ -18,6 +18,10 @@
   "permissions": [
     "core:default",
     "core:tray:allow-get-by-id",
+    "core:tray:allow-set-icon",
+    "core:tray:allow-set-icon-with-as-template",
+    "core:image:allow-new",
+    "core:image:allow-from-path",
     "core:window:allow-show",
     "core:window:allow-hide",
     "core:window:allow-start-dragging",

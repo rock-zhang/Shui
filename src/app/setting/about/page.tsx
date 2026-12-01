@@ -63,6 +63,25 @@ export default function About() {
       <h3 className="mb-4 text-lg font-medium">{t("settings.about.title")}</h3>
 
       <div className="relative overflow-hidden rounded-lg border bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 p-3 shadow-xs mb-4 dark:from-blue-950/50 dark:via-indigo-950/40 dark:to-purple-950/40">
+        {/* 开源仓库入口：只保留图标挂在卡片右上角，不打断正文，
+            也避免出现像外部下载引导的文字链接。 */}
+        <button
+          type="button"
+          onClick={() => void openGithub()}
+          aria-label={t("settings.about.project.repo")}
+          title={t("settings.about.project.repo")}
+          className="absolute right-3 top-3 z-20 inline-flex h-7 w-7 items-center justify-center rounded-md text-blue-700/60 transition-colors hover:bg-blue-600/10 hover:text-blue-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 dark:text-blue-200/60 dark:hover:bg-blue-300/10 dark:hover:text-blue-100"
+        >
+          <svg
+            className="h-4 w-4"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z" />
+          </svg>
+        </button>
+
         <div className="relative z-10 p-2">
           <div className="flex items-center gap-2 mb-2">
             <svg
@@ -86,24 +105,7 @@ export default function About() {
             {t("settings.about.project.description1")}
           </p>
           <p className="text-sm leading-relaxed text-blue-800/70 mt-2 dark:text-blue-200/80">
-            {t("settings.about.project.description2")}{" "}
-            {/* 开源仓库并进介绍段落：保留链接满足源码透明与 Issue 反馈，
-                但不再单独占一行，避免看起来像个引导外部下载的入口。 */}
-            <button
-              type="button"
-              onClick={() => void openGithub()}
-              className="inline-flex items-center gap-1 font-medium text-blue-700 underline underline-offset-2 transition-colors hover:text-blue-900 dark:text-blue-300 dark:hover:text-blue-100"
-            >
-              <svg
-                className="h-3 w-3 shrink-0"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z" />
-              </svg>
-              {t("settings.about.project.repo")}
-            </button>
+            {t("settings.about.project.description2")}
           </p>
         </div>
       </div>

@@ -31,6 +31,8 @@ mod startup;
 mod statistics_export;
 #[cfg(target_os = "android")]
 mod mobile;
+#[cfg(target_os = "android")]
+mod auto_backup;
 #[cfg(all(target_os = "android", feature = "sideload"))]
 mod sideload_update;
 #[cfg(feature = "native-smoke")]
@@ -139,8 +141,20 @@ pub fn run() {
                 .build(),
         );
 
+        // 加密自动备份：SAF 目录、Keystore 密钥与 AES-GCM 都在 Kotlin 侧，
+        // Rust 只决定备份内容并把解密后的字节交给导入校验。
+        builder = builder.plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("shui-auto-backup")
+                .setup(|app, api| {
+                    let handle =
+                        api.register_android_plugin("com.shui.app", "AutoBackupPlugin")?;
+                    app.manage(auto_backup::BackupBridge(handle));
+                    Ok(())
+                })
+                .build(),
+        );
+
         // Google 一键登录 + 邮箱魔法链接深链：Android 侧走 Credential Manager。
-        // 账号与云备份属于免费能力，公开仓同样注册。
         builder = builder.plugin(
             tauri::plugin::Builder::<tauri::Wry, ()>::new("shui-google-auth")
                 .setup(|app, api| {
@@ -151,6 +165,22 @@ pub fn run() {
                 })
                 .build(),
         );
+
+        // Play 一次性买断：只在私有 Pro 构建里注册。公开仓没有
+        // BillingPlugin 与 pro crate，整个块被 cfg 编译掉。
+        #[cfg(feature = "pro")]
+        {
+            builder = builder.plugin(
+                tauri::plugin::Builder::<tauri::Wry, ()>::new("shui-billing")
+                    .setup(|app, api| {
+                        let handle =
+                            api.register_android_plugin("com.shui.app", "BillingPlugin")?;
+                        app.manage(crate::pro::billing::BillingBridge(handle));
+                        Ok(())
+                    })
+                    .build(),
+            );
+        }
 
         // 侧载自更新插件：仅 sideload feature 编译并注册。它依赖的 Kotlin 类
         // 同样只在 sideload sourceSet 里存在，两者必须同时开关。
@@ -250,13 +280,13 @@ pub fn run() {
         crate::desktop_widget::open_desktop_widget_main,
         commands::reset_timer,
         commands::pause_timer,
-        crate::google_auth::google_oauth_available,
-        crate::google_auth::google_oauth_sign_in,
         crate::data_backup::export_drink_backup,
         crate::data_backup::preview_drink_import,
         crate::data_backup::confirm_drink_import,
         crate::data_backup::export_cloud_snapshot,
         crate::data_backup::restore_cloud_snapshot,
+        crate::google_auth::google_oauth_available,
+        crate::google_auth::google_oauth_sign_in,
         #[cfg(feature = "pro")]
         crate::pro::sync_merge_remote_days,
         #[cfg(feature = "pro")]
@@ -341,11 +371,31 @@ pub fn run() {
         crate::pro::sync_set_suppressed,
         #[cfg(feature = "pro")]
         crate::pro::sync_set_remote_reminder,
+        #[cfg(all(feature = "pro", target_os = "android"))]
+        crate::pro::billing::billing_status,
+        #[cfg(all(feature = "pro", target_os = "android"))]
+        crate::pro::billing::billing_product,
+        #[cfg(all(feature = "pro", target_os = "android"))]
+        crate::pro::billing::billing_query,
+        #[cfg(all(feature = "pro", target_os = "android"))]
+        crate::pro::billing::billing_purchase,
+        #[cfg(all(feature = "pro", target_os = "android"))]
+        crate::pro::billing::billing_ack,
+        #[cfg(all(feature = "pro", target_os = "android"))]
+        crate::pro::billing::app_check_token,
         mobile::preview_drink_import,
         crate::data_backup::confirm_drink_import,
         crate::data_backup::export_cloud_snapshot,
         crate::data_backup::restore_cloud_snapshot,
         mobile::save_drink_history_csv,
+        auto_backup::auto_backup_status,
+        auto_backup::auto_backup_pick_folder,
+        auto_backup::auto_backup_enable,
+        auto_backup::auto_backup_run,
+        auto_backup::auto_backup_disable,
+        auto_backup::auto_backup_list,
+        auto_backup::auto_backup_preview,
+        auto_backup::auto_backup_delete,
         commands::get_app_runtime_info,
         #[cfg(feature = "sideload")]
         sideload_update::sideload_check_update,
