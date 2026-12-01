@@ -67,9 +67,10 @@
 
 ## 7. 发布
 
-- 推送 `v*` tag 只触发 `.github/workflows/publish.yaml`（桌面端各平台产物）。
-- 商店 AAB（`com.shui.app`）在私有仓本地构建上架，公开仓不构建 AAB；公开仓 CI 只产出免费侧载 APK（`com.shui.app.foss`），挂在 GitHub Release，不发布到官网。
+- 推送 `v*` tag 会并行触发两个 workflow：`.github/workflows/publish.yaml`（桌面端各平台产物 + 自动更新清单）与 `.github/workflows/android-release.yml`（免费侧载 APK `com.shui.app.foss`），两者资产挂到同一个 Release。
+- 商店 AAB（`com.shui.app`）在私有仓本地构建上架，公开仓不构建 AAB。
 - 发布前确认签名 secrets 已配置，并跑一遍提交前自检。
+- 免费版完整发布流程见 [release.md](release.md)。
 
 ## 8. CI Secrets（GitHub Actions）
 
