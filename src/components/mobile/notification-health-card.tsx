@@ -208,7 +208,8 @@ function RomPathHint({
  * 中性状态 + 一个真正能弹出标准授权框的入口。
  */
 export function NotificationHealthCard() {
-  /** 运行详情是取证面板：只在 debug 包渲染，release 包整块隐藏（见 main.tsx 注入说明）。 */
+  /** 运行详情是取证面板：只在 debug 包渲染，release 包整块隐藏。
+   *  debug 判定来自 Rust 注入的 `cfg!(debug_assertions)`，见 `isDebugBuild()`。 */
   const debugBuild = isDebugBuild();
   const { t, locale } = useI18n();
   const { canRequest, request } = useNotificationPermission();
