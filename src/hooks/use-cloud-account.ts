@@ -30,6 +30,8 @@ import {
 interface Snapshot {
   identity: CloudIdentity | null;
   ready: boolean;
+  /** 身份迟迟没落定（通常是断网时 Firebase 初始化卡住），已按「不可用」降级渲染。 */
+  slow: boolean;
   googleAvailable: boolean;
   /** `googleAvailable` 是否已有结论。未确定时不能当成 false 渲染「不支持登录」。 */
   googleChecked: boolean;
@@ -42,6 +44,7 @@ interface Snapshot {
 const INITIAL: Snapshot = {
   identity: null,
   ready: false,
+  slow: false,
   googleAvailable: false,
   googleChecked: false,
   busy: false,
@@ -49,9 +52,13 @@ const INITIAL: Snapshot = {
   errorDetail: null,
 };
 
+/** 断网时 Firebase 恢复持久化身份可能一直不回调，不能让顶部卡片永久空白。 */
+const READY_TIMEOUT_MS = 3000;
+
 let current: Snapshot = INITIAL;
 const listeners = new Set<() => void>();
 let teardown: (() => void) | null = null;
+let readyTimer: ReturnType<typeof setTimeout> | null = null;
 /** 登录/退出期间吞掉重复点击；放在 store 里才是全局互斥。 */
 let inflightSignIn: Promise<void> | null = null;
 let signingOut = false;
@@ -61,11 +68,26 @@ function publish(patch: Partial<Snapshot>) {
   for (const listener of listeners) listener();
 }
 
+function clearReadyTimer() {
+  if (readyTimer === null) return;
+  clearTimeout(readyTimer);
+  readyTimer = null;
+}
+
 function start() {
   if (teardown) return;
-  const unsubscribe = watchCloudIdentity((identity) =>
-    publish({ identity, ready: true })
-  );
+  // 断网 / 代理不通时 Firebase 的首个回调可能永远不来，超时后按未登录渲染，
+  // 用户至少能看到「网络不可用」，而不是一块空白卡片。
+  // 先挂超时再订阅：订阅可能同步回调（没配 Firebase 时），回调里会清掉它。
+  clearReadyTimer();
+  readyTimer = setTimeout(() => {
+    readyTimer = null;
+    if (!current.ready) publish({ ready: true, slow: true });
+  }, READY_TIMEOUT_MS);
+  const unsubscribe = watchCloudIdentity((identity) => {
+    clearReadyTimer();
+    publish({ identity, ready: true, slow: false });
+  });
   let cancelled = false;
   void googleSignInAvailable()
     .then((available) => {
@@ -76,6 +98,7 @@ function start() {
     });
   teardown = () => {
     cancelled = true;
+    clearReadyTimer();
     unsubscribe();
     teardown = null;
   };
@@ -170,6 +193,8 @@ export interface CloudAccountState {
   account: CloudIdentity | null;
   /** 身份是否已确定。Firebase 恢复持久化用户是异步的，不能挂载时直接读 currentUser。 */
   ready: boolean;
+  /** 等身份超时降级（断网）：UI 应提示网络不可用，而不是一直占位。 */
+  slow: boolean;
   /** 本机是否具备 Google 登录能力（桌面走系统浏览器 + 127.0.0.1 回环）。 */
   googleAvailable: boolean;
   /** 上面那个结论是否已得出。false 时才该显示「当前平台不支持登录」。 */
@@ -193,6 +218,7 @@ export function useCloudAccount(): CloudAccountState {
     identity,
     account: identity && !identity.anonymous ? identity : null,
     ready: snapshot.ready,
+    slow: snapshot.slow,
     googleAvailable: snapshot.googleAvailable,
     googleChecked: snapshot.googleChecked,
     configured: isCloudConfigured(),

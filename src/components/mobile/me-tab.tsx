@@ -8,21 +8,20 @@
  * 桌面是「侧边栏一项一页」，移动端就「一屏入口、点进去是子页」，
  * 两端共用同一批卡片（SyncCard / CloudBackupCard / AutoBackupCard）。
  *
- * 入口行右侧保留状态摘要（谁登录着、备份开没开、什么版本），
- * 这样收进子页之后，常用信息仍然一眼可见。
+ * 入口行右侧保留状态摘要（谁登录着、备份开没开、当前主题与语言），
+ * 这样收进子页之后，常用信息仍然一眼可见。关于与更新是低频内容，
+ * 直接沉到列表最下面，不再单独开一层子页。
  */
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { useTheme } from "next-themes";
 import {
   HardDriveDownload,
-  Info,
   Mail,
   Palette,
   ShieldCheck,
   UserRound,
 } from "lucide-react";
-import { getVersion } from "@tauri-apps/api/app";
 import { proModule } from "@/pro";
 import { isProEdition } from "@/lib/edition";
 import { useEntitlement } from "@/hooks/use-entitlement";
@@ -58,7 +57,7 @@ const CloudBackupCard = dynamic(
   { ssr: false }
 );
 
-type SubPage = "account" | "backup" | "appearance" | "privacy" | "about";
+type SubPage = "account" | "backup" | "appearance" | "privacy";
 
 export function MeTab({ onOpenFeedback }: { onOpenFeedback: () => void }) {
   const { t, locale } = useI18n();
@@ -66,14 +65,12 @@ export function MeTab({ onOpenFeedback }: { onOpenFeedback: () => void }) {
   const { entitlement } = useEntitlement();
   const [page, setPage] = useState<SubPage | null>(null);
   const [proIntroOpen, setProIntroOpen] = useState(false);
-  const [version, setVersion] = useState("");
   const [backupEnabled, setBackupEnabled] = useState<boolean | null>(null);
   const [analyticsOn, setAnalyticsOn] = useState(true);
 
   // 从子页返回后重新读一次：用户可能刚在里面开了备份、改了分析开关或退了登录。
   useEffect(() => {
     if (page !== null) return;
-    getVersion().then(setVersion).catch(() => {});
     isAnalyticsEnabled().then(setAnalyticsOn).catch(() => {});
     if (!isAutoBackupSupported()) return;
     getAutoBackupStatus()
@@ -133,17 +130,17 @@ export function MeTab({ onOpenFeedback }: { onOpenFeedback: () => void }) {
           onClick={() => setPage("privacy")}
         />
         <MobileEntryRow
-          icon={<Info className="h-4 w-4" />}
-          title={t("mobile.me.entry.about")}
-          status={version ? `v${version}` : undefined}
-          onClick={() => setPage("about")}
-        />
-        <MobileEntryRow
           icon={<Mail className="h-4 w-4" />}
           title={t("mobile.me.entry.feedback")}
           onClick={onOpenFeedback}
         />
       </section>
+
+      {/* 关于与更新沉到最下面：版本、更新与开源信息是低频内容，
+          单独占一层子页反而多两次点击。 */}
+      <div className="mt-4">
+        <MeAbout />
+      </div>
 
       <MobileSettingsPage
         open={page === "account"}
@@ -179,14 +176,6 @@ export function MeTab({ onOpenFeedback }: { onOpenFeedback: () => void }) {
         onBack={close}
       >
         <MePrivacy />
-      </MobileSettingsPage>
-
-      <MobileSettingsPage
-        open={page === "about"}
-        title={t("mobile.me.about.title")}
-        onBack={close}
-      >
-        <MeAbout />
       </MobileSettingsPage>
 
       <ProIntroSheet

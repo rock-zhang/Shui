@@ -3,8 +3,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Cloud } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { useI18n, type MessageKey } from "@/lib/i18n";
+import { useBackToClose } from "@/hooks/use-back-to-close";
 import { useCloudAccount } from "@/hooks/use-cloud-account";
 import {
   deleteCloudBackup,
@@ -96,6 +105,32 @@ export function CloudBackupCard({  variant = "desktop",
 
   // 云端操作的忙碌态 + 登录忙碌态，两者任一为真都该禁用按钮。
   const busy = working || accountApi.busy;
+
+  // 恢复 / 删除 / 退出登录都是确认类操作，统一走弹窗。Dialog 被 Portal 到
+  // body 外，系统返回键不会走 Radix 的 Esc 处理，会直接退出 WebView，
+  // 这里显式接管：返回键只关弹窗。
+  useBackToClose(pending !== null, () => {
+    if (!busy) setPending(null);
+  });
+
+  /** 确认弹窗的文案：标题沿用动作名，描述用对应的确认句。 */
+  const pendingCopy =
+    pending === "restore"
+      ? {
+          title: "settings.data.cloud.restore" as MessageKey,
+          description: "settings.data.cloud.restoreConfirm" as MessageKey,
+        }
+      : pending === "delete"
+        ? {
+            title: "settings.data.cloud.delete" as MessageKey,
+            description: "settings.data.cloud.deleteConfirm" as MessageKey,
+          }
+        : pending === "signOut"
+          ? {
+              title: "settings.data.cloud.signOut" as MessageKey,
+              description: "settings.data.cloud.signOutConfirm" as MessageKey,
+            }
+          : null;
 
   useEffect(() => {
     if (!account) {
@@ -203,6 +238,12 @@ export function CloudBackupCard({  variant = "desktop",
   // 所以这里只需要发起退出，不用重复清理状态。
   const signOut = () => run(() => accountApi.signOut());
 
+  const runPending = () => {
+    if (pending === "restore") void restore();
+    else if (pending === "delete") void remove();
+    else if (pending === "signOut") void signOut();
+  };
+
   if (!accountApi.configured || !accountApi.ready) return null;
 
   // 登录失败的错误来自共享 store（侧边栏登录失败也会在这里显示），
@@ -306,10 +347,12 @@ export function CloudBackupCard({  variant = "desktop",
             )}
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          {/* 移动端按层级排：主操作整宽，「恢复 / 删除」两列，退出登录单独一行。
+              旧版四个按钮 flex-wrap 挤在一起，长短不一、换行随机，很难看。 */}
+          <div className={isMobile ? "space-y-2" : "flex flex-wrap gap-2"}>
             <Button
               size="sm"
-              className={isMobile ? "min-h-10" : undefined}
+              className={isMobile ? "min-h-11 w-full" : undefined}
               disabled={busy}
               onClick={backupNow}
             >
@@ -317,76 +360,84 @@ export function CloudBackupCard({  variant = "desktop",
                 ? t("settings.data.cloud.working")
                 : t("settings.data.cloud.backupNow")}
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className={isMobile ? "min-h-10" : undefined}
-              disabled={busy || !cloud || cloud.summary.days === 0}
-              onClick={() => setPending("restore")}
-            >
-              {t("settings.data.cloud.restore")}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className={isMobile ? "min-h-10" : undefined}
-              disabled={busy || !cloud}
-              onClick={() => setPending("delete")}
-            >
-              {t("settings.data.cloud.delete")}
-            </Button>
+            <div className={isMobile ? "grid grid-cols-2 gap-2" : "contents"}>
+              <Button
+                size="sm"
+                variant="outline"
+                className={
+                  isMobile
+                    ? "h-auto min-h-10 whitespace-normal px-2 py-2 text-center leading-tight"
+                    : undefined
+                }
+                disabled={busy || !cloud || cloud.summary.days === 0}
+                onClick={() => setPending("restore")}
+              >
+                {t("settings.data.cloud.restore")}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className={
+                  isMobile
+                    ? "h-auto min-h-10 whitespace-normal px-2 py-2 text-center leading-tight"
+                    : undefined
+                }
+                disabled={busy || !cloud}
+                onClick={() => setPending("delete")}
+              >
+                {t("settings.data.cloud.delete")}
+              </Button>
+            </div>
             <Button
               size="sm"
               variant="ghost"
+              className={isMobile ? "min-h-10 w-full text-muted-foreground" : undefined}
               disabled={busy}
               onClick={() => setPending("signOut")}
             >
               {t("settings.data.cloud.signOut")}
             </Button>
           </div>
-
-          {pending && (
-            <div className="mt-3 rounded-md border border-dashed p-3">
-              <p className="mb-2 text-xs leading-5">
-                {t(
-                  pending === "restore"
-                    ? "settings.data.cloud.restoreConfirm"
-                    : pending === "delete"
-                      ? "settings.data.cloud.deleteConfirm"
-                      : "settings.data.cloud.signOutConfirm"
-                )}
-              </p>
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => {
-                    if (pending === "restore") void restore();
-                    else if (pending === "delete") void remove();
-                    else void signOut();
-                  }}
-                >
-                  {t(
-                    pending === "restore"
-                      ? "settings.data.cloud.restore"
-                      : pending === "delete"
-                        ? "settings.data.cloud.delete"
-                        : "settings.data.cloud.signOut"
-                  )}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => setPending(null)}
-                >
-                  {t("common.cancel")}
-                </Button>
-              </div>
-            </div>
-          )}
         </>
       )}
+
+      {/* 确认类操作统一用弹窗：遮罩、焦点隔离与系统返回键都好处理，
+          也避免内联确认条把卡片撑高、和下面的统计信息混在一起。 */}
+      <Dialog
+        open={pending !== null}
+        onOpenChange={(open) => {
+          if (!busy && !open) setPending(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{pendingCopy && t(pendingCopy.title)}</DialogTitle>
+            <DialogDescription>
+              {pendingCopy && t(pendingCopy.description)}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              className={isMobile ? "min-h-11" : undefined}
+              disabled={busy}
+              onClick={() => setPending(null)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              variant={pending === "restore" ? "default" : "destructive"}
+              className={isMobile ? "min-h-11" : undefined}
+              disabled={busy}
+              onClick={runPending}
+            >
+              {busy
+                ? t("settings.data.cloud.working")
+                : pendingCopy && t(pendingCopy.title)}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {notice && (
         <p role="status" className="mt-3 text-sm leading-5">
