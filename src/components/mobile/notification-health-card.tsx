@@ -5,7 +5,6 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   Activity,
   AlertTriangle,
-  BatteryCharging,
   BellRing,
   Check,
   CheckCircle2,
@@ -60,6 +59,12 @@ type Step = {
   ok: boolean;
   /** 读不到状态、只能人工确认的项，不参与「未通过」计数。 */
   manual?: boolean;
+  /**
+   * 可检测但非必开：照实显示状态，不计入待处理数量、不标红。
+   * 用于电池白名单这类「加了更稳、不加也可能正常」的加分项——
+   * 把它算成失败会让顶部横幅长期停在告警态，用户反而学会忽略告警。
+   */
+  optional?: boolean;
   action?: React.ReactNode;
   /** 行下方跨列展开的补充内容（如通知样式的四项状态）。 */
   content?: React.ReactNode;
@@ -528,13 +533,16 @@ export function NotificationHealthCard() {
   ];
 
   /**
-   * 按处理顺序排成 5 步：权限不过 → 什么都收不到；样式被关 → 只静静躺在通知栏；
+   * 按处理顺序排成 6 步：权限不过 → 什么都收不到；样式被关 → 只静静躺在通知栏；
    * 后台行为没开 → 划掉 App 后进程被清；精确闹钟只影响准点程度、不影响收不收得到，
    * 所以放在最后兜底。
    *
    * 自启动与完全后台行为是两道独立的门，入口也常常不在同一页，所以各占一行、
    * 各自直连设置页（与三步引导共用同一套命令和埋点）。这两项状态读不到，
    * 只能标成「手动」且不计入待处理数量。
+   *
+   * 电池白名单排在后台行为之后：它是 AOSP 标准能力，可检测，但只是加分项
+   * （详见该步的注释），所以标 optional。
    */
   const steps: Step[] = [
     {
@@ -696,6 +704,36 @@ export function NotificationHealthCard() {
       ),
     },
     {
+      // 电池优化白名单（Doze 豁免）。这是 AOSP 标准能力，所有 ROM 都能用
+      // requestIgnoreBatteryOptimizations 唤起授权框，但它是加分项而不是门槛：
+      //   - 提醒本身走 setExactAndAllowWhileIdle，本就能穿透 Doze；
+      //   - 厂商的「允许后台运行」「自启动」是另一套私有策略，根本不写这张表，
+      //     所以进了白名单也不代表后台不会被杀，没进也不代表一定收不到。
+      // 上面两步已经覆盖真正的拦截来源，这一步只是让系统更宽容，故标 optional：
+      // 照实显示是否已加入，但不计入待处理数量、不标红。
+      key: "battery",
+      title: t("mobile.health.report.whitelist"),
+      ok: diag?.batteryIgnored ?? false,
+      optional: true,
+      hint: diag?.batteryIgnored
+        ? t("mobile.health.joined")
+        : t("mobile.health.whitelistOptional"),
+      action: diag?.batteryIgnored ? undefined : (
+        <Button
+          size="sm"
+          variant="outline"
+          className="min-h-8 px-2.5 text-xs"
+          disabled={busy !== null}
+          onClick={() => {
+            track("health_item_action", { item: "battery", action: "whitelist" });
+            void addToWhitelist();
+          }}
+        >
+          {t("mobile.health.join")}
+        </Button>
+      ),
+    },
+    {
       key: "exact",
       title: t("mobile.health.check.exact"),
       ok: health.exactAlarm,
@@ -724,7 +762,9 @@ export function NotificationHealthCard() {
     },
   ];
 
-  const failedCount = steps.filter((item) => !item.ok && !item.manual).length;
+  const failedCount = steps.filter(
+    (item) => !item.ok && !item.manual && !item.optional
+  ).length;
   // 高亮「当前该做的那一步」；可检测项都通过后，高亮第一个仍需人工确认的项。
   const firstFailed = steps.findIndex((item) => !item.ok && !item.manual);
   const currentIndex =
@@ -956,42 +996,6 @@ export function NotificationHealthCard() {
               <p className="mt-0.5 text-[10px] leading-4 text-muted-foreground/70">
                 {t("mobile.health.goalTestHint")}
               </p>
-            </div>
-
-            {/* 白名单不标红：它不是硬门槛，且厂商店里的「允许后台运行」根本不写这张表，
-                红了也没法靠那句提示修好。给一个真能弹出标准授权框的入口即可。 */}
-            <div className="mt-2 flex items-center gap-2 rounded-lg bg-muted/50 px-2 py-1.5">
-              <BatteryCharging
-                aria-hidden="true"
-                className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-              />
-              <span className="min-w-0 flex-1 text-[11px] leading-4">
-                <span className="text-muted-foreground">{t("mobile.health.report.whitelist")}</span>{" "}
-                <span
-                  className={
-                    diag.batteryIgnored
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-muted-foreground"
-                  }
-                >
-                  {diag.batteryIgnored ? t("mobile.health.joined") : t("mobile.health.notJoined")}
-                </span>
-                {!diag.batteryIgnored && (
-                  <span className="block text-[10px] leading-4 text-muted-foreground/80">
-                    {t("mobile.health.whitelistOptional")}
-                  </span>
-                )}
-              </span>
-              {!diag.batteryIgnored && (
-                <button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={() => void addToWhitelist()}
-                  className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-sky-600 transition-colors hover:bg-sky-500/10 disabled:opacity-60 dark:text-sky-400"
-                >
-                  {t("mobile.health.join")}
-                </button>
-              )}
             </div>
 
             <div className="mt-2 flex items-center gap-1.5">
