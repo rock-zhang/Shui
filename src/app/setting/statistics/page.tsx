@@ -7,18 +7,14 @@ import {
   Download,
   Droplets,
   Flame,
-  Lock,
-  Sparkles,
   Target,
   TimerReset,
   TrendingUp,
 } from "lucide-react";
-import Link from "next/link";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { useEntitlement } from "@/hooks/use-entitlement";
-import { proModule } from "@/pro";
+import { StatsPanel } from "@/components/stats-panel";
 import { STORE_NAME } from "@/lib/constants";
 import { onRefresh } from "@/lib/mobile";
 import { useDayChange } from "@/hooks/use-day-change";
@@ -35,12 +31,10 @@ import {
   summarizeDrinkDays,
 } from "@/lib/drink-history";
 import { useI18n, type Locale, type MessageKey } from "@/lib/i18n";
-import { track, trackFunnel } from "@/lib/analytics";
+import { track } from "@/lib/analytics";
 import { getStreak, type StreakInfo } from "@/lib/streak";
 
 const PERIODS = [7, 30, 365] as const;
-
-const FREE_PERIODS = new Set<number>([7, 30, 365]);
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -288,73 +282,8 @@ function DrinkPatternCards({ analysis }: { analysis: DrinkPatternAnalysis }) {
   );
 }
 
-function ProStatsTeaser() {
-  const { t } = useI18n();
-  useEffect(() => {
-    // 用户真的滚到锁定区域才上报，是最强的付费意愿信号。
-    trackFunnel("pro_need_signal", {
-      surface: "stats_lock",
-      signal: "heatmap_locked",
-    });
-    trackFunnel("pro_view", { surface: "stats_lock" });
-  }, []);
-  return (
-    <section className="mt-4 overflow-hidden rounded-lg border shadow-xs">
-      <div className="flex items-center justify-between gap-2 px-4 pt-4">
-        <div>
-          <h4 className="flex items-center gap-1.5 text-sm font-medium">
-            <Lock className="h-3.5 w-3.5 text-amber-500" />
-            {t("settings.statistics.heatmap.title")}
-          </h4>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t("settings.statistics.heatmap.description")}
-          </p>
-        </div>
-        <Sparkles className="h-4 w-4 shrink-0 text-amber-500" />
-      </div>
-      <div
-        aria-hidden
-        className="mt-3 grid grid-cols-[repeat(26,minmax(0,1fr))] gap-1 px-4 pb-4"
-      >
-        {Array.from({ length: 52 }, (_, index) => (
-          <span
-            key={index}
-            className="aspect-square rounded-[2px] bg-muted"
-            style={{
-              opacity: 0.35 + ((index * 7) % 10) / 20,
-            }}
-          />
-        ))}
-      </div>
-      <div className="border-t bg-muted/30 px-4 py-3">
-        <p className="text-sm font-medium">{t("pro.locked.title")}</p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {t("pro.locked.description")}
-        </p>
-        <Button
-          asChild
-          size="sm"
-          className="mt-3 h-8"
-          onClick={() =>
-            trackFunnel("pro_cta_click", {
-              surface: "stats_lock",
-              channel: "play",
-            })
-          }
-        >
-          <Link href="/setting/pro">{t("pro.upgrade")}</Link>
-        </Button>
-      </div>
-    </section>
-  );
-}
-
 export default function StatisticsPage() {
   const { t } = useI18n();
-  const { hasFeature } = useEntitlement();
-  const canExport = hasFeature("stats.export");
-  const canHeatmap = hasFeature("stats.heatmap");
-  const StatsPanel = proModule.StatsPanel;
   const [period, setPeriod] = useState<(typeof PERIODS)[number]>(7);
   const [revision, setRevision] = useState(0);
   const [goal, setGoal] = useState(0);
@@ -468,10 +397,6 @@ export default function StatisticsPage() {
   );
 
   const handleExport = async () => {
-    if (!canExport) {
-      toast.info(t("pro.locked.description"));
-      return;
-    }
     setExporting(true);
     try {
       const [configStore, historyStore] = await Promise.all([
@@ -532,18 +457,13 @@ export default function StatisticsPage() {
             disabled={exporting}
             onClick={handleExport}
           >
-            {canExport ? (
-              <Download className="h-3.5 w-3.5" />
-            ) : (
-              <Lock className="h-3.5 w-3.5" />
-            )}
+            <Download className="h-3.5 w-3.5" />
             {exporting
               ? t("settings.statistics.exporting")
               : t("settings.statistics.export")}
           </Button>
           <div className="flex rounded-md border p-0.5">
             {PERIODS.map((value) => {
-              const locked = !FREE_PERIODS.has(value);
               return (
                 <Button
                   key={value}
@@ -551,31 +471,15 @@ export default function StatisticsPage() {
                   variant={period === value ? "secondary" : "ghost"}
                   className="h-7 px-2.5 text-xs"
                   onClick={() => {
-                    if (locked) {
-                      trackFunnel("pro_need_signal", {
-                        surface: "stats_lock",
-                        signal: "year_period_locked",
-                        period: String(value),
-                      });
-                      toast.info(t("pro.locked.description"));
-                      return;
-                    }
                     if (value !== period) {
                       track("data_period_changed", {
                         from: String(period),
                         to: String(value),
                       });
-                      if (value === 365) {
-                        trackFunnel("pro_first_use", {
-                          surface: "stats_lock",
-                          feature: "stats.year",
-                        });
-                      }
                     }
                     setPeriod(value);
                   }}
                 >
-                  {locked && <Lock className="mr-1 h-3 w-3" />}
                   {t("settings.statistics.period", { days: value })}
                 </Button>
               );
@@ -653,11 +557,7 @@ export default function StatisticsPage() {
                 period={period}
                 goal={goal}
               />
-              {StatsPanel && canHeatmap ? (
-                <StatsPanel days={days} goal={goal} period={period} />
-              ) : (
-                <ProStatsTeaser />
-              )}
+              <StatsPanel days={days} goal={goal} period={period} />
               <DrinkPatternCards analysis={patternAnalysis} />
               <section
                 className="mt-4 rounded-lg border p-4 shadow-xs"
