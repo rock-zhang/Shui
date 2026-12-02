@@ -204,6 +204,12 @@ button:focus {
   100% { opacity: 0; transform: scale(0.96) translateY(-3px); }
 }
 
+/* 全屏提醒的就地反馈只有 350ms 窗口，需要更快的 ✓ 入场并保持可见。 */
+@keyframes drink-done-quick {
+  0% { opacity: 0; transform: scale(0.72); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
 @keyframes ring-pulse {
   0% { transform: scale(0.94); opacity: 0.6; box-shadow: 0 0 0 0 rgb(56 189 248 / 45%); }
   100% { transform: scale(1.08); opacity: 0; box-shadow: 0 0 0 16px rgb(56 189 248 / 0%); }
@@ -239,6 +245,7 @@ button:focus {
 
 .drink-wave { animation: drink-wave 1.4s ease-out both; }
 .drink-done { animation: drink-done 1.4s ease-out both; }
+.drink-done-quick { animation: drink-done-quick 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 .ring-pulse { animation: ring-pulse 720ms ease-out both; }
 
 .goal-celebrate { animation: goal-celebrate-in 240ms ease-out both; }
@@ -258,6 +265,7 @@ button:focus {
   /* 成功反馈改为静态呈现，避免动画被压到 0.01ms 后直接消失。 */
   .mobile-root .drink-wave { animation: none !important; opacity: 0.4 !important; }
   .mobile-root .drink-done { animation: none !important; opacity: 1 !important; }
+  .mobile-root .drink-done-quick { animation: none !important; opacity: 1 !important; }
   .mobile-root .ring-pulse { display: none !important; }
   .mobile-root .goal-ripple { display: none !important; }
 }
