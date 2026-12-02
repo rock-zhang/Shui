@@ -8,6 +8,7 @@ import { usePlatform } from "@/hooks/use-platform";
 import { useSystemBars } from "@/hooks/use-system-bars";
 import { useSafeAreaInset } from "@/hooks/use-safe-area";
 import { useDayChange } from "@/hooks/use-day-change";
+import { useParallax } from "@/hooks/use-slide-in";
 import {
   emitRefresh,
   onCheckReminder,
@@ -327,12 +328,22 @@ export function MobileApp() {
 
   const dateLabel = formatDateLabel(locale, today);
 
+  // 子页开合由 MeTab 上报；意见反馈也是同一类全屏推入页，一起计入。
+  // 顶栏、内容、tab bar 必须共用同一份 style：三层各自跑会错帧。
+  const [meSubpageOpen, setMeSubpageOpen] = useState(false);
+  const parallaxStyle = useParallax(meSubpageOpen || feedbackOpen);
+  // 顶栏只在「我的」页挂位移：StreakBadge 的里程碑横幅是 fixed 定位，
+  // 挂在 header 内，而 header 一旦有 transform/filter 就会成为它的包含块，
+  // 横幅会跑到页头里。视差只可能在「我的」页触发（此时 StreakBadge 不渲染），
+  // 所以按 tab 跳过即可，不用把它 portal 出去。
+  const headerStyle = tab === "me" ? parallaxStyle : undefined;
+
   return (
     <MobileConfigProvider>
       <NotificationPermissionProvider>
         <ReminderEvents openReminder={openReminder} />
         <div className="mobile-root flex flex-col overflow-hidden bg-background text-foreground">
-          <header className="shrink-0 px-5 pb-3 pt-1.5">
+          <header className="shrink-0 px-5 pb-3 pt-1.5" style={headerStyle}>
             <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
               Shui · {t("mobile.brand")}
             </p>
@@ -371,7 +382,11 @@ export function MobileApp() {
                 {id === "reminder" && <ReminderTab />}
                 {id === "data" && <DataTab />}
                 {id === "me" && (
-                  <MeTab onOpenFeedback={() => setFeedbackOpen(true)} />
+                  <MeTab
+                    onOpenFeedback={() => setFeedbackOpen(true)}
+                    parallaxStyle={parallaxStyle}
+                    onSubpageChange={setMeSubpageOpen}
+                  />
                 )}
               </div>
             ))}
@@ -386,7 +401,13 @@ export function MobileApp() {
             <OnboardingTour open onDone={finishOnboarding} />
           )}
 
-          <MobileTabBar active={tab} onChange={changeTab} />
+          <MobileTabBar
+            active={tab}
+            onChange={changeTab}
+            // 与顶栏同一条件：视差只可能由「我的」页的子页/反馈触发，
+            // 其它 tab 保持静止，避免状态残留把 tab bar 带歪。
+            style={headerStyle}
+          />
           <Toaster
             position="top-center"
             richColors

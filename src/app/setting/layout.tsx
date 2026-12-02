@@ -73,8 +73,16 @@ export default function RootLayout({
       router.push("/setting/history/");
     });
 
-    const unlisten = listen("timer-complete", async (event) => {
+    const unlisten = listen<{ reason?: string }>("timer-complete", async (event) => {
       console.log("Timer completed", event);
+
+      // 白名单「到点仅通知」：会议/通话 App 在前台时不弹全屏，直接走系统通知，
+      // 计时节律与平时一致。是否全屏由 Rust 侧的当前策略决定，这里只认 reason。
+      if (event.payload?.reason === "whitelist") {
+        sendReminderNotification();
+        invoke("reset_timer");
+        return;
+      }
 
       if ((await getGeneralConfig()).isFullScreen) {
         invoke("call_reminder");

@@ -176,6 +176,9 @@ export const zhCN = {
   "settings.data.title": "数据与备份",
   "settings.data.description":
     "按数据存放位置分成两块：跟着账号走的在上，能自己拿走的文件在下。",
+  "settings.data.account.syncGroup": "多端同步（Pro）",
+  "settings.data.account.backupGroup": "云端备份（免费）",
+  "settings.data.account.todayGroup": "今日同步（免费）",
   "settings.data.account.title": "账号与同步",
   "settings.data.account.description":
     "需要登录或配对。数据存在账号里或设备之间，换设备登录即可找回。",
@@ -234,6 +237,11 @@ export const zhCN = {
   "mobile.ring.reached": "今日目标已达成",
   "mobile.ring.remaining": "还差 {amount} ml",
 
+  "mobile.data.pro.title": "年度热力图",
+  "mobile.data.pro.desc": "每天一格，一眼看出哪段时间喝得最稳。",
+  "mobile.data.pro.locked": "解锁后显示全年热力图与数据导出",
+  "mobile.data.export.title": "导出数据",
+  "mobile.data.export.desc": "导出为文件，可在另一个版本或设备上导入。",
   "mobile.data.period.7": "近 7 天",
   "mobile.data.period.30": "近 30 天",
   "mobile.data.period.label": "统计周期",
@@ -568,10 +576,21 @@ export const zhCN = {
   "settings.reminder.time.end": "结束时间",
   "settings.reminder.time.separator": "至",
   "settings.reminder.whitelist.title": "应用白名单",
-  "settings.reminder.whitelist.description": "在这些应用活跃时暂停提醒",
+  "settings.reminder.whitelist.description": "这些应用在前台时如何提醒",
   "settings.reminder.whitelist.placeholder": "选择应用",
   "settings.reminder.whitelist.search": "搜索应用...",
   "settings.reminder.whitelist.empty": "未找到应用",
+  "settings.reminder.whitelist.behavior.label": "到点提醒方式",
+  "settings.reminder.whitelist.behavior.notify": "仅系统通知",
+  "settings.reminder.whitelist.behavior.pause": "完全暂停",
+  "settings.reminder.whitelist.behavior.notifyHint":
+    "倒计时照常，到点只发系统通知，不弹全屏",
+  "settings.reminder.whitelist.behavior.pauseHint":
+    "这些应用在前台期间暂停计时，切走后重新开始",
+  "settings.reminder.whitelist.behavior.disabledHint":
+    "全屏提醒已关闭，当前已经只用系统通知提醒",
+  "settings.reminder.whitelist.permissionWarning":
+    "系统通知未开启，这些应用在前台时到点的提醒将无法送达",
 
   "settings.statistics.title": "饮水统计",
   "settings.statistics.description": "看见变化，更容易坚持健康饮水习惯",
@@ -970,8 +989,21 @@ export const zhCN = {
   "crossDevice.remove": "移除",
   "crossDevice.confirmRemove": "确认移除",
   "settings.nav.sync": "同步",
-  "settings.nav.pro": "升级 Pro",
+  "settings.nav.pro": "账户与 Pro",
+  "pro.migrate.title": "Shui Pro 是独立应用",
+  "pro.migrate.desc": "在 Google Play 单独安装，手机和电脑共用一份记录，一次买断。",
+  "pro.migrate.export": "先导出我的数据",
+  "pro.migrate.exported": "备份已保存，装好 Pro 版后导入即可",
+  "pro.migrate.keepBoth": "两个版本会并存，不会覆盖安装；装好 Pro 版后在这里导入备份。",
+  "pro.account.recheck": "重新检查权益",
+  "pro.account.switch": "换个账号",
+  "pro.account.noPurchase": "未检测到 Pro 购买",
+  "pro.account.desktopHint": "Pro 只能在手机的 Google Play 购买。买完回到这里，用同一个 Google 账号登录就会自动解锁，不用再付一次。",
   "pro.title": "Shui Pro",
+  "pro.status.locked": "Pro 未解锁 · 一次买断",
+  "pro.status.unlock": "立即解锁",
+  "pro.status.unlocked": "Pro 已解锁 · 一次买断",
+
   "pro.back": "返回",
   "pro.intro.open": "看看免费版和 Pro 的差别",
   "pro.tagline": "一次买断，长期可用",

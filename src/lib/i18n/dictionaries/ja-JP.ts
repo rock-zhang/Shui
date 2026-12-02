@@ -183,6 +183,9 @@ export const jaJP = {
   "settings.data.title": "データとバックアップ",
   "settings.data.description":
     "データの保存先で分けた 2 つのブロックです。上はアカウントに紐づくもの、下はファイルとして持ち出せるものです。",
+  "settings.data.account.syncGroup": "マルチデバイス同期（Pro）",
+  "settings.data.account.backupGroup": "クラウドバックアップ（無料）",
+  "settings.data.account.todayGroup": "今日の同期（無料）",
   "settings.data.account.title": "アカウントと同期",
   "settings.data.account.description":
     "ログインまたはペアリングが必要です。データはアカウント内か端末間にあり、新しい端末でもログインすれば戻せます。",
@@ -243,6 +246,11 @@ export const jaJP = {
   "mobile.ring.reached": "今日の目標を達成しました",
   "mobile.ring.remaining": "あと {amount} ml",
 
+  "mobile.data.pro.title": "年間ヒートマップ",
+  "mobile.data.pro.desc": "1 日 1 マスで、どの時期に順調だったかが一目でわかります。",
+  "mobile.data.pro.locked": "解除すると年間ヒートマップとデータ書き出しが使えます",
+  "mobile.data.export.title": "データを書き出す",
+  "mobile.data.export.desc": "ファイルに保存し、別のバージョンや端末で読み込めます。",
   "mobile.data.period.7": "過去 7 日間",
   "mobile.data.period.30": "過去 30 日間",
   "mobile.data.period.label": "統計期間",
@@ -582,10 +590,21 @@ export const jaJP = {
   "settings.reminder.time.separator": "〜",
   "settings.reminder.whitelist.title": "アプリの許可リスト",
   "settings.reminder.whitelist.description":
-    "これらのアプリが前面にある間はリマインダーを一時停止します",
+    "これらのアプリが前面にあるときの通知方法",
   "settings.reminder.whitelist.placeholder": "アプリを選択",
   "settings.reminder.whitelist.search": "アプリを検索...",
   "settings.reminder.whitelist.empty": "アプリが見つかりません",
+  "settings.reminder.whitelist.behavior.label": "カウントダウン終了時の通知方法",
+  "settings.reminder.whitelist.behavior.notify": "通知のみ",
+  "settings.reminder.whitelist.behavior.pause": "完全に一時停止",
+  "settings.reminder.whitelist.behavior.notifyHint":
+    "カウントダウンは通常どおり進み、終了時は全画面ではなくシステム通知で知らせます",
+  "settings.reminder.whitelist.behavior.pauseHint":
+    "これらのアプリが前面にある間はカウントダウンを止め、切り替えた後に再開します",
+  "settings.reminder.whitelist.behavior.disabledHint":
+    "全画面リマインダーがオフのため、すでにシステム通知でお知らせしています",
+  "settings.reminder.whitelist.permissionWarning":
+    "通知が許可されていません。これらのアプリが前面にある間のリマインダーは届きません。",
 
   "settings.statistics.title": "飲水統計",
   "settings.statistics.description": "変化が見えると、健康な飲水習慣を続けやすくなります",
@@ -991,8 +1010,21 @@ export const jaJP = {
   "crossDevice.remove": "削除",
   "crossDevice.confirmRemove": "削除する",
   "settings.nav.sync": "同期",
-  "settings.nav.pro": "Pro にアップグレード",
+  "settings.nav.pro": "アカウントと Pro",
+  "pro.migrate.title": "Shui Pro は別アプリです",
+  "pro.migrate.desc": "Google Play から単独でインストールします。スマホと PC で記録を共有でき、買い切りです。",
+  "pro.migrate.export": "先にデータを書き出す",
+  "pro.migrate.exported": "バックアップを保存しました。Pro 版を入れてから読み込んでください。",
+  "pro.migrate.keepBoth": "2 つのバージョンは並存し、上書きインストールされません。Pro 版でバックアップを読み込んでください。",
+  "pro.account.recheck": "もう一度確認",
+  "pro.account.switch": "別のアカウントを使う",
+  "pro.account.noPurchase": "Pro の購入が見つかりません",
+  "pro.account.desktopHint": "Pro はスマホの Google Play でのみ購入できます。購入後、同じ Google アカウントでここにログインすると自動で解除されます。",
   "pro.title": "Shui Pro",
+  "pro.status.locked": "Pro 未解除 · 買い切り",
+  "pro.status.unlock": "今すぐ解除",
+  "pro.status.unlocked": "Pro 解除済み · 買い切り",
+
   "pro.back": "戻る",
   "pro.intro.open": "無料版と Pro の違いを見る",
   "pro.tagline": "一度の買い切り",

@@ -177,6 +177,9 @@ export const zhTW = {
   "settings.data.title": "資料與備份",
   "settings.data.description":
     "依資料存放位置分成兩塊：跟著帳號走的在上，能自己拿走的檔案在下。",
+  "settings.data.account.syncGroup": "多端同步（Pro）",
+  "settings.data.account.backupGroup": "雲端備份（免費）",
+  "settings.data.account.todayGroup": "今日同步（免費）",
   "settings.data.account.title": "帳號與同步",
   "settings.data.account.description":
     "需要登入或配對。資料存在帳號裡或裝置之間，換裝置登入即可找回。",
@@ -235,6 +238,11 @@ export const zhTW = {
   "mobile.ring.reached": "今日目標已達成",
   "mobile.ring.remaining": "還差 {amount} ml",
 
+  "mobile.data.pro.title": "年度熱力圖",
+  "mobile.data.pro.desc": "每天一格，一眼看出哪段時間喝得最穩。",
+  "mobile.data.pro.locked": "解鎖後顯示全年熱力圖與資料匯出",
+  "mobile.data.export.title": "匯出資料",
+  "mobile.data.export.desc": "匯出為檔案，可在另一個版本或裝置上匯入。",
   "mobile.data.period.7": "近 7 天",
   "mobile.data.period.30": "近 30 天",
   "mobile.data.period.label": "統計週期",
@@ -565,10 +573,21 @@ export const zhTW = {
   "settings.reminder.time.end": "結束時間",
   "settings.reminder.time.separator": "至",
   "settings.reminder.whitelist.title": "應用程式許可清單",
-  "settings.reminder.whitelist.description": "在這些應用程式使用中時暫停提醒",
+  "settings.reminder.whitelist.description": "這些應用程式在前景時如何提醒",
   "settings.reminder.whitelist.placeholder": "選擇應用程式",
   "settings.reminder.whitelist.search": "搜尋應用程式...",
   "settings.reminder.whitelist.empty": "找不到應用程式",
+  "settings.reminder.whitelist.behavior.label": "到點提醒方式",
+  "settings.reminder.whitelist.behavior.notify": "僅系統通知",
+  "settings.reminder.whitelist.behavior.pause": "完全暫停",
+  "settings.reminder.whitelist.behavior.notifyHint":
+    "倒數照常，到點只發系統通知，不彈全螢幕",
+  "settings.reminder.whitelist.behavior.pauseHint":
+    "這些應用程式在前景期間暫停計時，切換離開後重新開始",
+  "settings.reminder.whitelist.behavior.disabledHint":
+    "全螢幕提醒已關閉，目前已經只用系統通知提醒",
+  "settings.reminder.whitelist.permissionWarning":
+    "系統通知未開啟，這些應用程式在前景時到點的提醒將無法送達",
 
   "settings.statistics.title": "飲水統計",
   "settings.statistics.description": "看見變化，更容易堅持健康飲水習慣",
@@ -967,8 +986,21 @@ export const zhTW = {
   "crossDevice.remove": "移除",
   "crossDevice.confirmRemove": "確認移除",
   "settings.nav.sync": "同步",
-  "settings.nav.pro": "升級 Pro",
+  "settings.nav.pro": "帳戶與 Pro",
+  "pro.migrate.title": "Shui Pro 是獨立應用",
+  "pro.migrate.desc": "在 Google Play 單獨安裝，手機和電腦共用一份記錄，一次買斷。",
+  "pro.migrate.export": "先匯出我的資料",
+  "pro.migrate.exported": "備份已儲存，裝好 Pro 版後匯入即可",
+  "pro.migrate.keepBoth": "兩個版本會並存，不會覆蓋安裝；裝好 Pro 版後在這裡匯入備份。",
+  "pro.account.recheck": "重新檢查權益",
+  "pro.account.switch": "換個帳號",
+  "pro.account.noPurchase": "未偵測到 Pro 購買",
+  "pro.account.desktopHint": "Pro 只能在手機的 Google Play 購買。買完回到這裡，用同一個 Google 帳號登入就會自動解鎖，不用再付一次。",
   "pro.title": "Shui Pro",
+  "pro.status.locked": "Pro 未解鎖 · 一次買斷",
+  "pro.status.unlock": "立即解鎖",
+  "pro.status.unlocked": "Pro 已解鎖 · 一次買斷",
+
   "pro.back": "返回",
   "pro.intro.open": "看看免費版和 Pro 的差別",
   "pro.tagline": "一次買斷，長期可用",

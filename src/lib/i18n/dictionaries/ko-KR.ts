@@ -177,6 +177,9 @@ export const koKR = {
   "settings.data.title": "데이터와 백업",
   "settings.data.description":
     "데이터가 어디에 있는지로 나눈 두 블록이에요. 위는 계정을 따라가는 것, 아래는 파일로 직접 챙길 수 있는 것이에요.",
+  "settings.data.account.syncGroup": "멀티 기기 동기화(Pro)",
+  "settings.data.account.backupGroup": "클라우드 백업(무료)",
+  "settings.data.account.todayGroup": "오늘 동기화(무료)",
   "settings.data.account.title": "계정과 동기화",
   "settings.data.account.description":
     "로그인이나 페어링이 필요해요. 데이터가 계정이나 기기 사이에 있어 새 기기에서 로그인하면 찾을 수 있어요.",
@@ -235,6 +238,11 @@ export const koKR = {
   "mobile.ring.reached": "오늘 목표를 달성했어요",
   "mobile.ring.remaining": "{amount} ml 남았어요",
 
+  "mobile.data.pro.title": "연간 히트맵",
+  "mobile.data.pro.desc": "하루에 한 칸, 어느 시기에 잘 지켰는지 한눈에 보입니다.",
+  "mobile.data.pro.locked": "해제하면 연간 히트맵과 데이터 내보내기를 사용할 수 있습니다",
+  "mobile.data.export.title": "데이터 내보내기",
+  "mobile.data.export.desc": "파일로 저장해 다른 버전이나 기기에서 가져올 수 있습니다.",
   "mobile.data.period.7": "최근 7일",
   "mobile.data.period.30": "최근 30일",
   "mobile.data.period.label": "통계 기간",
@@ -566,10 +574,21 @@ export const koKR = {
   "settings.reminder.time.end": "종료 시간",
   "settings.reminder.time.separator": "~",
   "settings.reminder.whitelist.title": "앱 화이트리스트",
-  "settings.reminder.whitelist.description": "이 앱을 사용하는 동안에는 알림을 잠시 멈춰요",
+  "settings.reminder.whitelist.description": "이 앱들이 앞에 있을 때 알림 방식",
   "settings.reminder.whitelist.placeholder": "앱 선택",
   "settings.reminder.whitelist.search": "앱 검색...",
   "settings.reminder.whitelist.empty": "앱을 찾지 못했어요",
+  "settings.reminder.whitelist.behavior.label": "카운트다운 종료 시 알림 방식",
+  "settings.reminder.whitelist.behavior.notify": "알림만",
+  "settings.reminder.whitelist.behavior.pause": "완전 일시정지",
+  "settings.reminder.whitelist.behavior.notifyHint":
+    "카운트다운은 그대로 진행되고, 종료 시 전체 화면 대신 시스템 알림으로 알려드려요",
+  "settings.reminder.whitelist.behavior.pauseHint":
+    "이 앱들이 앞에 있는 동안 카운트다운을 멈추고, 전환하면 다시 시작해요",
+  "settings.reminder.whitelist.behavior.disabledHint":
+    "전체 화면 알림이 꺼져 있어 이미 시스템 알림으로 알려드리고 있어요",
+  "settings.reminder.whitelist.permissionWarning":
+    "알림이 허용되지 않았어요. 이 앱들이 앞에 있을 때의 알림은 도착하지 않아요.",
 
   "settings.statistics.title": "음수 통계",
   "settings.statistics.description": "변화를 눈으로 보면 건강한 음수 습관을 더 오래 유지할 수 있어요",
@@ -968,8 +987,21 @@ export const koKR = {
   "crossDevice.remove": "제거",
   "crossDevice.confirmRemove": "제거 확인",
   "settings.nav.sync": "동기화",
-  "settings.nav.pro": "Pro로 업그레이드",
+  "settings.nav.pro": "계정 및 Pro",
+  "pro.migrate.title": "Shui Pro는 별도 앱입니다",
+  "pro.migrate.desc": "Google Play에서 따로 설치하며, 휴대폰과 PC가 같은 기록을 공유합니다. 한 번만 결제합니다.",
+  "pro.migrate.export": "먼저 데이터 내보내기",
+  "pro.migrate.exported": "백업을 저장했습니다. Pro 버전 설치 후 가져오면 됩니다.",
+  "pro.migrate.keepBoth": "두 버전은 함께 설치되며 덮어쓰지 않습니다. Pro 버전에서 백업을 가져오세요.",
+  "pro.account.recheck": "다시 확인",
+  "pro.account.switch": "다른 계정 사용",
+  "pro.account.noPurchase": "Pro 구매를 찾을 수 없습니다",
+  "pro.account.desktopHint": "Pro는 휴대폰의 Google Play에서만 구매할 수 있습니다. 구매 후 같은 Google 계정으로 로그인하면 자동으로 해제됩니다.",
   "pro.title": "Shui Pro",
+  "pro.status.locked": "Pro 잠김 · 1회 구매",
+  "pro.status.unlock": "지금 잠금 해제",
+  "pro.status.unlocked": "Pro 사용 중 · 1회 구매",
+
   "pro.back": "뒤로",
   "pro.intro.open": "무료 버전과 Pro의 차이 보기",
   "pro.tagline": "한 번 구매로 계속 사용",

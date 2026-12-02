@@ -188,6 +188,9 @@ export const frFR = {
   "settings.data.title": "Données et sauvegarde",
   "settings.data.description":
     "Deux blocs selon l'emplacement : en haut ce qui suit votre compte, en bas ce que vous emportez en fichier.",
+  "settings.data.account.syncGroup": "Synchro multi-appareils (Pro)",
+  "settings.data.account.backupGroup": "Sauvegarde cloud (gratuite)",
+  "settings.data.account.todayGroup": "Synchro du jour (gratuite)",
   "settings.data.account.title": "Compte et synchronisation",
   "settings.data.account.description":
     "Nécessite une connexion ou un appairage. Les données vivent dans votre compte ou entre appareils : un nouvel appareil les récupère en se connectant.",
@@ -248,6 +251,11 @@ export const frFR = {
   "mobile.ring.reached": "Objectif du jour atteint",
   "mobile.ring.remaining": "Encore {amount} ml",
 
+  "mobile.data.pro.title": "Carte annuelle",
+  "mobile.data.pro.desc": "Une case par jour, pour voir d'un coup d'œil les bonnes périodes.",
+  "mobile.data.pro.locked": "Débloquez la carte annuelle et l'export des données",
+  "mobile.data.export.title": "Exporter les données",
+  "mobile.data.export.desc": "Enregistrez un fichier à importer dans une autre version ou sur un autre appareil.",
   "mobile.data.period.7": "7 derniers jours",
   "mobile.data.period.30": "30 derniers jours",
   "mobile.data.period.label": "Période",
@@ -616,10 +624,22 @@ export const frFR = {
   "settings.reminder.time.separator": "à",
   "settings.reminder.whitelist.title": "Applications autorisées",
   "settings.reminder.whitelist.description":
-    "Met les rappels en pause quand ces applications sont actives",
+    "Comment rappeler pendant que ces applications sont au premier plan",
   "settings.reminder.whitelist.placeholder": "Choisir des applications",
   "settings.reminder.whitelist.search": "Rechercher des applications...",
   "settings.reminder.whitelist.empty": "Aucune application trouvée",
+  "settings.reminder.whitelist.behavior.label":
+    "Rappel à la fin du compte à rebours",
+  "settings.reminder.whitelist.behavior.notify": "Notification uniquement",
+  "settings.reminder.whitelist.behavior.pause": "Mettre en pause",
+  "settings.reminder.whitelist.behavior.notifyHint":
+    "Le compte à rebours continue ; à la fin, une notification système remplace le rappel plein écran",
+  "settings.reminder.whitelist.behavior.pauseHint":
+    "Le compte à rebours s'arrête pendant que ces applications sont au premier plan, puis repart après le changement",
+  "settings.reminder.whitelist.behavior.disabledHint":
+    "Les rappels plein écran sont désactivés, les rappels passent donc déjà par une notification système",
+  "settings.reminder.whitelist.permissionWarning":
+    "Les notifications ne sont pas autorisées. Les rappels lorsque ces applications sont au premier plan ne seront pas reçus.",
 
   "settings.statistics.title": "Statistiques d'hydratation",
   "settings.statistics.description":
@@ -1038,8 +1058,21 @@ export const frFR = {
   "crossDevice.remove": "Retirer",
   "crossDevice.confirmRemove": "Confirmer",
   "settings.nav.sync": "Synchronisation",
-  "settings.nav.pro": "Passer à Pro",
+  "settings.nav.pro": "Compte et Pro",
+  "pro.migrate.title": "Shui Pro est une application distincte",
+  "pro.migrate.desc": "À installer depuis Google Play. Téléphone et ordinateur partagent les mêmes données, achat unique.",
+  "pro.migrate.export": "Exporter mes données d'abord",
+  "pro.migrate.exported": "Sauvegarde enregistrée. Importez-la dans Shui Pro après l'installation.",
+  "pro.migrate.keepBoth": "Les deux versions coexistent, rien n'est écrasé. Importez la sauvegarde dans Shui Pro.",
+  "pro.account.recheck": "Vérifier à nouveau",
+  "pro.account.switch": "Changer de compte",
+  "pro.account.noPurchase": "Aucun achat Pro trouvé",
+  "pro.account.desktopHint": "Pro s'achète uniquement sur Google Play depuis le téléphone. Ensuite, connectez-vous ici avec le même compte Google : le déblocage est automatique.",
   "pro.title": "Shui Pro",
+  "pro.status.locked": "Pro verrouillé · achat unique",
+  "pro.status.unlock": "Débloquer maintenant",
+  "pro.status.unlocked": "Pro débloqué · achat unique",
+
   "pro.back": "Retour",
   "pro.intro.open": "Voir la différence entre Gratuit et Pro",
   "pro.tagline": "Achat unique, accès durable",

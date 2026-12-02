@@ -188,6 +188,9 @@ export const ptBR = {
   "settings.data.title": "Dados e backup",
   "settings.data.description":
     "Dois blocos por onde os dados ficam: em cima o que segue sua conta, embaixo o que você leva como arquivo.",
+  "settings.data.account.syncGroup": "Sincronização entre dispositivos (Pro)",
+  "settings.data.account.backupGroup": "Backup na nuvem (grátis)",
+  "settings.data.account.todayGroup": "Sincronização de hoje (grátis)",
   "settings.data.account.title": "Conta e sincronização",
   "settings.data.account.description":
     "Exige login ou pareamento. Os dados ficam na sua conta ou entre aparelhos, e um aparelho novo os recupera ao entrar.",
@@ -249,6 +252,11 @@ export const ptBR = {
   "mobile.ring.reached": "Meta do dia alcançada",
   "mobile.ring.remaining": "Faltam {amount} ml",
 
+  "mobile.data.pro.title": "Mapa anual",
+  "mobile.data.pro.desc": "Um quadradinho por dia, para ver de relance as fases boas.",
+  "mobile.data.pro.locked": "Desbloqueie o mapa anual e a exportação de dados",
+  "mobile.data.export.title": "Exportar dados",
+  "mobile.data.export.desc": "Salve um arquivo para importar em outra versão ou dispositivo.",
   "mobile.data.period.7": "Últimos 7 dias",
   "mobile.data.period.30": "Últimos 30 dias",
   "mobile.data.period.label": "Período",
@@ -621,10 +629,22 @@ export const ptBR = {
   "settings.reminder.time.separator": "até",
   "settings.reminder.whitelist.title": "Apps permitidos",
   "settings.reminder.whitelist.description":
-    "Pausa os lembretes enquanto esses apps estiverem em uso",
+    "Como lembrar enquanto esses apps estão em primeiro plano",
   "settings.reminder.whitelist.placeholder": "Escolher apps",
   "settings.reminder.whitelist.search": "Buscar apps...",
   "settings.reminder.whitelist.empty": "Nenhum app encontrado",
+  "settings.reminder.whitelist.behavior.label":
+    "Lembrete ao fim da contagem",
+  "settings.reminder.whitelist.behavior.notify": "Somente notificação",
+  "settings.reminder.whitelist.behavior.pause": "Pausar por completo",
+  "settings.reminder.whitelist.behavior.notifyHint":
+    "A contagem continua normalmente; no fim, uma notificação do sistema substitui a tela cheia",
+  "settings.reminder.whitelist.behavior.pauseHint":
+    "A contagem para enquanto esses apps estiverem em primeiro plano e reinicia ao trocar",
+  "settings.reminder.whitelist.behavior.disabledHint":
+    "O lembrete em tela cheia está desativado, então já usamos notificações do sistema",
+  "settings.reminder.whitelist.permissionWarning":
+    "As notificações não estão permitidas. Os lembretes com esses apps em primeiro plano não serão entregues.",
 
   "settings.statistics.title": "Estatísticas de hidratação",
   "settings.statistics.description":
@@ -1096,8 +1116,21 @@ export const ptBR = {
   "crossDevice.remove": "Remover",
   "crossDevice.confirmRemove": "Confirmar remoção",
   "settings.nav.sync": "Sincronização",
-  "settings.nav.pro": "Atualizar para Pro",
+  "settings.nav.pro": "Conta e Pro",
+  "pro.migrate.title": "Shui Pro é um app separado",
+  "pro.migrate.desc": "Instale pelo Google Play. Celular e computador compartilham os mesmos dados, compra única.",
+  "pro.migrate.export": "Exportar meus dados primeiro",
+  "pro.migrate.exported": "Backup salvo. Importe no Shui Pro depois de instalar.",
+  "pro.migrate.keepBoth": "As duas versões ficam instaladas lado a lado, nada é sobrescrito. Importe o backup no Shui Pro.",
+  "pro.account.recheck": "Verificar novamente",
+  "pro.account.switch": "Usar outra conta",
+  "pro.account.noPurchase": "Nenhuma compra do Pro encontrada",
+  "pro.account.desktopHint": "O Pro só pode ser comprado no Google Play pelo celular. Depois, entre aqui com a mesma conta do Google e ele é desbloqueado automaticamente.",
   "pro.title": "Shui Pro",
+  "pro.status.locked": "Pro bloqueado · compra única",
+  "pro.status.unlock": "Desbloquear agora",
+  "pro.status.unlocked": "Pro desbloqueado · compra única",
+
   "pro.back": "Voltar",
   "pro.intro.open": "Ver a diferença entre Grátis e Pro",
   "pro.tagline": "Compra única, uso permanente",

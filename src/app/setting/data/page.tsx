@@ -7,6 +7,7 @@ import { ChevronRight, Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
+import { ProStatusLine } from "@/components/pro-status";
 import { proModule } from "@/pro";
 import {
   backupError, confirmDrinkImport, exportDrinkBackup, formatBackupDate,
@@ -19,7 +20,7 @@ const CloudBackupCard = dynamic(
   { ssr: false }
 );
 
-/** 多端同步独立成页；免费版没有实现，就不放这个入口。 */
+/** 多端同步独立成页；两个仓都挂了卡片（免费仓挂今日同步），入口照常保留。 */
 const SyncCard = proModule.SyncCard;
 
 type Notice = { key: MessageKey; params?: Record<string, string | number> };
@@ -99,6 +100,7 @@ export default function DataPage() {
     <section className="mb-4">
       <h4 className="mb-1 text-sm font-medium">{t("settings.data.account.title")}</h4>
       <p className="mb-3 text-xs leading-5 text-muted-foreground">{t("settings.data.account.description")}</p>
+      <ProStatusLine />
       <CloudBackupCard />
       {SyncCard && (
         <Link

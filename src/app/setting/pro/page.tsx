@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { trackFunnel } from "@/lib/analytics";
 
 /**
@@ -16,16 +16,18 @@ import {
   KeyRound,
   Minus,
   MonitorSmartphone,
+  RefreshCw,
   Sparkles,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button } from "@/components/ui/button";
 import { useI18n, type MessageKey } from "@/lib/i18n";
+import { isProEdition } from "@/lib/edition";
 import { PRO_COMPARE_ROWS, proCompareKey } from "@/lib/pro-copy";
+import { PRO_STORE_URL } from "@/lib/pro-links";
 import { useEntitlement } from "@/hooks/use-entitlement";
 import { useCloudAccount } from "@/hooks/use-cloud-account";
-
-const STORE_URL = "https://play.google.com/store/apps/details?id=com.shui.app";
+import { cn } from "@/lib/utils";
 
 const FEATURES: Array<{
   icon: typeof Sparkles;
@@ -145,19 +147,23 @@ export default function ProPage() {
 
       <div className="mt-8 rounded-lg border bg-card p-4">
         <p className="text-sm">{t("pro.availability")}</p>
-        <Button
-          className="mt-3"
-          onClick={() => {
-            trackFunnel("pro_cta_click", {
-              surface: "pro_page",
-              channel: "play",
-            });
-            void openUrl(STORE_URL).catch(() => {});
-          }}
-        >
-          {t("pro.cta")}
-          <ArrowUpRight className="ml-1 h-4 w-4" aria-hidden />
-        </Button>
+        {/* Pro 包里用户已经拥有这个构建，商店按钮只会跳回自己所在的应用页。
+            购买与恢复购买由 Android 端的 PurchaseCard 负责。 */}
+        {!isProEdition && (
+          <Button
+            className="mt-3"
+            onClick={() => {
+              trackFunnel("pro_cta_click", {
+                surface: "pro_page",
+                channel: "play",
+              });
+              void openUrl(PRO_STORE_URL).catch(() => {});
+            }}
+          >
+            {t("pro.cta")}
+            <ArrowUpRight className="ml-1 h-4 w-4" aria-hidden />
+          </Button>
+        )}
         <p className="mt-3 text-xs text-muted-foreground">{t("pro.freeNote")}</p>
       </div>
     </div>
@@ -170,16 +176,36 @@ export default function ProPage() {
  * 桌面不做应用内支付：这里只展示是否已通过同一 Google 账号读到 Play 买断。
  * 未登录时当场给登录按钮——这张卡片先说「你还没解锁」，就必须同时给出
  * 「怎么解锁」，让用户自己去别的页面找登录入口是断链。
+ *
+ * 修复前这里只有一句「Pro 尚未解锁」加一个邮箱，没有任何可点的东西：
+ * 桌面 Pro 包既不能买（没有 Billing）也不能恢复（页面没挂购买卡），
+ * 整页退化成一张只能看的对比表。现在补上两条真实可行的动作——
+ * 「重新检查权益」刷新 Firestore 快照，「换个账号」处理买错账号的情况。
  */
 function ProAccountStatus() {
   const { t } = useI18n();
-  const { entitlement, loading } = useEntitlement();
-  const { account, configured, googleAvailable, busy, failed, signIn } =
-    useCloudAccount();
+  const { entitlement, loading, refresh } = useEntitlement();
+  const {
+    account,
+    configured,
+    googleAvailable,
+    busy,
+    failed,
+    signIn,
+    signOut,
+  } = useCloudAccount();
+  const [checking, setChecking] = useState(false);
 
   if (loading) return null;
 
   const unlocked = entitlement.pro;
+
+  // 权益读取是异步的，给一次可见的反馈，否则点完像没反应。
+  const recheck = () => {
+    setChecking(true);
+    refresh();
+    window.setTimeout(() => setChecking(false), 900);
+  };
 
   return (
     <div className="mt-4 rounded-lg border bg-card p-4">
@@ -189,13 +215,21 @@ function ProAccountStatus() {
         ) : (
           <KeyRound className="h-4 w-4 text-amber-500" aria-hidden />
         )}
-        {t(unlocked ? "pro.account.unlocked" : "pro.account.locked")}
+        {t(
+          unlocked
+            ? "pro.account.unlocked"
+            : account
+              ? "pro.account.noPurchase"
+              : "account.notSignedIn"
+        )}
       </p>
       {account?.email && (
         <p className="mt-1 break-all text-xs text-muted-foreground">
           {t("settings.data.cloud.signedInAs", { email: account.email })}
         </p>
       )}
+
+      {/* 未登录：唯一的动作是登录，登录后同一张卡会自动变成已解锁。 */}
       {!account && configured && googleAvailable && (
         <div className="mt-3">
           <Button size="sm" disabled={busy} onClick={() => void signIn()}>
@@ -209,6 +243,35 @@ function ProAccountStatus() {
             </p>
           )}
         </div>
+      )}
+
+      {/* 已登录但没有权益：给「重新检查」和「换账号」两条路。 */}
+      {account && !unlocked && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button size="sm" className="h-8" disabled={checking} onClick={recheck}>
+            <RefreshCw
+              className={cn("mr-1 h-3.5 w-3.5", checking && "animate-spin")}
+              aria-hidden
+            />
+            {t("pro.account.recheck")}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-8"
+            disabled={busy}
+            onClick={() => void signOut()}
+          >
+            {t("pro.account.switch")}
+          </Button>
+        </div>
+      )}
+
+      {/* 桌面买不到 Pro，把「去哪买」说清楚，避免用户在这一页反复找按钮。 */}
+      {!unlocked && (
+        <p className="mt-3 text-xs leading-5 text-muted-foreground">
+          {t("pro.account.desktopHint")}
+        </p>
       )}
     </div>
   );

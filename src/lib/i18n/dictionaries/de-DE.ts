@@ -188,6 +188,9 @@ export const deDE = {
   "settings.data.title": "Daten & Sicherung",
   "settings.data.description":
     "Zwei Blöcke nach Speicherort: oben, was dem Konto folgt; unten, was Sie als Datei mitnehmen können.",
+  "settings.data.account.syncGroup": "Geräteübergreifende Sync (Pro)",
+  "settings.data.account.backupGroup": "Cloud-Backup (kostenlos)",
+  "settings.data.account.todayGroup": "Heutige Sync (kostenlos)",
   "settings.data.account.title": "Konto & Synchronisierung",
   "settings.data.account.description":
     "Erfordert Anmeldung oder Kopplung. Die Daten liegen im Konto oder zwischen Geräten, ein neues Gerät holt sie per Anmeldung zurück.",
@@ -250,6 +253,11 @@ export const deDE = {
   "mobile.ring.reached": "Tagesziel erreicht",
   "mobile.ring.remaining": "Noch {amount} ml",
 
+  "mobile.data.pro.title": "Jahres-Heatmap",
+  "mobile.data.pro.desc": "Ein Feld pro Tag, damit du siehst, wann es gut lief.",
+  "mobile.data.pro.locked": "Freischalten für Jahres-Heatmap und Datenexport",
+  "mobile.data.export.title": "Daten exportieren",
+  "mobile.data.export.desc": "Als Datei speichern und in einer anderen Version oder auf einem anderen Gerät importieren.",
   "mobile.data.period.7": "Letzte 7 Tage",
   "mobile.data.period.30": "Letzte 30 Tage",
   "mobile.data.period.label": "Zeitraum",
@@ -623,10 +631,21 @@ export const deDE = {
   "settings.reminder.time.separator": "bis",
   "settings.reminder.whitelist.title": "App-Ausnahmeliste",
   "settings.reminder.whitelist.description":
-    "Erinnerungen pausieren, während diese Apps aktiv sind",
+    "So wird erinnert, während diese Apps im Vordergrund sind",
   "settings.reminder.whitelist.placeholder": "Apps wählen",
   "settings.reminder.whitelist.search": "Apps suchen...",
   "settings.reminder.whitelist.empty": "Keine Apps gefunden",
+  "settings.reminder.whitelist.behavior.label": "Erinnerung am Ende des Countdowns",
+  "settings.reminder.whitelist.behavior.notify": "Nur Benachrichtigung",
+  "settings.reminder.whitelist.behavior.pause": "Komplett pausieren",
+  "settings.reminder.whitelist.behavior.notifyHint":
+    "Der Countdown läuft weiter; am Ende kommt statt des Vollbilds eine Systembenachrichtigung",
+  "settings.reminder.whitelist.behavior.pauseHint":
+    "Der Countdown pausiert, solange diese Apps im Vordergrund sind, und startet nach dem Wechsel neu",
+  "settings.reminder.whitelist.behavior.disabledHint":
+    "Vollbild-Erinnerungen sind aus, daher wird bereits per Systembenachrichtigung erinnert",
+  "settings.reminder.whitelist.permissionWarning":
+    "Benachrichtigungen sind nicht erlaubt. Erinnerungen bei diesen Apps im Vordergrund kommen nicht an.",
 
   "settings.statistics.title": "Trinkstatistiken",
   "settings.statistics.description":
@@ -1047,8 +1066,21 @@ export const deDE = {
   "crossDevice.remove": "Entfernen",
   "crossDevice.confirmRemove": "Entfernen bestätigen",
   "settings.nav.sync": "Synchronisierung",
-  "settings.nav.pro": "Auf Pro upgraden",
+  "settings.nav.pro": "Konto & Pro",
+  "pro.migrate.title": "Shui Pro ist eine separate App",
+  "pro.migrate.desc": "Installation über Google Play. Handy und Desktop teilen einen Datenbestand, einmalig bezahlt.",
+  "pro.migrate.export": "Zuerst Daten exportieren",
+  "pro.migrate.exported": "Backup gespeichert. Nach der Installation in Shui Pro importieren.",
+  "pro.migrate.keepBoth": "Beide Versionen bleiben parallel installiert, nichts wird überschrieben. Importiere das Backup in Shui Pro.",
+  "pro.account.recheck": "Erneut prüfen",
+  "pro.account.switch": "Anderes Konto verwenden",
+  "pro.account.noPurchase": "Kein Pro-Kauf gefunden",
+  "pro.account.desktopHint": "Pro lässt sich nur über Google Play am Handy kaufen. Melde dich danach hier mit demselben Google-Konto an, dann wird es automatisch freigeschaltet.",
   "pro.title": "Shui Pro",
+  "pro.status.locked": "Pro gesperrt · Einmalkauf",
+  "pro.status.unlock": "Jetzt freischalten",
+  "pro.status.unlocked": "Pro freigeschaltet · Einmalkauf",
+
   "pro.back": "Zurück",
   "pro.intro.open": "Unterschied zwischen Gratis und Pro ansehen",
   "pro.tagline": "Einmal kaufen, dauerhaft nutzen",

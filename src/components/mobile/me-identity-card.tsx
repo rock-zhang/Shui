@@ -9,13 +9,15 @@
  *
  * 这张卡只负责「状态」，不做导航：进「账号与同步」统一走下面的入口行，
  * 免得同一件事在首屏有两个入口。
+ *
+ * 这里刻意**不显示 Pro 权益**。免费包没有 Pro 代码也没有内购，权益恒为
+ * free，「Pro 未解锁」会变成一句永远解不开的话；Pro 包的权益由下方
+ * ProStatusLine 单独表达，放在这里会重复。两端都不该出现，所以整条删掉。
  */
 import { UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import { useCloudAccount } from "@/hooks/use-cloud-account";
-import { useEntitlement } from "@/hooks/use-entitlement";
-import { cn } from "@/lib/utils";
 
 export function MeIdentityCard() {
   const { t } = useI18n();
@@ -30,7 +32,6 @@ export function MeIdentityCard() {
     failed,
     signIn,
   } = useCloudAccount();
-  const { entitlement, loading: entitlementLoading } = useEntitlement();
 
   // 没配 Firebase 就没有账号体系（FOSS 版），这块不该占版面。
   if (!configured) return null;
@@ -94,7 +95,6 @@ export function MeIdentityCard() {
 
   const email = account.email ?? "";
   const initial = (email[0] ?? "?").toUpperCase();
-  const unlocked = entitlement.pro;
 
   return (
     <section className="mb-3 flex items-center gap-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm">
@@ -104,18 +104,6 @@ export function MeIdentityCard() {
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium leading-5">
           {email || t("settings.data.account.title")}
-        </span>
-        <span
-          className={cn(
-            "mt-0.5 block text-xs leading-5",
-            unlocked
-              ? "text-muted-foreground"
-              : "text-amber-600 dark:text-amber-500",
-            // 权益首帧恒为 free，加载完再刷新；占位但不显示，避免闪一行琥珀色。
-            entitlementLoading && "invisible"
-          )}
-        >
-          {t(unlocked ? "pro.account.unlocked" : "account.proLocked")}
         </span>
       </span>
     </section>

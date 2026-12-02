@@ -186,6 +186,9 @@ export const enUS = {
   "settings.data.title": "Data & backup",
   "settings.data.description":
     "Split by where the data lives: what follows your account on top, what you can carry away as a file below.",
+  "settings.data.account.syncGroup": "Multi-device sync (Pro)",
+  "settings.data.account.backupGroup": "Cloud backup (free)",
+  "settings.data.account.todayGroup": "Today's sync (free)",
   "settings.data.account.title": "Account & sync",
   "settings.data.account.description":
     "Requires sign-in or pairing. Data lives in your account or across devices, so a new device recovers it by signing in.",
@@ -246,6 +249,11 @@ export const enUS = {
   "mobile.ring.reached": "Daily goal reached",
   "mobile.ring.remaining": "{amount} ml to go",
 
+  "mobile.data.pro.title": "Yearly heatmap",
+  "mobile.data.pro.desc": "One cell per day, so you can see which stretches went well.",
+  "mobile.data.pro.locked": "Unlock to see the yearly heatmap and export your data",
+  "mobile.data.export.title": "Export data",
+  "mobile.data.export.desc": "Save a file you can import on another version or device.",
   "mobile.data.period.7": "Last 7 days",
   "mobile.data.period.30": "Last 30 days",
   "mobile.data.period.label": "Period",
@@ -615,10 +623,21 @@ export const enUS = {
   "settings.reminder.time.separator": "to",
   "settings.reminder.whitelist.title": "App whitelist",
   "settings.reminder.whitelist.description":
-    "Pause reminders while these apps are active",
+    "How to remind you while these apps are in the foreground",
   "settings.reminder.whitelist.placeholder": "Choose apps",
   "settings.reminder.whitelist.search": "Search apps...",
   "settings.reminder.whitelist.empty": "No apps found",
+  "settings.reminder.whitelist.behavior.label": "When the countdown ends",
+  "settings.reminder.whitelist.behavior.notify": "Notification only",
+  "settings.reminder.whitelist.behavior.pause": "Pause completely",
+  "settings.reminder.whitelist.behavior.notifyHint":
+    "Keep the countdown running and send a system notification instead of a full-screen reminder",
+  "settings.reminder.whitelist.behavior.pauseHint":
+    "Stop the countdown while these apps are in front and restart it after you switch away",
+  "settings.reminder.whitelist.behavior.disabledHint":
+    "Full-screen reminders are off, so reminders already use system notifications",
+  "settings.reminder.whitelist.permissionWarning":
+    "Notifications are not allowed. Reminders while these apps are in front will not be delivered.",
 
   "settings.statistics.title": "Drinking stats",
   "settings.statistics.description":
@@ -1039,8 +1058,21 @@ export const enUS = {
   "crossDevice.remove": "Remove",
   "crossDevice.confirmRemove": "Confirm remove",
   "settings.nav.sync": "Sync",
-  "settings.nav.pro": "Upgrade to Pro",
+  "settings.nav.pro": "Account & Pro",
+  "pro.migrate.title": "Shui Pro is a separate app",
+  "pro.migrate.desc": "Install it from Google Play. Phone and desktop share one record with a single purchase.",
+  "pro.migrate.export": "Export my data first",
+  "pro.migrate.exported": "Backup saved. Import it in Shui Pro after installing.",
+  "pro.migrate.keepBoth": "Both versions stay installed side by side; nothing is overwritten. Import the backup in Shui Pro.",
+  "pro.account.recheck": "Check again",
+  "pro.account.switch": "Use another account",
+  "pro.account.noPurchase": "No Pro purchase found",
+  "pro.account.desktopHint": "Pro can only be bought on Google Play from your phone. After buying, sign in here with the same Google account and it unlocks automatically.",
   "pro.title": "Shui Pro",
+  "pro.status.locked": "Pro locked · one-time purchase",
+  "pro.status.unlock": "Unlock now",
+  "pro.status.unlocked": "Pro unlocked · one-time purchase",
+
   "pro.back": "Back",
   "pro.intro.open": "See how Free and Pro differ",
   "pro.tagline": "One-time purchase",
