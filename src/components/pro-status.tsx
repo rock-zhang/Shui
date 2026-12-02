@@ -12,14 +12,19 @@
  * 未购一条琥珀竖线加解锁入口。
  */
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import { Check, ChevronRight, Sparkles } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { isProEdition } from "@/lib/edition";
 import { useEntitlement } from "@/hooks/use-entitlement";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export function ProStatusLine(props: {
-  variant?: "desktop" | "mobile";
+  /**
+   * `inline` 用于合并进「我的」页身份卡：没有外边距和左侧竖线，
+   * 只保留一行权益文案 + 解锁按钮。
+   */
+  variant?: "desktop" | "mobile" | "inline";
   /** 移动端没有 /setting/pro 路由，传回调打开 Pro 介绍与内购。 */
   onUnlock?: () => void;
 }) {
@@ -33,24 +38,39 @@ function ProStatus({
   variant = "desktop",
   onUnlock,
 }: {
-  variant?: "desktop" | "mobile";
+  variant?: "desktop" | "mobile" | "inline";
   onUnlock?: () => void;
 }) {
   const { t } = useI18n();
   const { entitlement, loading } = useEntitlement();
+  const isInline = variant === "inline";
 
   // 首帧恒为 free，加载完才刷新。这里不能先按「未解锁」渲染，
   // 否则网络慢时已购买的用户会看到一瞬间的「未解锁」。
   if (loading) {
     return (
       <div
-        className={cn(variant === "mobile" ? "mb-3 h-[38px]" : "mb-4 h-[34px]")}
+        className={cn(
+          isInline
+            ? "h-6"
+            : variant === "mobile"
+              ? "mb-3 h-[38px]"
+              : "mb-4 h-[34px]"
+        )}
         aria-hidden="true"
       />
     );
   }
 
   if (entitlement.pro) {
+    if (isInline) {
+      return (
+        <p className="flex items-center gap-1.5 text-xs leading-5 text-muted-foreground">
+          <Check className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
+          {t("pro.status.unlocked")}
+        </p>
+      );
+    }
     return (
       <p
         className={cn(
@@ -60,6 +80,26 @@ function ProStatus({
       >
         {t("pro.status.unlocked")}
       </p>
+    );
+  }
+
+  // 身份卡内的一行式：权益文案在左，解锁按钮在右；窄屏允许换行。
+  if (isInline) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="flex min-w-0 items-center gap-1.5 text-xs leading-5">
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
+          <span className="truncate">{t("pro.status.locked")}</span>
+        </p>
+        <Button
+          size="sm"
+          className="h-7 px-2.5 text-xs"
+          onClick={onUnlock}
+        >
+          {t("pro.status.unlock")}
+          <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </Button>
+      </div>
     );
   }
 

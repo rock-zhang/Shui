@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { proModule } from "@/pro";
+import { setAnalyticsProStatus } from "@/lib/analytics";
 import {
   freeEntitlement,
   hasFeature,
@@ -66,6 +67,11 @@ export function useEntitlement() {
       unsubscribe();
     };
   }, [revision]);
+
+  // 权益解析后同步到埋点，后续事件即可按「是否已购」拆分。
+  useEffect(() => {
+    if (!loading) setAnalyticsProStatus(entitlement.pro);
+  }, [entitlement.pro, loading]);
 
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
 

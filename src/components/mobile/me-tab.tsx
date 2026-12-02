@@ -12,7 +12,7 @@
  * 这样收进子页之后，常用信息仍然一眼可见。关于与更新是低频内容，
  * 直接沉到列表最下面，不再单独开一层子页。
  */
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import dynamic from "next/dynamic";
 import { useTheme } from "next-themes";
 import {
@@ -29,7 +29,6 @@ import { useI18n } from "@/lib/i18n";
 import { isAnalyticsEnabled } from "@/lib/analytics";
 import { getAutoBackupStatus, isAutoBackupSupported } from "@/lib/auto-backup";
 import { ProTeaser } from "@/components/pro-teaser";
-import { ProStatusLine } from "@/components/pro-status";
 import { ProIntroSheet } from "./pro-intro-sheet";
 import { MeLocalBackup } from "./me-local-backup";
 import { MeAbout, MeAppearance, MePrivacy } from "./me-preferences";
@@ -123,14 +122,11 @@ export function MeTab({
           位移量由 mobile-app 统一生成，顶栏与 tab bar 用的是同一份 style。
           aria-hidden 在子页展开时挂上，避免读屏器读到被盖住的内容。 */}
       <div style={parallaxStyle} aria-hidden={subpageOpen}>
-        <MeIdentityCard />
+        {/* Pro 包：已登录时身份卡把 Pro 权益并进同一张卡；未登录时权益行仍
+            挂在登录卡下方。免费包没有 Pro 代码，继续用 ProTeaser 整卡引导。 */}
+        <MeIdentityCard onUnlockPro={() => setProIntroOpen(true)} />
 
-        {/* Pro 包和免费包的「Pro 引导」是两件事：Pro 包里用户已经站在
-            com.shui.app 中，再让他「去 Play 获取」只会跳回自己所在的商店页，
-            所以只给一条状态行 + 应用内购买；免费包才用 ProTeaser 整卡。 */}
-        {isProEdition ? (
-          <ProStatusLine variant="mobile" onUnlock={() => setProIntroOpen(true)} />
-        ) : (
+        {!isProEdition && (
           <ProTeaser variant="mobile" onOpenDetails={() => setProIntroOpen(true)} />
         )}
 

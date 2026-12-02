@@ -52,7 +52,11 @@ const FEATURES: Array<{
 ];
 
 /** 对比表行序：按「用户一天里的疑问」排，从记录到提醒再到换设备。 */
-const COMPARE_ROWS = PRO_COMPARE_ROWS;
+// 桌面端统计能力（热力图 / 导出）已免费开放，对比表只保留同步相关行，
+// 避免用户以为这些桌面功能还需要付费。
+const COMPARE_ROWS = PRO_COMPARE_ROWS.filter(
+  (row) => row !== "heatmap" && row !== "export"
+);
 
 export default function ProPage() {
   const { t } = useI18n();
@@ -213,7 +217,7 @@ function ProAccountStatus() {
         {unlocked ? (
           <Check className="h-4 w-4 text-primary" aria-hidden />
         ) : (
-          <KeyRound className="h-4 w-4 text-amber-500" aria-hidden />
+          <KeyRound className="h-4 w-4 text-primary" aria-hidden />
         )}
         {t(
           unlocked
@@ -226,6 +230,14 @@ function ProAccountStatus() {
       {account?.email && (
         <p className="mt-1 break-all text-xs text-muted-foreground">
           {t("settings.data.cloud.signedInAs", { email: account.email })}
+        </p>
+      )}
+
+      {/* 已登录但没买到：直接写清「在哪买、买完这里怎么生效」，避免用户
+          在桌面端找不到购买入口而以为 Pro 无法使用。 */}
+      {account && !unlocked && (
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">
+          {t("pro.account.locked")}
         </p>
       )}
 

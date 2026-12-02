@@ -10,16 +10,23 @@
  * 这张卡只负责「状态」，不做导航：进「账号与同步」统一走下面的入口行，
  * 免得同一件事在首屏有两个入口。
  *
- * 这里刻意**不显示 Pro 权益**。免费包没有 Pro 代码也没有内购，权益恒为
- * free，「Pro 未解锁」会变成一句永远解不开的话；Pro 包的权益由下方
- * ProStatusLine 单独表达，放在这里会重复。两端都不该出现，所以整条删掉。
+ * Pro 包：已登录时把 Pro 权益并进同一张卡（身份在上、权益在下），
+ * 未登录时权益行仍单独放在登录卡下方，保持「先登录才能解锁」的路径。
+ * 免费包不进这一段——它没有 Pro 代码，引导由下方 ProTeaser 整卡负责。
  */
 import { UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import { useCloudAccount } from "@/hooks/use-cloud-account";
+import { isProEdition } from "@/lib/edition";
+import { ProStatusLine } from "@/components/pro-status";
 
-export function MeIdentityCard() {
+export function MeIdentityCard({
+  onUnlockPro,
+}: {
+  /** Pro 包里点「立即解锁」打开 Pro 介绍面板。 */
+  onUnlockPro?: () => void;
+}) {
   const { t } = useI18n();
   const {
     ready,
@@ -34,62 +41,83 @@ export function MeIdentityCard() {
   } = useCloudAccount();
 
   // 没配 Firebase 就没有账号体系（FOSS 版），这块不该占版面。
-  if (!configured) return null;
+  // Pro 包仍保留独立的解锁入口，避免配置异常时把入口一起吞掉。
+  const proRow = isProEdition ? (
+    <ProStatusLine variant="inline" onUnlock={onUnlockPro} />
+  ) : null;
+
+  if (!configured) {
+    return proRow ? <div className="mb-3 px-1">{proRow}</div> : null;
+  }
   // 身份还在恢复：给一句「处理中」而不是一块纯空白；断网时 3 秒后会降级成
   // 「网络不可用」，不会永远卡在这个占位。
   if (!ready) {
     return (
-      <div
-        role="status"
-        className="mb-3 flex h-[92px] items-center justify-center rounded-2xl border border-border/70 bg-card shadow-sm"
-      >
-        <span className="text-xs text-muted-foreground">
-          {t("settings.data.cloud.working")}
-        </span>
-      </div>
+      <>
+        <div
+          role="status"
+          className="mb-3 flex h-[92px] items-center justify-center rounded-2xl border border-border/70 bg-card shadow-sm"
+        >
+          <span className="text-xs text-muted-foreground">
+            {t("settings.data.cloud.working")}
+          </span>
+        </div>
+        {proRow && <div className="mb-3 px-1">{proRow}</div>}
+      </>
     );
   }
 
   if (!account) {
     // 平台能力还没问出结论时先占位，否则会先闪一句「当前平台不支持登录」。
     if (!googleChecked) {
-      return <div className="mb-3 h-[92px] rounded-2xl border border-border/70 bg-card shadow-sm" aria-hidden="true" />;
+      return (
+        <>
+          <div
+            className="mb-3 h-[92px] rounded-2xl border border-border/70 bg-card shadow-sm"
+            aria-hidden="true"
+          />
+          {proRow && <div className="mb-3 px-1">{proRow}</div>}
+        </>
+      );
     }
 
     return (
-      <section className="mb-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm">
-        <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
-            <UserRound className="h-5 w-5" aria-hidden="true" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium leading-5">{t("account.notSignedIn")}</p>
-            <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-              {slow
-                ? t("settings.data.cloud.error.network")
-                : googleAvailable
-                  ? t("account.signInHint")
-                  : t("account.unavailable")}
-            </p>
+      <>
+        <section className="mb-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+              <UserRound className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium leading-5">{t("account.notSignedIn")}</p>
+              <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+                {slow
+                  ? t("settings.data.cloud.error.network")
+                  : googleAvailable
+                    ? t("account.signInHint")
+                    : t("account.unavailable")}
+              </p>
+            </div>
           </div>
-        </div>
-        {googleAvailable && (
-          <Button
-            className="mt-3 min-h-10 w-full"
-            disabled={busy}
-            onClick={() => void signIn()}
-          >
-            {busy
-              ? t("settings.data.cloud.working")
-              : t("settings.data.cloud.continueWithGoogle")}
-          </Button>
-        )}
-        {failed && (
-          <p role="alert" className="mt-2 text-xs leading-5 text-destructive">
-            {t("settings.data.cloud.error.google")}
-          </p>
-        )}
-      </section>
+          {googleAvailable && (
+            <Button
+              className="mt-3 min-h-10 w-full"
+              disabled={busy}
+              onClick={() => void signIn()}
+            >
+              {busy
+                ? t("settings.data.cloud.working")
+                : t("settings.data.cloud.continueWithGoogle")}
+            </Button>
+          )}
+          {failed && (
+            <p role="alert" className="mt-2 text-xs leading-5 text-destructive">
+              {t("settings.data.cloud.error.google")}
+            </p>
+          )}
+        </section>
+        {proRow && <div className="mb-3 px-1">{proRow}</div>}
+      </>
     );
   }
 
@@ -97,15 +125,28 @@ export function MeIdentityCard() {
   const initial = (email[0] ?? "?").toUpperCase();
 
   return (
-    <section className="mb-3 flex items-center gap-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm">
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-medium text-primary">
-        {initial}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium leading-5">
-          {email || t("settings.data.account.title")}
+    <section className="mb-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm">
+      <div className="flex items-center gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-medium text-primary">
+          {initial}
         </span>
-      </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium leading-5">
+            {email || t("settings.data.account.title")}
+          </span>
+          {proRow && (
+            <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
+              {t("account.googleAccount")}
+            </span>
+          )}
+        </span>
+      </div>
+      {proRow && (
+        <>
+          <div className="my-3 h-px bg-border/70" aria-hidden="true" />
+          {proRow}
+        </>
+      )}
     </section>
   );
 }
