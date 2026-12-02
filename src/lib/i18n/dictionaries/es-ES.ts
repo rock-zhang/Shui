@@ -185,6 +185,9 @@ export const esES = {
   "settings.data.title": "Datos y copia",
   "settings.data.description":
     "Dos bloques según dónde viven los datos: arriba lo que sigue a tu cuenta, abajo lo que te llevas como archivo.",
+  "settings.data.account.syncGroup": "Sincronización multidispositivo (Pro)",
+  "settings.data.account.backupGroup": "Copia en la nube (gratis)",
+  "settings.data.account.todayGroup": "Sincronización de hoy (gratis)",
   "settings.data.account.title": "Cuenta y sincronización",
   "settings.data.account.description":
     "Requiere iniciar sesión o emparejar. Los datos viven en tu cuenta o entre dispositivos: uno nuevo los recupera al iniciar sesión.",
@@ -244,6 +247,11 @@ export const esES = {
   "mobile.ring.reached": "Objetivo diario alcanzado",
   "mobile.ring.remaining": "Te faltan {amount} ml",
 
+  "mobile.data.pro.title": "Mapa anual",
+  "mobile.data.pro.desc": "Una casilla por día, para ver de un vistazo las rachas buenas.",
+  "mobile.data.pro.locked": "Desbloquea el mapa anual y la exportación de datos",
+  "mobile.data.export.title": "Exportar datos",
+  "mobile.data.export.desc": "Guarda un archivo para importarlo en otra versión o dispositivo.",
   "mobile.data.period.7": "Últimos 7 días",
   "mobile.data.period.30": "Últimos 30 días",
   "mobile.data.period.label": "Periodo",
@@ -458,6 +466,7 @@ export const esES = {
   "mobile.me.about.title": "Acerca de",
   "mobile.settings.back": "Atrás",
   "account.notSignedIn": "Sin iniciar sesión",
+  "account.googleAccount": "Cuenta de Google",
   "mobile.me.entry.account": "Cuenta y sincronización",
   "mobile.me.entry.backup": "Copia local",
   "mobile.me.entry.appearance": "Apariencia e idioma",
@@ -610,10 +619,22 @@ export const esES = {
   "settings.reminder.time.separator": "a",
   "settings.reminder.whitelist.title": "Lista de apps",
   "settings.reminder.whitelist.description":
-    "Pausa los recordatorios mientras estas apps estén activas",
+    "Cómo recordarte mientras estas apps están en primer plano",
   "settings.reminder.whitelist.placeholder": "Elegir apps",
   "settings.reminder.whitelist.search": "Buscar apps...",
   "settings.reminder.whitelist.empty": "Sin resultados",
+  "settings.reminder.whitelist.behavior.label":
+    "Recordatorio al terminar la cuenta atrás",
+  "settings.reminder.whitelist.behavior.notify": "Solo notificación",
+  "settings.reminder.whitelist.behavior.pause": "Pausar por completo",
+  "settings.reminder.whitelist.behavior.notifyHint":
+    "La cuenta atrás sigue igual; al terminar se envía una notificación del sistema en lugar de la pantalla completa",
+  "settings.reminder.whitelist.behavior.pauseHint":
+    "La cuenta atrás se detiene mientras estas apps están en primer plano y se reinicia al cambiar",
+  "settings.reminder.whitelist.behavior.disabledHint":
+    "El recordatorio a pantalla completa está desactivado, así que ya se usa una notificación del sistema",
+  "settings.reminder.whitelist.permissionWarning":
+    "Las notificaciones no están permitidas. Los recordatorios con estas apps en primer plano no se entregarán.",
 
   "settings.statistics.title": "Estadísticas de hidratación",
   "settings.statistics.description":
@@ -807,9 +828,6 @@ export const esES = {
   "mobile.health.allow": "Permitir",
   "mobile.health.goEnable": "Activar",
   "mobile.health.goSettings": "Ajustes",
-  "mobile.health.goChannelSettings": "Canal",
-  "mobile.health.style.channelRow":
-    "Ajustes del canal: ajusta banner / tono / vibración en el canal de recordatorios",
   "mobile.health.join": "Añadir",
   "mobile.health.joined": "Añadido",
   "mobile.health.notJoined": "Sin añadir",
@@ -855,8 +873,8 @@ export const esES = {
   "mobile.health.style.banner": "Banner",
   "mobile.health.style.ringtone": "Tono",
   "mobile.health.style.vibration": "Vibración",
-  "mobile.health.style.lockscreenRow":
-    "Pantalla de bloqueo: confírmalo en los ajustes de notificaciones",
+  "mobile.health.style.readout": "Leído a las {time} · importancia {importance}",
+  "mobile.health.style.refreshFailed": "Error de lectura, reinténtalo",
   "mobile.health.overdue.title": "La alarma no sonó: ",
   "mobile.health.overdue.body":
     "La alarma programada a las {time} lleva {seconds}s de retraso sin dispararse; normalmente el segundo plano está apagado o el proceso fue congelado. Empieza por «Inicio automático» y «Comportamiento completo en segundo plano» más abajo.",
@@ -1066,6 +1084,7 @@ export const esES = {
   "sync.error.notConfigured": "La sincronización aún no está configurada",
   "sync.error.generic": "Sincronización no disponible. Los registros locales funcionan.",
   "sync.error.removedByPeer": "Este dispositivo se ha quitado de la sincronización. Introduce el código de nuevo para reconectarlo.",
+  "sync.error.proRequired": "El acceso Pro ya no está activo. La sincronización en la nube está en pausa y se reanudará automáticamente cuando vuelvas a suscribirte.",
   "sync.error.rulesOutdated": "Sincronización no disponible: las reglas en la nube están desactualizadas",
   "sync.error.authUnavailable": "Sincronización no disponible: el inicio de sesión anónimo está desactivado",
   "crossDevice.todayTotal": "Total de hoy",
@@ -1082,8 +1101,21 @@ export const esES = {
   "crossDevice.remove": "Quitar",
   "crossDevice.confirmRemove": "Confirmar",
   "settings.nav.sync": "Sincronización",
-  "settings.nav.pro": "Actualizar a Pro",
+  "settings.nav.pro": "Cuenta y Pro",
+  "pro.migrate.title": "Actualiza a Shui Pro",
+  "pro.migrate.desc": "Instala Pro desde Google Play. Móvil y ordenador comparten los mismos datos, pago único.",
+  "pro.migrate.export": "Exportar una copia (opcional)",
+  "pro.migrate.exported": "Copia guardada.",
+  "pro.migrate.keepBoth": "Instalar Pro reemplaza tu versión actual. Los registros y ajustes se conservan automáticamente, sin importar nada.",
+  "pro.account.recheck": "Comprobar de nuevo",
+  "pro.account.switch": "Usar otra cuenta",
+  "pro.account.noPurchase": "No se encontró ninguna compra de Pro",
+  "pro.account.desktopHint": "Pro solo se compra en Google Play desde el móvil. Después, inicia sesión aquí con la misma cuenta de Google y se desbloquea sola.",
   "pro.title": "Shui Pro",
+  "pro.status.locked": "Pro bloqueado · pago único",
+  "pro.status.unlock": "Desbloquear ahora",
+  "pro.status.unlocked": "Pro desbloqueado · pago único",
+
   "pro.back": "Volver",
   "pro.intro.open": "Ver la diferencia entre Gratis y Pro",
   "pro.tagline": "Compra única, uso permanente",
@@ -1126,6 +1158,12 @@ export const esES = {
   "pro.compare.row.history.label": "Historial anterior al emparejar",
   "pro.compare.row.history.free": "Se queda en este dispositivo",
   "pro.compare.row.history.pro": "Se fusiona tras emparejar, sin volver a introducirlo",
+  "pro.compare.row.heatmap.label": "Mapa anual",
+  "pro.compare.row.heatmap.free": "Últimos 30 días",
+  "pro.compare.row.heatmap.pro": "Todo el año en una pantalla",
+  "pro.compare.row.export.label": "Exportar datos",
+  "pro.compare.row.export.free": "No incluido",
+  "pro.compare.row.export.pro": "CSV / PNG cuando quieras",
   "pro.availability": "Pro es una compra única en Google Play. Restáurala con la misma cuenta de Google. La app de escritorio es gratuita y se desbloquea con esa misma cuenta.",
   "pro.cta": "Ver Shui en Google Play",
   "pro.freeNote": "La versión gratis sigue completa: registro local, recordatorios y estadísticas básicas.",

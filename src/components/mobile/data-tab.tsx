@@ -1,7 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { Download } from "lucide-react";
+import { toast } from "sonner";
 import { useDrinkData } from "@/hooks/use-drink-data";
+import { useYearHeatmap } from "@/hooks/use-year-heatmap";
+import { useEntitlement } from "@/hooks/use-entitlement";
+import { proModule } from "@/pro";
+import { exportDrinkBackup } from "@/lib/data-backup";
+import { Button } from "@/components/ui/button";
 import {
   type DrinkDaySummary,
   type DrinkPatternAnalysis,
@@ -9,7 +16,14 @@ import {
   type DrinkTypeBucket,
 } from "@/lib/drink-history";
 import type { ReminderSummary } from "@/lib/reminder-history";
-import { MobileEmpty, MobileSection, MobileSegmented, MobileStat } from "./ui";
+import {
+  MobileEmpty,
+  MobileRow,
+  MobileSection,
+  MobileSegmented,
+  MobileStat,
+} from "./ui";
+import { ProIntroSheet } from "./pro-intro-sheet";
 import { cn } from "@/lib/utils";
 import { track } from "@/lib/analytics";
 import { useI18n, type MessageKey } from "@/lib/i18n";
@@ -303,6 +317,15 @@ export function DataTab() {
   const { t } = useI18n();
   const [periodValue, setPeriodValue] = useState<"7" | "30">("7");
   const period = periodValue === "7" ? 7 : 30;
+  const [proOpen, setProOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  // 热力图是 Pro 能力：免费包 StatsPanel 直接是 null，不必再问权益。
+  const StatsPanel = proModule.StatsPanel;
+  const { hasFeature } = useEntitlement();
+  const canHeatmap = Boolean(StatsPanel) && hasFeature("stats.heatmap");
+  const { days: yearDays, goal: yearGoal } = useYearHeatmap(canHeatmap);
+
   const {
     days,
     analysis,
@@ -318,6 +341,23 @@ export function DataTab() {
   const hasLegacyData = days.some(
     (day) => day.total > 0 && !day.hasHistoricalGoal
   );
+
+  /** 导出备份：与「我的 › 备份」同一个实现，这里只是更顺手的入口。 */
+  async function handleExport() {
+    setExporting(true);
+    try {
+      const path = await exportDrinkBackup();
+      track("backup_export", {
+        result: path ? "success" : "cancel",
+        surface: "data_tab",
+      });
+      if (path) toast.success(t("settings.data.backup.saved"));
+    } catch {
+      toast.error(t("settings.data.error"));
+    } finally {
+      setExporting(false);
+    }
+  }
 
   return (
     <>
@@ -369,6 +409,66 @@ export function DataTab() {
           <PatternCards analysis={analysis} />
           <TypeBreakdown buckets={analysis.typeBuckets} />
           <ReminderStats reminders={reminders} error={reminderError} />
+
+          {/*
+            热力图原本只挂在桌面 /setting/statistics，手机上买了 Pro 的用户
+            在自己花钱的那个设备上根本看不到这项能力——销售页把它列成卖点，
+            这里却连入口都没有。现在移动端也渲染同一块面板，未解锁时给灰格
+            占位（形状与真实热力图一致，不换版式），点击直接打开 Pro 介绍。
+          */}
+          <MobileSection
+            title={t("mobile.data.pro.title")}
+            description={t("mobile.data.pro.desc")}
+          >
+            {canHeatmap && StatsPanel ? (
+              <StatsPanel days={yearDays} goal={yearGoal} period={365} />
+            ) : (
+              <>
+                <div
+                  aria-hidden
+                  className="grid grid-cols-[repeat(26,minmax(0,1fr))] gap-1"
+                >
+                  {Array.from({ length: 52 }, (_, index) => (
+                    <span
+                      key={index}
+                      className="aspect-square rounded-[2px] bg-muted"
+                      style={{ opacity: 0.35 + ((index * 7) % 10) / 20 }}
+                    />
+                  ))}
+                </div>
+                <p className="mt-3 text-xs leading-5 text-muted-foreground">
+                  {t("mobile.data.pro.locked")}
+                </p>
+                <Button
+                  size="sm"
+                  className="mt-2 h-8"
+                  onClick={() => setProOpen(true)}
+                >
+                  {t("pro.status.unlock")}
+                </Button>
+              </>
+            )}
+          </MobileSection>
+
+          <MobileSection>
+            <MobileRow
+              title={t("mobile.data.export.title")}
+              description={t("mobile.data.export.desc")}
+              control={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-h-10"
+                  disabled={exporting}
+                  onClick={() => void handleExport()}
+                >
+                  <Download className="mr-1 h-3.5 w-3.5" aria-hidden />
+                  {t("mobile.data.export.title")}
+                </Button>
+              }
+            />
+          </MobileSection>
+
           {hasLegacyData && (
             <p className="px-1 text-[11px] leading-5 text-muted-foreground">
               {t("mobile.data.legacy", { goal: goal || "--" })}
@@ -379,6 +479,8 @@ export function DataTab() {
           </p>
         </>
       )}
+
+      <ProIntroSheet open={proOpen} onClose={() => setProOpen(false)} />
     </>
   );
 }

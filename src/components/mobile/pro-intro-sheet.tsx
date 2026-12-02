@@ -12,12 +12,13 @@ import { ArrowLeft, Check, Minus, Sparkles } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button } from "@/components/ui/button";
 import { useBackToClose } from "@/hooks/use-back-to-close";
+import { useSlideIn } from "@/hooks/use-slide-in";
 import { useI18n, type MessageKey } from "@/lib/i18n";
+import { hasProCode } from "@/lib/edition";
 import { PRO_COMPARE_ROWS, proCompareKey } from "@/lib/pro-copy";
+import { PRO_STORE_URL } from "@/lib/pro-links";
 import { proModule } from "@/pro";
 import { MobileSection } from "./ui";
-
-const STORE_URL = "https://play.google.com/store/apps/details?id=com.shui.app";
 
 const FEATURES: Array<{ title: MessageKey; desc: MessageKey }> = [
   { title: "pro.feature.sync.title", desc: "pro.feature.sync.desc" },
@@ -34,14 +35,20 @@ export function ProIntroSheet({
 }) {
   const { t } = useI18n();
   const PurchaseCard = proModule.PurchaseCard;
+  const { mounted, style, handleTransitionEnd } = useSlideIn(open);
 
   // 面板铺满全屏，必须吃掉 Android 返回键，否则一次返回就退回桌面。
-  useBackToClose(open, onClose);
+  // 挂 mounted 而不是 open，让哨兵在退场动画结束后才回收。
+  useBackToClose(mounted, onClose);
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   return (
-    <div className="mobile-root fixed inset-0 z-50 flex flex-col bg-background">
+    <div
+      className="mobile-root fixed inset-0 z-50 flex flex-col bg-background shadow-[0_0_48px_rgba(0,0,0,0.12)]"
+      style={style}
+      onTransitionEnd={handleTransitionEnd}
+    >
       <header className="flex shrink-0 items-center gap-2 border-b border-border/60 px-3 pb-2 pt-1.5">
         <Button
           variant="ghost"
@@ -135,18 +142,26 @@ export function ProIntroSheet({
           </p>
         </MobileSection>
 
-        <div className="mb-3 rounded-xl border bg-card p-3">
-          <p className="text-xs leading-5">{t("pro.availability")}</p>
-          <Button
-            className="mt-2 min-h-11 w-full"
-            onClick={() => void openUrl(STORE_URL).catch(() => {})}
-          >
-            {t("pro.cta")}
-          </Button>
-          <p className="mt-2 text-[11px] text-muted-foreground">
-            {t("pro.freeNote")}
-          </p>
-        </div>
+        {/* 只有免费包需要「去商店」：Pro 包里上方 PurchaseCard 已是完整购买
+            链路（含「已拥有」与恢复购买），再放一个商店按钮会跳回同一个页。
+            免费包与 Pro 版同名，装 Pro 会覆盖当前版本，数据自动保留。 */}
+        {!hasProCode && (
+          <div className="mb-3 rounded-xl border bg-card p-3">
+            <p className="text-xs leading-5">{t("pro.migrate.desc")}</p>
+            <Button
+              className="mt-2 min-h-11 w-full"
+              onClick={() => void openUrl(PRO_STORE_URL).catch(() => {})}
+            >
+              {t("pro.cta")}
+            </Button>
+            <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
+              {t("pro.migrate.keepBoth")}
+            </p>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {t("pro.freeNote")}
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

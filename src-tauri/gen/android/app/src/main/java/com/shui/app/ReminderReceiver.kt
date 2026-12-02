@@ -636,28 +636,33 @@ object ReminderScheduler {
     }
 
     /**
-     * 前端「一键修复」：删除并重建两个提醒渠道，让重要度/锁屏可见性回到默认。
+     * 前端「一键修复」：删除并重建**当前生效**的提醒渠道，让重要度/锁屏可见性回到默认。
      *
      * 用户在系统里把某个渠道的重要性调小、关了横幅之后，应用无法改回来，
      * 删除重建是唯一手段。顺带会清掉该渠道的其它自定义，所以只在用户显式
      * 点击时执行，不做后台自动自愈。
+     *
+     * 只重建当前生效的那条（有声/静音由 App 内「提醒音效」决定），另一条一并删掉：
+     * 两条都建会让系统通知设置里并排出现两个「喝水提醒」，而体检卡只读当前渠道——
+     * 用户在两处之间改了用不到的那条，横幅/铃声/振动的 chip 就永远不会变，
+     * 看起来像「刷新没生效」。系统里能改的必须只有我们读的那一条。
      */
     fun repairChannels(context: Context, manager: NotificationManager) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         listOf(CHANNEL_ID, CHANNEL_ID_SILENT).forEach { id ->
             manager.deleteNotificationChannel(id)
         }
-        ensureChannel(context, manager, CHANNEL_ID)
-        ensureChannel(context, manager, CHANNEL_ID_SILENT)
+        val active = channelId(context)
+        ensureChannel(context, manager, active)
         // 个别 ROM 在删除后立刻创建同名渠道会静默失败（渠道处于待删状态），
         // 那种情况下通知会因为渠道不存在被系统丢弃——读回来确认一次。
-        val rebuilt = manager.getNotificationChannel(CHANNEL_ID)
+        val rebuilt = manager.getNotificationChannel(active)
         if (rebuilt == null) {
-            Log.w(TAG, "渠道 $CHANNEL_ID 重建未生效，用户需退出并重新打开 App")
+            Log.w(TAG, "渠道 $active 重建未生效，用户需退出并重新打开 App")
         } else {
             Log.i(
                 TAG,
-                "渠道已重建：$CHANNEL_ID 重要度=${rebuilt.importance} 锁屏=${rebuilt.lockscreenVisibility}"
+                "渠道已重建：$active 重要度=${rebuilt.importance} 锁屏=${rebuilt.lockscreenVisibility}"
             )
         }
     }

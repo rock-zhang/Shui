@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { load } from "@tauri-apps/plugin-store";
-import { ArrowRight, Droplets } from "lucide-react";
-import { toast } from "sonner";
+import { ArrowRight, Check, Droplets } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
+import { GoalCelebration } from "@/components/goal-celebration";
 import { STORE_NAME } from "@/lib/constants";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { useBackToClose } from "@/hooks/use-back-to-close";
@@ -22,6 +22,7 @@ import {
   notifyGoalReached,
 } from "@/lib/mobile";
 import { amountBucket, progressBucket, track, trackDrinkRecorded } from "@/lib/analytics";
+import { getStreak } from "@/lib/streak";
 import type { ReminderTrigger } from "./mobile-app";
 
 /** Same 15-layer rainbow backdrop as the desktop reminder, scoped to this card. */
@@ -57,6 +58,12 @@ const TEXT_KEYS: MessageKey[] = [
 const OPTIONS_FALLBACK = DEFAULT_QUICK_AMOUNTS;
 /** 全屏提醒自动关闭的秒数。 */
 const COUNTDOWN_SECONDS = 30;
+/** 入场淡入时长；遮罩透明度与卡片位移共用。 */
+const ENTER_MS = 220;
+/** 退出淡出时长。卸载定时器必须不小于它，否则动画会被截断出现闪断。 */
+const EXIT_MS = 260;
+/** 点完杯量后先播完就地反馈，再开始淡出。 */
+const FEEDBACK_MS = 350;
 type Outcome = "confirmed" | "skipped" | "timedOut";
 
 /**
@@ -79,6 +86,20 @@ export function FullscreenReminder({
   const [options, setOptions] = useState<number[]>([...OPTIONS_FALLBACK]);
   const [saving, setSaving] = useState(false);
   const [closing, setClosing] = useState(false);
+  // 入场动画的起始态：先以透明/下移渲染一帧，再切到终态触发过渡。
+  const [entered, setEntered] = useState(false);
+  // 已记录的杯量：驱动被点按钮的「水位上涨 + ✓」就地反馈。
+  // 存槽位索引而不是金额——快捷档位允许重复，按金额匹配会同时点亮两格。
+  const [celebrating, setCelebrating] = useState<{
+    index: number;
+    token: number;
+  } | null>(null);
+  // 首次达标时铺满整屏的庆祝，关闭时才真正收尾。
+  const [goalCelebration, setGoalCelebration] = useState<{
+    total: number;
+    streakDays: number;
+    nextDay: number;
+  } | null>(null);
   const [error, setError] = useState<MessageKey | null>(null);
   // 存索引而非文案：语言切换后同一条贴士跟着切到对应语言。
   const [textIndex] = useState(() =>
@@ -86,6 +107,7 @@ export function FullscreenReminder({
   );
   const busy = useRef(false);
   const closed = useRef(false);
+  const celebrationToken = useRef(0);
   const openedAt = useRef(Date.now());
 
   const finish = useCallback(
@@ -108,6 +130,10 @@ export function FullscreenReminder({
       } else if (outcome === "timedOut") {
         track("fullscreen_timeout", { trigger });
       }
+      // 先播关闭动画，再做原生结算。反过来的话，原生桥接慢或卡住时页面会
+      // 一直完整可见，而 closed 已置位、按钮和返回键全部失效，看起来像死机。
+      setClosing(true);
+      window.setTimeout(onClose, EXIT_MS);
       try {
         if (session) {
           await invoke("hide_reminder_windows", {
@@ -122,8 +148,6 @@ export function FullscreenReminder({
       } catch {
         // Browser preview / native bridge not wired yet: still close the UI.
       }
-      setClosing(true);
-      window.setTimeout(onClose, 260);
     },
     [onClose, session, trigger]
   );
@@ -131,6 +155,19 @@ export function FullscreenReminder({
   // Android 返回键等同点「跳过」：走同一条 finish 流程结算会话，
   // 而不是让 wry 结束 Activity 直接回桌面。
   useBackToClose(true, () => void finish("skipped"));
+
+  // 入场：等首帧（透明/下移）真正绘制后再切终态，否则两个状态会被合并成
+  // 同一帧提交，过渡不会发生，页面依旧是「砸」出来的。
+  useEffect(() => {
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => setEntered(true));
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, []);
 
   // 倒计时按绝对截止时间重算，而不是每秒累减。Android WebView 退到后台后
   // setInterval 会被系统节流甚至完全冻结，累减会停在原地，回到前台看起来
@@ -157,9 +194,14 @@ export function FullscreenReminder({
     };
   }, []);
 
+  // 记录中、就地反馈和达标庆祝期间不能判超时：否则倒计时会在最后一秒
+  // 抢在保存成功前关页，出现「水记了、埋点记成超时」的错位。
+  const paused =
+    saving || celebrating !== null || goalCelebration !== null;
+
   useEffect(() => {
-    if (countdown === 0) void finish("timedOut");
-  }, [countdown, finish]);
+    if (countdown === 0 && !paused) void finish("timedOut");
+  }, [countdown, paused, finish]);
 
   useEffect(() => {
     let cancelled = false;
@@ -196,13 +238,15 @@ export function FullscreenReminder({
     };
   }, [trigger]);
 
-  async function record(amount: number) {
+  async function record(amount: number, index: number) {
     if (busy.current || closed.current) return;
     busy.current = true;
     setSaving(true);
     setError(null);
     track("fullscreen_drink_click", { amount_bucket: amountBucket(amount), source: "fullscreen" });
     try {
+      // 这一笔之前的达标状态：只有「刚好喝到目标」才整屏庆祝，续杯不重复打扰。
+      const wasReached = water.gold > 0 && water.drink >= water.gold;
       const receipt = session
         ? await invoke<DrinkReceipt>("record_reminder_drink", {
             amount,
@@ -218,11 +262,27 @@ export function FullscreenReminder({
         // 全屏提醒记的水同样要重锚：下一次从「刚喝完」起算，而不是从提醒响时起算。
         emitNextReminder(receipt.nextAt);
       }
-      if (receipt.goalReached) {
-        toast.success(t("mobile.today.goalToast"));
-        // 全屏提醒正好盖住整屏，用户更容易忽略这条 toast，系统通知补一层。
-        if (receipt.added) void notifyGoalReached(receipt.total, receipt.goal);
+      // 首次达标：盖一层整屏庆祝，由它关闭时再走 finish（与桌面提醒一致）。
+      if (receipt.goalReached && receipt.added && !wasReached) {
+        navigator.vibrate?.([12, 40, 12]);
+        const streak = await getStreak();
+        setGoalCelebration({
+          total: receipt.total,
+          streakDays: streak?.current ?? 0,
+          nextDay: streak ? streak.current + 1 : 0,
+        });
+        busy.current = false;
+        setSaving(false);
+        return;
       }
+      if (receipt.goalReached && receipt.added) {
+        // 达标后的续杯：整屏页会立刻关掉，用系统通知补一层反馈。
+        void notifyGoalReached(receipt.total, receipt.goal);
+      }
+      // 就地反馈：被点的按钮变 ✓、水位上涨，进度条同时前进；播完再淡出。
+      celebrationToken.current += 1;
+      setCelebrating({ index, token: celebrationToken.current });
+      await new Promise((resolve) => window.setTimeout(resolve, FEEDBACK_MS));
       await finish("confirmed");
     } catch (failure) {
       console.error("保存饮水记录失败", failure);
@@ -236,15 +296,28 @@ export function FullscreenReminder({
 
   return (
     <div
-      className="mobile-root mobile-overlay-x fixed inset-0 z-50 flex items-center justify-center transition-opacity duration-300"
-      style={{ background: BACKDROP, opacity: closing ? 0 : 1 }}
+      className="mobile-root mobile-overlay-x fixed inset-0 z-50 flex items-center justify-center transition-opacity"
+      style={{
+        background: BACKDROP,
+        opacity: closing ? 0 : entered ? 1 : 0,
+        transitionDuration: `${closing ? EXIT_MS : ENTER_MS}ms`,
+        // 16 层径向渐变铺满整屏，提层后淡出只做合成而不逐帧重绘。
+        willChange: "opacity",
+      }}
       role="dialog"
       aria-modal="true"
       aria-label={t("mobile.brand")}
     >
       <div
-        className="w-full max-w-sm rounded-3xl border border-white/50 bg-white/60 p-6 shadow-xl backdrop-blur-md transition-transform duration-200"
-        style={{ transform: closing ? "scale(0.96)" : "scale(1)" }}
+        className="w-full max-w-sm rounded-3xl border border-white/50 bg-white/60 p-6 shadow-xl backdrop-blur-md transition-transform"
+        style={{
+          transform: closing
+            ? "scale(0.96)"
+            : entered
+              ? "scale(1) translateY(0)"
+              : "scale(0.97) translateY(12px)",
+          transitionDuration: `${closing ? 200 : ENTER_MS}ms`,
+        }}
       >
         <div className="mb-4 flex items-center justify-between">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-white/70 px-3 py-1.5 text-xs font-medium text-slate-700">
@@ -271,20 +344,46 @@ export function FullscreenReminder({
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          {options.map((amount, index) => (
-            <button
-              key={index}
-              type="button"
-              disabled={saving}
-              onClick={() => record(amount)}
-              className="flex min-h-16 items-center justify-center rounded-2xl bg-blue-50/90 text-blue-700 shadow-sm transition-transform active:scale-95 disabled:opacity-60"
-            >
-              <span className="text-2xl font-semibold tabular-nums">
-                {amount}
-              </span>
-              <span className="ml-1 text-sm">ml</span>
-            </button>
-          ))}
+          {options.map((amount, index) => {
+            // 被点的那一格播放「水位上涨 + ✓」；其余按钮保持原样，不整体变灰。
+            const done = celebrating?.index === index ? celebrating : null;
+            return (
+              <button
+                key={index}
+                type="button"
+                onClick={() => record(amount, index)}
+                className="relative flex min-h-16 items-center justify-center overflow-hidden rounded-2xl bg-blue-50/90 text-blue-700 shadow-sm transition-transform active:scale-95"
+              >
+                {done && (
+                  <span
+                    key={`wave-${done.token}`}
+                    aria-hidden="true"
+                    className="drink-wave pointer-events-none absolute inset-0 bg-gradient-to-t from-sky-500/30 via-sky-400/15 to-transparent"
+                  />
+                )}
+                {done ? (
+                  <span
+                    key={`done-${done.token}`}
+                    className="drink-done-quick absolute inset-0 flex flex-col items-center justify-center"
+                  >
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600">
+                      <Check className="h-5 w-5" strokeWidth={2.6} />
+                    </span>
+                    <span className="mt-0.5 text-[11px] font-medium text-emerald-600">
+                      {t("mobile.today.record.done", { amount })}
+                    </span>
+                  </span>
+                ) : (
+                  <>
+                    <span className="text-2xl font-semibold tabular-nums">
+                      {amount}
+                    </span>
+                    <span className="ml-1 text-sm">ml</span>
+                  </>
+                )}
+              </button>
+            );
+          })}
         </div>
 
         {error && (
@@ -304,6 +403,18 @@ export function FullscreenReminder({
           {t("mobile.fullscreen.notificationHint")}
         </p>
       </div>
+
+      {goalCelebration && (
+        <GoalCelebration
+          total={goalCelebration.total}
+          streakDays={goalCelebration.streakDays}
+          nextDay={goalCelebration.nextDay}
+          onClose={() => {
+            setGoalCelebration(null);
+            void finish("confirmed");
+          }}
+        />
+      )}
     </div>
   );
 }

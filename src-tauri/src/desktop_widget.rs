@@ -423,6 +423,9 @@ mod linux {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub use linux::*;
+
 #[cfg(test)]
 mod tests {
     /// 保存的旧值快照：ENABLED/SHOULD_BE_VISIBLE 是全局原子，测试只验证纯逻辑。

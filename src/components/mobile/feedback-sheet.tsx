@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { track } from "@/lib/analytics";
 import { useBackToClose } from "@/hooks/use-back-to-close";
+import { useSlideIn } from "@/hooks/use-slide-in";
 import { useI18n } from "@/lib/i18n";
 import {
   buildFeedbackMailto,
@@ -58,10 +59,15 @@ export function FeedbackSheet({
     track("feedback_view");
   }, [open]);
 
-  // 面板打开时吃掉 Android 返回键，避免一次返回就退出 App。
-  useBackToClose(open, onClose);
+  // 和其它二级页同一套推入/退出：整屏从右滑入，不做淡入。
+  // 它原先直接 `if (!open) return null`，所以点「意见反馈」是硬切一屏。
+  const { mounted, style, handleTransitionEnd } = useSlideIn(open);
 
-  if (!open) return null;
+  // 面板打开时吃掉 Android 返回键，避免一次返回就退出 App。
+  // 用 mounted 而不是 open：退场动画播完才回收哨兵。
+  useBackToClose(mounted, onClose);
+
+  if (!mounted) return null;
 
   const trimmedMessage = message.trim();
   const trimmedReply = replyEmail.trim();
@@ -111,7 +117,14 @@ export function FeedbackSheet({
   };
 
   return (
-    <div className="mobile-root fixed inset-0 z-50 flex flex-col bg-background">
+    <div
+      className="mobile-root fixed inset-0 z-50 flex flex-col bg-background"
+      style={style}
+      onTransitionEnd={handleTransitionEnd}
+      role="dialog"
+      aria-modal="true"
+      aria-label={t("feedback.title")}
+    >
       {/* 安全区已由 .mobile-root 的 padding-top 让出，这里不能再加一次
           env(safe-area-inset-top)，否则状态栏下方会多出一条空白。 */}
       <header className="flex shrink-0 items-center gap-2 border-b border-border/60 px-3 pb-2 pt-1.5">

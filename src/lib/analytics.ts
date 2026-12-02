@@ -36,9 +36,30 @@ function canTrack(): boolean {
   return typeof window !== "undefined" && platformKind() !== "web";
 }
 
+/**
+ * 构建版本：来自打包时的 NEXT_PUBLIC_EDITION。
+ * 用于区分「FOSS 免费构建」与「Pro 构建」，与用户的购买状态是两回事。
+ */
+const APP_BUILD =
+  process.env.NEXT_PUBLIC_EDITION === "pro" ? "pro" : "free";
+
+/**
+ * 当前权益状态：由 useEntitlement 在权益解析后写入。
+ * 事件级参数，便于后续按「构建 × 是否已购」拆开分析。
+ */
+let proStatus: "unknown" | "free" | "pro" = "unknown";
+
+export function setAnalyticsProStatus(pro: boolean): void {
+  proStatus = pro ? "pro" : "free";
+}
+
+function withBuildContext(params: AnalyticsParams): AnalyticsParams {
+  return { app_build: APP_BUILD, pro_status: proStatus, ...params };
+}
+
 export function track(name: string, params: AnalyticsParams = {}): void {
   if (!canTrack()) return;
-  void invoke("analytics_log", { name, params }).catch(() => {
+  void invoke("analytics_log", { name, params: withBuildContext(params) }).catch(() => {
     // 埋点失败绝不影响业务：通知、记水、引导都要照常工作。
   });
 }
@@ -53,7 +74,10 @@ export async function trackNow(
 ): Promise<void> {
   if (!canTrack()) return;
   try {
-    await invoke("analytics_log", { name, params });
+    await invoke("analytics_log", {
+      name,
+      params: withBuildContext(params),
+    });
   } catch {
     // 忽略：关闭统计本身不能因为埋点失败而失败。
   }

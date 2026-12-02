@@ -17,6 +17,8 @@ export const PRO_COMPARE_ROWS = [
   "settings",
   "offline",
   "history",
+  "heatmap",
+  "export",
 ] as const;
 
 export type ProCompareRow = (typeof PRO_COMPARE_ROWS)[number];
