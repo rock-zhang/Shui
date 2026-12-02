@@ -4,9 +4,16 @@
  * 免费版同步卡片：配对 + 今日合计。
  *
  * 免费只做「今天」：不合并历史、不同步设置、不接管提醒。
- * 这些差异用卡片底部的说明讲清楚，升级入口交给 ProTeaser。
+ * 这些差异用卡片底部的说明讲清楚；Pro 包会把升级入口作为 footer 塞进来，
+ * 避免再单独摆一张推销卡。
  */
-import { useEffect, useRef, useSyncExternalStore, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+  useState,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import { Download, MonitorSmartphone } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -56,9 +63,12 @@ function toErrorKey(error: unknown): string {
 export function CrossDeviceCard({
   variant = "desktop",
   showTitle = true,
+  upgradeSlot,
 }: {
   variant?: "desktop" | "mobile";
   showTitle?: boolean;
+  /** Pro 包在卡片底部嵌入升级入口；免费包不传。 */
+  upgradeSlot?: ReactNode;
 }) {
   const { t } = useI18n();
   const state = useSyncExternalStore(
@@ -532,6 +542,10 @@ export function CrossDeviceCard({
 
       {shownError ? (
         <p className="mt-2 text-xs text-destructive">{shownError}</p>
+      ) : null}
+
+      {upgradeSlot ? (
+        <div className="mt-3 border-t border-border/60 pt-3">{upgradeSlot}</div>
       ) : null}
     </div>
   );
