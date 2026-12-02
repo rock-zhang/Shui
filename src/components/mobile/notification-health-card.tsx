@@ -232,6 +232,18 @@ export function NotificationHealthCard() {
   const [loading, setLoading] = useState(true);
   /** 最近一次成功读取的时间戳，运行层里用来确认「到底有没有重读」。 */
   const [readAt, setReadAt] = useState(0);
+  /**
+   * 最近一次「手动刷新」的回执。
+   *
+   * 不能用 readAt 当回执：自动轮询每 2 秒也写它，界面上的时间会一直跳，
+   * 用户根本分不清那一跳是他点的还是轮询撞的。这里只在手动刷新时写一次，
+   * 把「什么时候读的、读到的重要度是多少」固定下来——值没变时至少能证明
+   * 「读了，只是系统返回的还是旧值」。
+   */
+  const [manualRead, setManualRead] = useState<{
+    at: number;
+    importance: number;
+  } | null>(null);
   const alive = useRef(true);
   const watchTimer = useRef<number | null>(null);
   const followUpTimers = useRef<number[]>([]);
@@ -521,8 +533,9 @@ export function NotificationHealthCard() {
 
   /**
    * 通知样式里能自动判定的三项：横幅 / 铃声 / 振动读渠道状态。锁屏没有读取
-   * 接口（lockscreenVisibility 已废弃，多数 ROM 不再写入用户选择），单独用
-   * 一行文字引导用户自己去设置里确认，不参与对勾判定。
+   * 接口（lockscreenVisibility 已废弃，多数 ROM 不再写入用户选择），不参与
+   * 对勾判定，也不在卡片上展示。部分 ROM 的渠道开关落盘有延迟，自动轮询
+   * 可能一直读到旧值，所以行尾留一个手动刷新入口兜底。
    */
   const styleChips: Array<{
     key: string;
@@ -590,27 +603,65 @@ export function NotificationHealthCard() {
       ok: channelOk,
       hint: channelOk ? t("mobile.health.style.hintOk") : undefined,
       action: (
-        <Button
-          size="sm"
-          variant="outline"
-          className="min-h-8 px-2.5 text-xs"
-          disabled={busy !== null}
-          onClick={() => {
-            track("health_item_action", {
-              item: "channel",
-              action: "open_settings",
-            });
-            // 应用通知页管总开关与 ColorOS 的「通知样式」；渠道页管横幅/铃声/振动
-            // 这些能写回渠道的开关。两边都要看，主按钮先送用户去覆盖面更大的那页。
-            void run("open_notification_settings");
-          }}
-        >
-          {t("mobile.health.goSettings")}
-        </Button>
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          <Button
+            size="sm"
+            variant="outline"
+            className="min-h-8 px-2.5 text-xs"
+            disabled={busy !== null}
+            onClick={() => {
+              track("health_item_action", {
+                item: "channel",
+                action: "open_settings",
+              });
+              // 应用通知页管总开关与 ColorOS 的「通知样式」；渠道页管横幅/铃声/振动
+              // 这些能写回渠道的开关。两边都要看，主按钮先送用户去覆盖面更大的那页。
+              void run("open_notification_settings");
+            }}
+          >
+            {t("mobile.health.goSettings")}
+          </Button>
+          {/* 手动刷新兜底：部分 ROM 改完渠道开关后落盘延迟，自动轮询会一直
+              读到旧值（表现为「改了振动但状态不变」）。必须带文字、和「去设置」
+              并排，用户从系统设置回来才找得到；做成行尾小图标等于没做。 */}
+          <Button
+            size="sm"
+            variant="ghost"
+            className="min-h-8 px-2 text-xs text-muted-foreground"
+            disabled={busy !== null}
+            onClick={() => {
+              track("health_item_action", { item: "style", action: "refresh" });
+              setBusy("style-refresh");
+              // 刷新必须给回执。此前只重读、不发任何信号，用户看到三个 chip 没变色
+              // 就无法判断是「读到旧值」还是「压根没读」，只能反复点。
+              void read()
+                .then((next) => {
+                  if (next) {
+                    setManualRead({
+                      at: Date.now(),
+                      importance: next.channelImportance,
+                    });
+                  } else {
+                    toast.error(t("mobile.health.style.refreshFailed"));
+                  }
+                })
+                .finally(() => setBusy(null));
+            }}
+          >
+            <RefreshCw
+              aria-hidden="true"
+              className={cn(
+                "mr-1 h-3.5 w-3.5",
+                busy === "style-refresh" && "animate-spin"
+              )}
+            />
+            {t("common.refresh")}
+          </Button>
+        </div>
       ),
       content: (
         <div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {styleChips.map((chip) => (
               <ChannelChip
                 key={chip.key}
@@ -620,28 +671,16 @@ export function NotificationHealthCard() {
               />
             ))}
           </div>
-          <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
-            {t("mobile.health.style.channelRow")}
-            <button
-              type="button"
-              className="ml-1 font-medium text-foreground underline underline-offset-2 disabled:opacity-50"
-              disabled={busy !== null}
-              onClick={() => void run("open_notification_channel_settings")}
-            >
-              {t("mobile.health.goChannelSettings")}
-            </button>
-          </p>
-          <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
-            {t("mobile.health.style.lockscreenRow")}
-            <button
-              type="button"
-              className="ml-1 font-medium text-foreground underline underline-offset-2 disabled:opacity-50"
-              disabled={busy !== null}
-              onClick={() => void run("open_notification_settings")}
-            >
-              {t("mobile.health.goSettings")}
-            </button>
-          </p>
+          {/* 手动刷新的回执：固定显示「这次读的时间 + 读到的重要度」。
+              值没变时它就是证据——渠道真的还是旧值，不是按钮没生效。 */}
+          {manualRead && (
+            <p className="mt-1 text-[10px] leading-4 tabular-nums text-muted-foreground/80">
+              {t("mobile.health.style.readout", {
+                time: clock(manualRead.at, locale),
+                importance: manualRead.importance,
+              })}
+            </p>
+          )}
           {/* 只有渠道确实丢失/损坏时才给「修复」：横幅、铃声、振动被关
               多半是用户自己关的，重建等于覆盖他的选择，只保留「去设置」。 */}
           {!health.channelExists && (
