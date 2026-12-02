@@ -7,6 +7,7 @@ import {
   UserRound,
   type LucideIcon,
 } from "lucide-react";
+import type { CSSProperties } from "react";
 import type { MobileTabId } from "@/lib/mobile";
 import { cn } from "@/lib/utils";
 import { useI18n, type MessageKey } from "@/lib/i18n";
@@ -27,9 +28,12 @@ export const MOBILE_TABS: ReadonlyArray<{
 export function MobileTabBar({
   active,
   onChange,
+  style,
 }: {
   active: MobileTabId;
   onChange: (id: MobileTabId) => void;
+  /** 子页推入时与顶栏、内容共用同一份视差位移。 */
+  style?: CSSProperties;
 }) {
   const { t } = useI18n();
   const { available, seen } = useUpdate();
@@ -41,6 +45,7 @@ export function MobileTabBar({
     <nav
       className="mobile-tab-bar flex shrink-0 items-stretch px-2 pt-1.5"
       aria-label={t("mobile.nav.label")}
+      style={style}
     >
       {MOBILE_TABS.map((tab) => {
         const selected = active === tab.id;

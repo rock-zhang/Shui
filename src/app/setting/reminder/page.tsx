@@ -59,6 +59,7 @@ const GENERAL_ANALYTICS_KEYS: Record<string, string> = {
   isCountDown: "countdown",
   isFullScreen: "is_full_screen",
   isSound: "is_sound",
+  whitelistBehavior: "whitelist_behavior",
 };
 
 if (process.env.NODE_ENV === "development") {
@@ -81,6 +82,8 @@ export default function Home() {
     isFullScreen: false,
     fullScreenScope: "all",
     isSound: true,
+    // 旧版本没有这个字段：保持旧行为「完全暂停」，与 Rust 侧读取口径一致。
+    whitelistBehavior: "pause",
   });
   const [generalLoaded, setGeneralLoaded] = useState(false);
   const [notificationStatus, setNotificationStatus] =
@@ -120,6 +123,9 @@ export default function Home() {
       fullScreenScope: (savedGeneral?.fullScreenScope as string) ?? "all",
       // 旧版本没有这个字段：默认开启，与移动端口径一致。
       isSound: savedGeneral?.isSound !== false,
+      // 新用户由 Rust 初始化写入 notify；旧配置缺省时按 pause 兜底。
+      whitelistBehavior:
+        savedGeneral?.whitelistBehavior === "notify" ? "notify" : "pause",
     });
     setGeneralLoaded(true);
 
@@ -630,78 +636,145 @@ export default function Home() {
 
       {/* 白名单只对 macOS 生效，且是低频配置项：放在整页最后，不打断计划与方式的阅读顺序。 */}
       {isMacOS && (
-        <div className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs">
-          <div>
-            <label className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-              {t("settings.reminder.whitelist.title")}
-            </label>
-            <p className="text-[0.8rem] text-muted-foreground">
-              {t("settings.reminder.whitelist.description")}
-            </p>
-          </div>
-          <Popover>
-            <PopoverTrigger asChild>
-              <Button
-                variant="outline"
-                className="w-[200px] h-auto min-h-[36px] justify-between"
+        <div className="rounded-lg border p-3 shadow-xs">
+          <div className="flex flex-row items-center justify-between gap-3">
+            <div>
+              <label className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+                {t("settings.reminder.whitelist.title")}
+              </label>
+              <p className="text-[0.8rem] text-muted-foreground">
+                {t("settings.reminder.whitelist.description")}
+              </p>
+            </div>
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="outline"
+                  className="w-[200px] h-auto min-h-[36px] justify-between"
+                >
+                  <div className="flex flex-wrap gap-1 pr-2">
+                    {selectedApp.length > 0 ? (
+                      selectedApp.map((app) => (
+                        <Badge
+                          variant="secondary"
+                          key={app}
+                          className="truncate max-w-[120px]"
+                        >
+                          {app}
+                        </Badge>
+                      ))
+                    ) : (
+                      <span className="text-muted-foreground">
+                        {t("settings.reminder.whitelist.placeholder")}
+                      </span>
+                    )}
+                  </div>
+                  <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent
+                className="w-[200px] p-0"
+                style={{ maxHeight: "300px" }}
               >
-                <div className="flex flex-wrap gap-1 pr-2">
-                  {selectedApp.length > 0 ? (
-                    selectedApp.map((app) => (
-                      <Badge
-                        variant="secondary"
+                <Command>
+                  <CommandInput
+                    placeholder={t("settings.reminder.whitelist.search")}
+                  />
+                  <CommandEmpty>
+                    {t("settings.reminder.whitelist.empty")}
+                  </CommandEmpty>
+                  <CommandGroup className="max-h-[250px] overflow-y-auto">
+                    {installedApps.map((app) => (
+                      <CommandItem
                         key={app}
-                        className="truncate max-w-[120px]"
+                        onSelect={() => {
+                          const newApps = selectedApp.includes(app)
+                            ? selectedApp.filter((a) => a !== app)
+                            : [...selectedApp, app];
+                          saveConfig("whitelist_apps", newApps);
+                        }}
                       >
+                        <Check
+                          className={cn(
+                            "mr-2 h-4 w-4",
+                            selectedApp.includes(app)
+                              ? "opacity-100"
+                              : "opacity-0"
+                          )}
+                        />
                         {app}
-                      </Badge>
-                    ))
-                  ) : (
-                    <span className="text-muted-foreground">
-                      {t("settings.reminder.whitelist.placeholder")}
-                    </span>
-                  )}
-                </div>
-                <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent
-              className="w-[200px] p-0"
-              style={{ maxHeight: "300px" }}
+                      </CommandItem>
+                    ))}
+                  </CommandGroup>
+                </Command>
+              </PopoverContent>
+            </Popover>
+          </div>
+
+          {/* 全屏提醒关闭后，到点本来就是系统通知，白名单的「仅通知」与「暂停」
+              没有区别，因此置灰并说明，避免用户改了也没效果。 */}
+          <div className="mt-3 flex flex-row items-center justify-between gap-3 border-t pt-3">
+            <div>
+              <span className="text-sm font-medium leading-none">
+                {t("settings.reminder.whitelist.behavior.label")}
+              </span>
+              <p className="text-[0.8rem] text-muted-foreground">
+                {!general.isFullScreen
+                  ? t("settings.reminder.whitelist.behavior.disabledHint")
+                  : general.whitelistBehavior === "notify"
+                    ? t("settings.reminder.whitelist.behavior.notifyHint")
+                    : t("settings.reminder.whitelist.behavior.pauseHint")}
+              </p>
+            </div>
+            <Select
+              value={general.whitelistBehavior}
+              disabled={!general.isFullScreen}
+              onValueChange={(next) =>
+                void saveGeneral("whitelistBehavior", next)
+              }
             >
-              <Command>
-                <CommandInput
-                  placeholder={t("settings.reminder.whitelist.search")}
-                />
-                <CommandEmpty>
-                  {t("settings.reminder.whitelist.empty")}
-                </CommandEmpty>
-                <CommandGroup className="max-h-[250px] overflow-y-auto">
-                  {installedApps.map((app) => (
-                    <CommandItem
-                      key={app}
-                      onSelect={() => {
-                        const newApps = selectedApp.includes(app)
-                          ? selectedApp.filter((a) => a !== app)
-                          : [...selectedApp, app];
-                        saveConfig("whitelist_apps", newApps);
-                      }}
-                    >
-                      <Check
-                        className={cn(
-                          "mr-2 h-4 w-4",
-                          selectedApp.includes(app)
-                            ? "opacity-100"
-                            : "opacity-0"
-                        )}
-                      />
-                      {app}
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              </Command>
-            </PopoverContent>
-          </Popover>
+              <SelectTrigger
+                className="w-[150px]"
+                aria-label={t("settings.reminder.whitelist.behavior.label")}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="notify">
+                    {t("settings.reminder.whitelist.behavior.notify")}
+                  </SelectItem>
+                  <SelectItem value="pause">
+                    {t("settings.reminder.whitelist.behavior.pause")}
+                  </SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* 「仅通知」依赖系统通知权限；未授权时到点的提醒会直接丢失，
+              这里复用设置页已有的授权入口，不再另造一套引导。 */}
+          {general.isFullScreen &&
+            general.whitelistBehavior === "notify" &&
+            notificationStatus !== "granted" && (
+              <div className="mt-3 flex flex-row items-start gap-2 rounded-md border border-amber-500/40 bg-amber-50 p-2.5 dark:bg-amber-950/20">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                <div className="flex-1">
+                  <p className="text-[0.8rem] text-amber-800 dark:text-amber-300">
+                    {t("settings.reminder.whitelist.permissionWarning")}
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-2"
+                    onClick={() => void goToNotificationSettings()}
+                  >
+                    <ExternalLink className="mr-1.5 size-3.5" />
+                    {t("settings.general.notification.openSettings")}
+                  </Button>
+                </div>
+              </div>
+            )}
         </div>
       )}
 

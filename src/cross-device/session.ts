@@ -188,6 +188,8 @@ class CrossDeviceSession {
       marketingOptIn: false,
       slots,
       version: 1,
+      // 免费房间显式标记，规则据此放行今日同步、拒绝 Pro 专属字段。
+      tier: "free",
       createdAt: serverTimestamp(),
     });
     await setDoc(doc(db, "invites", inviteCode), {

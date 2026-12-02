@@ -22,6 +22,7 @@ pub mod store_fields {
     pub const ISCOUNTDOWN: &str = "isCountDown";
     pub const ISFULLSCREEN: &str = "isFullScreen";
     pub const FULLSCREEN_SCOPE: &str = "fullScreenScope";
+    pub const WHITELIST_BEHAVIOR: &str = "whitelistBehavior";
     pub const ISPAUSED: &str = "isPaused";
     /// 暂停的自动恢复时刻（毫秒时间戳）；0 表示「直到手动恢复」。
     pub const PAUSEDUNTIL: &str = "pausedUntil";
@@ -46,6 +47,31 @@ impl ReminderScope {
         match value {
             Some(Self::PRIMARY) => Self::Primary,
             _ => Self::All,
+        }
+    }
+}
+
+/// 白名单应用处于前台时的提醒策略。
+///
+/// `Notify`：计时照常累加，到点只降级为系统通知，不弹全屏；
+/// `Pause`：沿用旧行为，白名单期间不计时、不提醒。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WhitelistBehavior {
+    Notify,
+    Pause,
+}
+
+impl WhitelistBehavior {
+    pub const NOTIFY: &'static str = "notify";
+    pub const PAUSE: &'static str = "pause";
+
+    /// 旧版本没有这个字段：保持当时的「完全暂停」行为，避免升级后静默改变体验。
+    /// 新用户由 `init_store` 显式写入 `notify`。
+    pub fn from_store_value(value: Option<&str>) -> Self {
+        match value {
+            Some(Self::NOTIFY) => Self::Notify,
+            _ => Self::Pause,
         }
     }
 }
@@ -76,6 +102,8 @@ pub struct AppSettings {
     pub is_full_screen: bool,
     /// 「全屏提醒」铺到所有屏还是只铺主屏。
     pub full_screen_scope: ReminderScope,
+    /// 白名单应用在前台时：到点仅通知，还是完全暂停。
+    pub whitelist_behavior: WhitelistBehavior,
     pub meta: AppSettingsMeta,
 }
 
@@ -112,7 +140,13 @@ impl AppSettings {
                 .and_then(|value| value.as_str().map(str::to_string));
             match crate::localization::resolve_preference(preference.as_deref()) {
                 crate::localization::Locale::Zh => {
-                    vec!["腾讯会议", "Zoom", "Google Meet", "Microsoft Teams"]
+                    vec![
+                        "腾讯会议",
+                        "Zoom",
+                        "Google Meet",
+                        "Microsoft Teams",
+                        "Webex",
+                    ]
                 }
                 // 应用显示名以注册表英文名为准，非中文语言全部同组。
                 crate::localization::Locale::En
@@ -123,7 +157,13 @@ impl AppSettings {
                 | crate::localization::Locale::Fr
                 | crate::localization::Locale::Ko
                 | crate::localization::Locale::ZhTw => {
-                    vec!["Tencent Meeting", "Zoom", "Google Meet", "Microsoft Teams"]
+                    vec![
+                        "Tencent Meeting",
+                        "Zoom",
+                        "Google Meet",
+                        "Microsoft Teams",
+                        "Webex",
+                    ]
                 }
             }
         };
@@ -148,7 +188,8 @@ impl AppSettings {
                 "isAutoStart": false,
                 "isCountDown": true,
                 "isFullScreen": true,
-                "fullScreenScope": ReminderScope::ALL
+                "fullScreenScope": ReminderScope::ALL,
+                "whitelistBehavior": WhitelistBehavior::NOTIFY
             }),
         );
         // 保存到文件
@@ -283,6 +324,14 @@ impl AppSettings {
                 .as_deref(),
         );
 
+        let whitelist_behavior_raw = config_store
+            .get(config_store_category::GENERAL)
+            .and_then(|v| v.as_object().cloned())
+            .and_then(|obj| obj.get(store_fields::WHITELIST_BEHAVIOR).cloned())
+            .and_then(|v| v.as_str().map(str::to_string));
+        let whitelist_behavior =
+            WhitelistBehavior::from_store_value(whitelist_behavior_raw.as_deref());
+
         AppSettings {
             gold: gold,
             gap: gap_minutes * 60,
@@ -294,6 +343,7 @@ impl AppSettings {
             is_paused: is_paused,
             is_full_screen: is_full_screen,
             full_screen_scope: full_screen_scope,
+            whitelist_behavior: whitelist_behavior,
             meta: AppSettingsMeta {
                 weekdays,
                 current_time,
@@ -359,7 +409,9 @@ impl AppSettings {
 
 #[cfg(test)]
 mod tests {
-    use super::{drink_amount_from_value, AppSettings, AppSettingsMeta, ReminderScope};
+    use super::{
+        drink_amount_from_value, AppSettings, AppSettingsMeta, ReminderScope, WhitelistBehavior,
+    };
     use chrono::NaiveTime;
     use serde_json::json;
 
@@ -377,6 +429,7 @@ mod tests {
             is_paused: false,
             is_full_screen: true,
             full_screen_scope: ReminderScope::All,
+            whitelist_behavior: WhitelistBehavior::Pause,
             meta: AppSettingsMeta {
                 weekdays: vec![1, 2, 3, 4, 5],
                 current_time: time,
@@ -418,6 +471,23 @@ mod tests {
             ..running_settings()
         };
         assert!(!goal_met.should_run_timer());
+    }
+
+    #[test]
+    fn whitelist_behavior_defaults_to_pause_for_legacy_config() {
+        // 旧版本没有该字段，升级后必须保持原来的「完全暂停」行为。
+        assert_eq!(
+            WhitelistBehavior::from_store_value(None),
+            WhitelistBehavior::Pause
+        );
+        assert_eq!(
+            WhitelistBehavior::from_store_value(Some("notify")),
+            WhitelistBehavior::Notify
+        );
+        assert_eq!(
+            WhitelistBehavior::from_store_value(Some("pause")),
+            WhitelistBehavior::Pause
+        );
     }
 
     #[test]

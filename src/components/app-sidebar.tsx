@@ -25,27 +25,27 @@ import {
 import { SidebarAccount } from "@/components/sidebar-account";
 import { usePlatform } from "@/hooks/use-platform";
 import { useI18n, type MessageKey } from "@/lib/i18n";
-import { isProEdition } from "@/lib/edition";
 import { useUpdate } from "@/components/update-provider";
 import { UpdateDot } from "@/components/ui/update-dot";
 
 /**
- * 免费桌面版没有同步实现，这里放「升级 Pro」入口。
+ * 「账户与 Pro」入口，四种包都显示。
  *
- * Pro 版不再单列「同步」：多端同步和云备份同属「账号与同步」，
+ * 之前只在免费桌面版出现，理由是「Pro 版没有可买的东西」。但 Pro 桌面包
+ * 同样需要一个地方查看权益状态、重新检查、换账号——把它藏掉之后，用户
+ * 只能从「数据与备份」页里那条状态行绕进去，等于没有导航。
+ *
+ * 注意这里不再单列「同步」：多端同步和云备份同属「账号与同步」，
  * 统一从「数据与备份」页进。同一个功能在 nav 和页面里各占一个入口，
- * 用户会以为是两件事（这也是把云备份从「备份与导入」拆出来的同一条理由）。
+ * 用户会以为是两件事。
  */
-const proEntries: Array<{ titleKey: MessageKey; url: string; icon: typeof Settings }> =
-  isProEdition
-    ? []
-    : [
-        {
-          titleKey: "settings.nav.pro",
-          url: "/setting/pro/",
-          icon: Sparkles,
-        },
-      ];
+const proEntries: Array<{ titleKey: MessageKey; url: string; icon: typeof Settings }> = [
+  {
+    titleKey: "settings.nav.pro",
+    url: "/setting/pro/",
+    icon: Sparkles,
+  },
+];
 
 const items: Array<{ titleKey: MessageKey; url: string; icon: typeof Settings }> = [
   {

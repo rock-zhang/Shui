@@ -26,9 +26,10 @@ import {
 } from "@/lib/analytics";
 import { isSideloadBuild } from "@/lib/mobile";
 import { useI18n } from "@/lib/i18n";
+import { PRO_STORE_URL } from "@/lib/pro-links";
 import { MobileRow, MobileSegmented } from "./ui";
 
-const STORE_URL = "https://play.google.com/store/apps/details?id=com.shui.app";
+
 const PRIVACY_URL = "https://getshui.com/privacy-policy.html";
 const GITHUB_URL = "https://github.com/rock-zhang/Shui";
 
@@ -256,7 +257,7 @@ export function MeAbout() {
                 variant="outline"
                 size="sm"
                 className="min-h-10"
-                onClick={() => void openExternal(STORE_URL)}
+                onClick={() => void openExternal(PRO_STORE_URL)}
               >
                 <ExternalLink className="mr-1 h-3.5 w-3.5" />
                 {t("mobile.me.about.store")}

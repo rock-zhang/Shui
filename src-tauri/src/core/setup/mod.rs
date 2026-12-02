@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use std::sync::atomic::Ordering;
 
-use crate::core::store::settings::AppSettings;
+use crate::core::store::settings::{AppSettings, WhitelistBehavior};
 use crate::core::util::is_frontapp_in_whitelist;
 use std::time::Instant;
 use tauri::Emitter;
@@ -125,8 +125,11 @@ fn run_timer(app_handle: &tauri::AppHandle, is_running: &std::sync::atomic::Atom
 
         let elapsed_secs = elapsed_total + timer.elapsed().as_secs();
 
-        // 处理白名单应用
-        if is_frontapp_in_whitelist(&app_settings.whitelist_apps) {
+        // 处理白名单应用。
+        // 「完全暂停」保持旧行为：白名单期间不计时、不提醒，切走后重新开始；
+        // 「到点仅通知」照常计时，到点把提醒降级成系统通知（见下方 timer-complete）。
+        let whitelisted = is_frontapp_in_whitelist(&app_settings.whitelist_apps);
+        if whitelisted && app_settings.whitelist_behavior == WhitelistBehavior::Pause {
             elapsed_total = elapsed_secs;
             update_tray_status(
                 &mut tray,
@@ -171,7 +174,13 @@ fn run_timer(app_handle: &tauri::AppHandle, is_running: &std::sync::atomic::Atom
             }
             // 到点停表但不记为手动暂停：提醒结束后 reset_timer 会重新放行。
             crate::timer::suspend_for_reminder();
-            if let Err(e) = app_handle.emit_to("main", "timer-complete", {}) {
+            // 白名单「仅通知」模式：前端据此跳过全屏，直接走系统通知。
+            let reason = if whitelisted { "whitelist" } else { "timer" };
+            if let Err(e) = app_handle.emit_to(
+                "main",
+                "timer-complete",
+                serde_json::json!({ "reason": reason }),
+            ) {
                 eprintln!("发送提醒事件失败: {}", e);
             }
             break;

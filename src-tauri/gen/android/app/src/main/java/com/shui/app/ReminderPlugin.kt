@@ -379,19 +379,21 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
     fun getNotificationHealth(invoke: Invoke) {
         val manager = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channelId = ReminderScheduler.channelId(activity)
+        val osHasChannels = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
         // 这里是「读状态」，绝不能顺手 createNotificationChannel：buildChannel 带的是
         // 默认 importance/震动/铃声，国产 ROM（ColorOS 实测）对已存在渠道也会用传入
         // 参数覆盖用户在系统设置里刚改的震动/声音，导致每次读回的都是默认值——表现
-        // 就是「改了震动回来，体检卡永远不变，连手动刷新都不变」。渠道在 App 启动
-        // （MainActivity.ensureChannels）与发通知时已经建好，读的时候只需如实读取。
-        val channel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.getNotificationChannel(channelId)
-        } else {
-            null
+        // 就是「改了震动回来，体检卡永远不变，连手动刷新都不变」。
+        var channel = if (osHasChannels) manager.getNotificationChannel(channelId) else null
+        // 唯一的例外是渠道**根本不存在**（刚切换「提醒音效」、静音渠道还没建过）：
+        // 这时三个 chip 会永久停在告警态，点刷新也永远读不到东西。不存在就没有
+        // 可覆盖的用户设置，补建是安全的；ensureChannel 对已存在的渠道直接返回。
+        if (osHasChannels && channel == null) {
+            ReminderScheduler.ensureChannel(activity, manager, channelId)
+            channel = manager.getNotificationChannel(channelId)
         }
         val importance = channel?.importance ?: -1
         val lockscreen = channel?.lockscreenVisibility ?: -1
-        val osHasChannels = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
         // 渠道声音/震动的**真实配置**：ColorOS 17 会在渠道建好后把 sound 置空、
         // 关掉震动、把 importance 从 HIGH 偷偷降到 DEFAULT（伪装成用户操作），
         // 结果就是「下拉有、没声音、没震动、没横幅」。这三个都是公开 API 可读，
