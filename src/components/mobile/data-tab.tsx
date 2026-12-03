@@ -6,9 +6,11 @@ import { toast } from "sonner";
 import { useDrinkData } from "@/hooks/use-drink-data";
 import { useYearHeatmap } from "@/hooks/use-year-heatmap";
 import { useEntitlement } from "@/hooks/use-entitlement";
+import { useBillingPrice } from "@/hooks/use-billing-price";
 import { proModule } from "@/pro";
 import { exportDrinkBackup } from "@/lib/data-backup";
 import { Button } from "@/components/ui/button";
+import { ProUncertainHint } from "@/components/pro-uncertain";
 import {
   type DrinkDaySummary,
   type DrinkPatternAnalysis,
@@ -315,6 +317,10 @@ function ReminderStats({
 
 export function DataTab() {
   const { t } = useI18n();
+  const price = useBillingPrice();
+  const unlockLabel = price
+    ? t("pro.status.unlockWithPrice", { price })
+    : t("pro.status.unlock");
   const [periodValue, setPeriodValue] = useState<"7" | "30">("7");
   const period = periodValue === "7" ? 7 : 30;
   const [proOpen, setProOpen] = useState(false);
@@ -322,8 +328,12 @@ export function DataTab() {
 
   // 热力图是 Pro 能力：免费包 StatsPanel 直接是 null，不必再问权益。
   const StatsPanel = proModule.StatsPanel;
-  const { hasFeature } = useEntitlement();
-  const canHeatmap = Boolean(StatsPanel) && hasFeature("stats.heatmap");
+  const { hasFeature, loading: entitlementLoading, uncertain, refresh } =
+    useEntitlement();
+  // 权益落定前（含超时确认不了）不能当成未解锁：否则已购用户每次进「数据」页
+  // 都会先看到灰格 + 解锁按钮，再翻成热力图。
+  const canHeatmap =
+    !entitlementLoading && !uncertain && Boolean(StatsPanel) && hasFeature("stats.heatmap");
   const { days: yearDays, goal: yearGoal } = useYearHeatmap(canHeatmap);
 
   const {
@@ -436,16 +446,25 @@ export function DataTab() {
                     />
                   ))}
                 </div>
-                <p className="mt-3 text-xs leading-5 text-muted-foreground">
-                  {t("mobile.data.pro.locked")}
-                </p>
-                <Button
-                  size="sm"
-                  className="mt-2 h-8"
-                  onClick={() => setProOpen(true)}
-                >
-                  {t("pro.status.unlock")}
-                </Button>
+                {/* 权益还在读：只留形状，不说「未解锁」。已购用户不该在
+                    每次冷启动时被自己的付费能力拒之门外。 */}
+                {!entitlementLoading && uncertain && (
+                  <ProUncertainHint onRetry={refresh} className="mt-3" />
+                )}
+                {!entitlementLoading && !uncertain && (
+                  <>
+                    <p className="mt-3 text-xs leading-5 text-muted-foreground">
+                      {t("mobile.data.pro.locked")}
+                    </p>
+                    <Button
+                      size="sm"
+                      className="mt-2 h-8"
+                      onClick={() => setProOpen(true)}
+                    >
+                      {unlockLabel}
+                    </Button>
+                  </>
+                )}
               </>
             )}
           </MobileSection>

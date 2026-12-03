@@ -80,14 +80,23 @@ export function normalizeEntitlement(raw: unknown): Entitlement {
   };
 }
 
+/**
+ * 当前是否处于「已解锁」状态。
+ *
+ * UI 判断权限文案必须用它，不要直接读 `entitlement.pro`：
+ * `pro` 只说服务端写过买断，`expiresAt` 过期后功能已经不可用，
+ * 直接读 `.pro` 会出现「界面显示已解锁、点进去用不了」。
+ */
+export function isProUnlocked(entitlement: Entitlement): boolean {
+  if (!entitlement.pro) return false;
+  return entitlement.expiresAt === null || entitlement.expiresAt > Date.now();
+}
+
 /** 某项能力当前是否可用（同时考虑 pro 开关与到期时间）。 */
 export function hasFeature(
   entitlement: Entitlement,
   feature: ProFeature
 ): boolean {
-  if (!entitlement.pro) return false;
-  if (entitlement.expiresAt !== null && entitlement.expiresAt <= Date.now()) {
-    return false;
-  }
+  if (!isProUnlocked(entitlement)) return false;
   return entitlement.features.includes(feature);
 }

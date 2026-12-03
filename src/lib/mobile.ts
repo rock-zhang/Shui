@@ -372,10 +372,13 @@ export interface NotificationHealth {
   sdkInt: number;
 }
 
-export async function readNotificationHealth(): Promise<NotificationHealth | null> {
+export async function readNotificationHealth(
+  /** 保留参数以兼容既有调用；原生已统一用同一入口读取，轮询与手动刷新不再分叉。 */
+  resync = false
+): Promise<NotificationHealth | null> {
   try {
     const { invoke } = await import("@tauri-apps/api/core");
-    return await invoke<NotificationHealth>("get_notification_health");
+    return await invoke<NotificationHealth>("get_notification_health", { resync });
   } catch {
     return null;
   }

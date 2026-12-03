@@ -21,8 +21,10 @@ import {
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button } from "@/components/ui/button";
+import { ProUncertainHint } from "@/components/pro-uncertain";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { isProEdition } from "@/lib/edition";
+import { isProUnlocked } from "@/lib/entitlement";
 import { PRO_COMPARE_ROWS, proCompareKey } from "@/lib/pro-copy";
 import { PRO_STORE_URL } from "@/lib/pro-links";
 import { useEntitlement } from "@/hooks/use-entitlement";
@@ -35,14 +37,14 @@ const FEATURES: Array<{
   description: MessageKey;
 }> = [
   {
-    icon: MonitorSmartphone,
-    title: "pro.feature.sync.title",
-    description: "pro.feature.sync.desc",
-  },
-  {
     icon: BellRing,
     title: "pro.feature.devices.title",
     description: "pro.feature.devices.desc",
+  },
+  {
+    icon: MonitorSmartphone,
+    title: "pro.feature.sync.title",
+    description: "pro.feature.sync.desc",
   },
   {
     icon: KeyRound,
@@ -188,7 +190,7 @@ export default function ProPage() {
  */
 function ProAccountStatus() {
   const { t } = useI18n();
-  const { entitlement, loading, refresh } = useEntitlement();
+  const { entitlement, loading, uncertain, refresh } = useEntitlement();
   const {
     account,
     configured,
@@ -200,9 +202,20 @@ function ProAccountStatus() {
   } = useCloudAccount();
   const [checking, setChecking] = useState(false);
 
+  // 权益首帧未知：整块不渲染，避免把已购用户标成「未购买」。
   if (loading) return null;
 
-  const unlocked = entitlement.pro;
+  // 确认不了：保留卡片外形写清状态并给重试。整块消失会让用户
+  // 以为 Pro 入口被删了，比空白更糟。
+  if (uncertain) {
+    return (
+      <div className="mt-4 rounded-lg border bg-card p-4">
+        <ProUncertainHint onRetry={refresh} />
+      </div>
+    );
+  }
+
+  const unlocked = isProUnlocked(entitlement);
 
   // 权益读取是异步的，给一次可见的反馈，否则点完像没反应。
   const recheck = () => {

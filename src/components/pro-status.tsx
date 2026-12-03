@@ -8,15 +8,18 @@
  * 所在的商店页，所以未解锁时只能给应用内购买入口；这里只把它摆到首屏，
  * 不再重复一张和免费版一模一样的广告卡。
  *
- * 三态：权益读取中不渲染（避免先把已购用户标成未解锁）、已购一行灰字、
- * 未购一条琥珀竖线加解锁入口。
+ * 四态：权益读取中不渲染（避免先把已购用户标成未解锁）、确认不了时只写
+ * 「暂时无法确认」并给重试、已购一行灰字、未购一条琥珀竖线加解锁入口。
  */
 import Link from "next/link";
 import { Check, ChevronRight, Sparkles } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { isProEdition } from "@/lib/edition";
+import { isProUnlocked } from "@/lib/entitlement";
 import { useEntitlement } from "@/hooks/use-entitlement";
+import { useBillingPrice } from "@/hooks/use-billing-price";
 import { Button } from "@/components/ui/button";
+import { ProUncertainHint } from "@/components/pro-uncertain";
 import { cn } from "@/lib/utils";
 
 export function ProStatusLine(props: {
@@ -42,7 +45,11 @@ function ProStatus({
   onUnlock?: () => void;
 }) {
   const { t } = useI18n();
-  const { entitlement, loading } = useEntitlement();
+  const { entitlement, loading, uncertain, refresh } = useEntitlement();
+  const price = useBillingPrice();
+  const unlockLabel = price
+    ? t("pro.status.unlockWithPrice", { price })
+    : t("pro.status.unlock");
   const isInline = variant === "inline";
 
   // 首帧恒为 free，加载完才刷新。这里不能先按「未解锁」渲染，
@@ -62,7 +69,20 @@ function ProStatus({
     );
   }
 
-  if (entitlement.pro) {
+  // 超时仍拿不到权益：说「确认不了」，并给一次重试。
+  // 不能落回「未解锁」——确认不了 ≠ 没买。
+  if (uncertain) {
+    return (
+      <ProUncertainHint
+        onRetry={refresh}
+        className={cn(
+          isInline ? "" : variant === "mobile" ? "mb-3 px-1" : "mb-4"
+        )}
+      />
+    );
+  }
+
+  if (isProUnlocked(entitlement)) {
     if (isInline) {
       return (
         <p className="flex items-center gap-1.5 text-xs leading-5 text-muted-foreground">
@@ -96,7 +116,7 @@ function ProStatus({
           className="h-7 px-2.5 text-xs"
           onClick={onUnlock}
         >
-          {t("pro.status.unlock")}
+          {unlockLabel}
           <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
         </Button>
       </div>
@@ -110,7 +130,7 @@ function ProStatus({
         onClick={onUnlock}
         className="mt-0.5 flex min-h-6 items-center gap-0.5 text-xs font-medium text-primary"
       >
-        {t("pro.status.unlock")}
+        {unlockLabel}
         <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
       </button>
     ) : (

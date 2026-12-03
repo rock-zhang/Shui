@@ -66,12 +66,12 @@ impl WhitelistBehavior {
     pub const NOTIFY: &'static str = "notify";
     pub const PAUSE: &'static str = "pause";
 
-    /// 旧版本没有这个字段：保持当时的「完全暂停」行为，避免升级后静默改变体验。
-    /// 新用户由 `init_store` 显式写入 `notify`。
+    /// 缺省即「到点仅通知」：白名单只是把全屏降级成系统通知，不该顺带停掉计时。
+    /// 只有用户显式选过 `pause` 的配置才按完全暂停处理。
     pub fn from_store_value(value: Option<&str>) -> Self {
         match value {
-            Some(Self::NOTIFY) => Self::Notify,
-            _ => Self::Pause,
+            Some(Self::PAUSE) => Self::Pause,
+            _ => Self::Notify,
         }
     }
 }
@@ -474,16 +474,21 @@ mod tests {
     }
 
     #[test]
-    fn whitelist_behavior_defaults_to_pause_for_legacy_config() {
-        // 旧版本没有该字段，升级后必须保持原来的「完全暂停」行为。
+    fn whitelist_behavior_defaults_to_notify_when_unset() {
+        // 缺省（旧版本没有该字段 / 未知值）一律按「到点仅通知」处理。
         assert_eq!(
             WhitelistBehavior::from_store_value(None),
-            WhitelistBehavior::Pause
+            WhitelistBehavior::Notify
+        );
+        assert_eq!(
+            WhitelistBehavior::from_store_value(Some("unknown")),
+            WhitelistBehavior::Notify
         );
         assert_eq!(
             WhitelistBehavior::from_store_value(Some("notify")),
             WhitelistBehavior::Notify
         );
+        // 只有用户显式选过「完全暂停」才停表。
         assert_eq!(
             WhitelistBehavior::from_store_value(Some("pause")),
             WhitelistBehavior::Pause

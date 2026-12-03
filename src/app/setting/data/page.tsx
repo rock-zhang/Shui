@@ -1,14 +1,12 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useRef, useState } from "react";
-import { ChevronRight, Download, Upload } from "lucide-react";
+import { Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
 import { ProStatusLine } from "@/components/pro-status";
-import { proModule } from "@/pro";
 import {
   backupError, confirmDrinkImport, exportDrinkBackup, formatBackupDate,
   importGate, previewDrinkImport, type ImportPreview,
@@ -19,9 +17,6 @@ const CloudBackupCard = dynamic(
   () => import("@/components/cloud-backup-card").then((mod) => mod.CloudBackupCard),
   { ssr: false }
 );
-
-/** 多端同步独立成页；两个仓都挂了卡片（免费仓挂今日同步），入口照常保留。 */
-const SyncCard = proModule.SyncCard;
 
 type Notice = { key: MessageKey; params?: Record<string, string | number> };
 
@@ -96,24 +91,12 @@ export default function DataPage() {
     <h3 className="mb-1 text-lg font-medium">{t("settings.data.title")}</h3>
     <p className="mb-4 text-xs leading-5 text-muted-foreground">{t("settings.data.description")}</p>
 
-    {/* 账号与同步：数据存在账号里或设备之间，前提是先登录或先配对。 */}
+    {/* 账号与云备份：多端同步已有独立导航入口，这里不再重复挂。 */}
     <section className="mb-4">
       <h4 className="mb-1 text-sm font-medium">{t("settings.data.account.title")}</h4>
       <p className="mb-3 text-xs leading-5 text-muted-foreground">{t("settings.data.account.description")}</p>
       <ProStatusLine />
       <CloudBackupCard />
-      {SyncCard && (
-        <Link
-          href="/setting/sync/"
-          className="mt-3 flex items-center gap-3 rounded-lg border p-4 transition-colors hover:bg-muted/50"
-        >
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">{t("sync.title")}</p>
-            <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{t("sync.description")}</p>
-          </div>
-          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        </Link>
-      )}
     </section>
 
     {/* 本地备份：不登录也能用，产物是一个能自己拿走的文件。 */}

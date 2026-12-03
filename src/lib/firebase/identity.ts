@@ -94,10 +94,18 @@ export function cloudFirestore(): Firestore | null {
 /**
  * 保证有 uid：已有登录用户直接返回；没有就匿名登录。
  * 并发调用共用一个 Promise，避免同时 signInAnonymously 建出两个账号。
+ *
+ * 必须先 `authStateReady()`：Firebase 从 IndexedDB 恢复持久化身份是异步的，
+ * 初始化完成前 `currentUser` 恒为 null。此时若直接调 `signInAnonymously`，
+ * SDK 内部会等恢复完成后看到「当前用户不是匿名」（即已登录账号），
+ * 于是走 signUp 新建一个匿名账号覆盖掉它 —— 表现为杀掉 App 重开后登录态丢失、
+ * uid 变更（云备份与权益一起失联）。冷启动首屏的 `resolveEntitlement()`
+ * 就会走到这里，所以这个竞态在真机上是必现的。
  */
 export async function ensureCloudUid(): Promise<string | null> {
   const instance = cloudAuth();
   if (!instance) return null;
+  await instance.authStateReady();
   if (instance.currentUser) return instance.currentUser.uid;
   if (!pendingSignIn) {
     pendingSignIn = signInAnonymously(instance)
@@ -207,6 +215,9 @@ function isCredentialAlreadyInUse(error: unknown): boolean {
 export async function signInWithGoogleIdToken(idToken: string): Promise<void> {
   const instance = cloudAuth();
   if (!instance) throw new Error("cloud_not_configured");
+  // 同上：恢复完成前 currentUser 为 null，会被误判成「没有匿名身份」而跳过 link，
+  // 结果新账号替换掉旧 uid，云端备份与买断权益全部对不上。
+  await instance.authStateReady();
   const credential = GoogleAuthProvider.credential(idToken);
   const user = instance.currentUser;
   if (user?.isAnonymous) {
@@ -310,6 +321,7 @@ export async function completeCloudSignInLink(
 ): Promise<void> {
   const instance = cloudAuth();
   if (!instance) throw new Error("cloud_not_configured");
+  await instance.authStateReady();
   const email = (fallbackEmail?.trim() || readStorage(EMAIL_FOR_SIGN_IN_KEY) || "").trim();
   if (!email) throw new Error("email_required");
   const target = emailLinkTarget(url);

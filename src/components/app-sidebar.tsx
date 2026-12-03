@@ -4,6 +4,7 @@ import {
   Settings,
   Info,
   Droplets,
+  MonitorSmartphone,
   Sparkles,
 } from "lucide-react";
 import { usePathname } from "next/navigation";
@@ -34,10 +35,6 @@ import { UpdateDot } from "@/components/ui/update-dot";
  * 之前只在免费桌面版出现，理由是「Pro 版没有可买的东西」。但 Pro 桌面包
  * 同样需要一个地方查看权益状态、重新检查、换账号——把它藏掉之后，用户
  * 只能从「数据与备份」页里那条状态行绕进去，等于没有导航。
- *
- * 注意这里不再单列「同步」：多端同步和云备份同属「账号与同步」，
- * 统一从「数据与备份」页进。同一个功能在 nav 和页面里各占一个入口，
- * 用户会以为是两件事。
  */
 const proEntries: Array<{ titleKey: MessageKey; url: string; icon: typeof Settings }> = [
   {
@@ -62,6 +59,13 @@ const items: Array<{ titleKey: MessageKey; url: string; icon: typeof Settings }>
     titleKey: "settings.nav.history",
     url: "/setting/history/",
     icon: Droplets,
+  },
+  // 跨端接力提醒是主打功能，入口必须一键可达。
+  // /setting/sync 是独立页面，只留这一个导航入口，数据页不再重复挂。
+  {
+    titleKey: "settings.nav.sync",
+    url: "/setting/sync/",
+    icon: MonitorSmartphone,
   },
   ...proEntries,
   {

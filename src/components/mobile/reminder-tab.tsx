@@ -1,6 +1,7 @@
 "use client";
 
-import { BellRing, Settings } from "lucide-react";
+import { useState } from "react";
+import { BellRing, Settings, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -15,6 +16,9 @@ import { track } from "@/lib/analytics";
 import { sendReminderNotification } from "@/utils/notification";
 import { useMobileConfig } from "./config-context";
 import { useNotificationPermission } from "./notification-permission-context";
+import { ProIntroSheet } from "./pro-intro-sheet";
+import { useEntitlement } from "@/hooks/use-entitlement";
+import { isProUnlocked } from "@/lib/entitlement";
 import { NotificationHealthCard } from "./notification-health-card";
 import { ExactAlarmNudge } from "./exact-alarm-nudge";
 import { MobileRow, MobileSection, MobileTimeInput } from "./ui";
@@ -112,6 +116,12 @@ export function ReminderTab() {
   const { t, locale } = useI18n();
   const { alert, general, hydrated, patchAlert, patchGeneral } =
     useMobileConfig();
+  const [proOpen, setProOpen] = useState(false);
+  const { entitlement, loading: entitlementLoading, uncertain } =
+    useEntitlement();
+  // 权益落定前不渲染引导，避免已购用户先看到一次推销再翻成解锁态。
+  const showRelayPro =
+    !entitlementLoading && !uncertain && !isProUnlocked(entitlement);
   // 通知权限由 NotificationPermissionProvider 统一持有：今日 tab 的提示卡和
   // 这里的红字读同一份状态，切回前台也只查一次系统。
   const {
@@ -377,6 +387,28 @@ export function ReminderTab() {
             ) : undefined
           }
         />
+        {showRelayPro && (
+          <button
+            type="button"
+            onClick={() => setProOpen(true)}
+            className="mt-2 flex w-full items-center gap-3 rounded-xl border border-primary/25 bg-primary/5 px-3 py-3 text-left"
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Sparkles className="h-4 w-4" aria-hidden />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium">
+                {t("pro.feature.devices.title")}
+              </span>
+              <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
+                {t("pro.tagline")}
+              </span>
+            </span>
+            <span className="shrink-0 text-xs font-medium text-primary">
+              {t("pro.relay.open")}
+            </span>
+          </button>
+        )}
       </MobileSection>
 
       <MobileSection
@@ -437,6 +469,8 @@ export function ReminderTab() {
           <span className="min-w-0">{t("mobile.reminder.testNotification")}</span>
         </Button>
       </div>
+
+      <ProIntroSheet open={proOpen} onClose={() => setProOpen(false)} />
     </>
   );
 }

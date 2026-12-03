@@ -632,7 +632,8 @@ pub fn open_notification_channel_settings(app: tauri::AppHandle) -> Result<(), S
 }
 
 /// 引导用户打开自启动：原生侧按品牌依次尝试厂商私有自启动页、系统「应用」页，
-/// 都打不开时回退到本应用详情页，保证任何 ROM 上都有可操作的落点。
+/// 都打不开时回退到本应用详情页；ColorOS 家族直接拉起系统「设置」首页
+/// （私有页面会被 ROM 重映射，点了反而找不到），保证任何 ROM 上都有可操作的落点。
 #[tauri::command]
 pub fn open_autostart_settings(app: tauri::AppHandle) -> Result<(), String> {
     native::<Value>(&app, "openAutoStartSettings", json!({})).map(|_| ())

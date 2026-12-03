@@ -59,6 +59,8 @@ export interface ProSyncCardProps {
   variant?: "desktop" | "mobile";
   /** 桌面端已有页面级标题时关闭，避免标题重复。 */
   showTitle?: boolean;
+  /** 移动端没有 /setting/pro 路由，由调用方打开 Pro 介绍面板。 */
+  onUpgrade?: () => void;
 }
 
 /** 统计页传给 Pro 面板的一天；与 DrinkDaySummary 结构兼容。 */
@@ -95,6 +97,8 @@ export interface ProModule {
   getEntitlement(): Promise<Entitlement>;
   /** 订阅权益变化；返回退订函数。 */
   subscribeEntitlement(listener: (entitlement: Entitlement) => void): () => void;
+  /** Google Play 商品价格；免费版、非 Android 或商品未配置时返回 null。 */
+  getBillingPrice(): Promise<string | null>;
   /** 年度统计、热力图与导出；免费版为 null。 */
   readonly StatsPanel: ComponentType<StatsPanelProps> | null;
   /** 购买/恢复买断；免费版为 null。 */

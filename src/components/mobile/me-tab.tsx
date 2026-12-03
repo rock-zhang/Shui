@@ -171,8 +171,12 @@ export function MeTab({
         </section>
 
         {/* 关于与更新沉到最下面：版本、更新与开源信息是低频内容，
-            单独占一层子页反而多两次点击。 */}
+            单独占一层子页反而多两次点击。卡片上方补分组标题，
+            否则卡片里只有项目介绍，看不出这块是「关于」。 */}
         <div className="mt-4">
+          <p className="mb-1.5 px-1 text-xs font-medium text-muted-foreground">
+            {t("mobile.me.about.title")}
+          </p>
           <MeAbout />
         </div>
       </div>
@@ -194,7 +198,12 @@ export function MeTab({
               : "settings.data.account.todayGroup"
           )}
         </p>
-        {SyncCard && <SyncCard variant="mobile" />}
+        {SyncCard && (
+          <SyncCard
+            variant="mobile"
+            onUpgrade={() => setProIntroOpen(true)}
+          />
+        )}
         <p className="mb-1.5 mt-4 px-1 text-xs font-medium text-muted-foreground">
           {t("settings.data.account.backupGroup")}
         </p>

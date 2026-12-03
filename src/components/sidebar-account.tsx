@@ -15,13 +15,14 @@ import { ChevronRight } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { useCloudAccount } from "@/hooks/use-cloud-account";
 import { useEntitlement } from "@/hooks/use-entitlement";
+import { isProUnlocked } from "@/lib/entitlement";
 import { cn } from "@/lib/utils";
 
 export function SidebarAccount() {
   const { t } = useI18n();
   const { ready, account, googleAvailable, googleChecked, configured, busy, failed, signIn } =
     useCloudAccount();
-  const { entitlement, loading: entitlementLoading } = useEntitlement();
+  const { entitlement, loading: entitlementLoading, uncertain } = useEntitlement();
 
   // 没配 Firebase 就没有账号体系，入口不该出现。
   if (!configured) return null;
@@ -69,7 +70,7 @@ export function SidebarAccount() {
   const email = account.email ?? "";
   // Gmail 的本地部分通常能认出人；邮箱缺失时退回首字母占位。
   const initial = (email[0] ?? "?").toUpperCase();
-  const unlocked = entitlement.pro;
+  const unlocked = isProUnlocked(entitlement);
 
   return (
     <Link
@@ -87,15 +88,19 @@ export function SidebarAccount() {
         <span
           className={cn(
             "block text-[11px] leading-4",
-            unlocked
+            unlocked || uncertain
               ? "text-muted-foreground"
               : "text-amber-600 dark:text-amber-500",
             // 权益首帧恒为 free，加载完再刷新。占着位置但不可见，
             // 否则每次启动都会先闪一行琥珀色的「Pro 未解锁」。
+            // 确认不了时不再藏起来，而是明说「暂时无法确认」——留白
+            // 会让用户以为 Pro 功能被删了。
             entitlementLoading && "invisible"
           )}
         >
-          {t(unlocked ? "pro.account.unlocked" : "account.proLocked")}
+          {entitlementLoading || uncertain
+            ? t("pro.uncertain.status")
+            : t(unlocked ? "pro.account.unlocked" : "account.proLocked")}
         </span>
       </span>
       <ChevronRight

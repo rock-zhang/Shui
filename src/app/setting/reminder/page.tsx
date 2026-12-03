@@ -82,8 +82,8 @@ export default function Home() {
     isFullScreen: false,
     fullScreenScope: "all",
     isSound: true,
-    // 旧版本没有这个字段：保持旧行为「完全暂停」，与 Rust 侧读取口径一致。
-    whitelistBehavior: "pause",
+    // 默认「到点仅通知」，与 Rust 侧读取口径一致；只有显式选过「完全暂停」才为 pause。
+    whitelistBehavior: "notify",
   });
   const [generalLoaded, setGeneralLoaded] = useState(false);
   const [notificationStatus, setNotificationStatus] =
@@ -123,9 +123,9 @@ export default function Home() {
       fullScreenScope: (savedGeneral?.fullScreenScope as string) ?? "all",
       // 旧版本没有这个字段：默认开启，与移动端口径一致。
       isSound: savedGeneral?.isSound !== false,
-      // 新用户由 Rust 初始化写入 notify；旧配置缺省时按 pause 兜底。
+      // 默认「到点仅通知」；只有用户显式选过 pause 才按完全暂停处理。
       whitelistBehavior:
-        savedGeneral?.whitelistBehavior === "notify" ? "notify" : "pause",
+        savedGeneral?.whitelistBehavior === "pause" ? "pause" : "notify",
     });
     setGeneralLoaded(true);
 

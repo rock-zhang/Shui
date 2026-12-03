@@ -29,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDrinkData } from "@/hooks/use-drink-data";
+import { useEntitlement } from "@/hooks/use-entitlement";
 import { usePlatform } from "@/hooks/use-platform";
 import { useBackToClose } from "@/hooks/use-back-to-close";
 import { track, trackDrinkRecorded } from "@/lib/analytics";
@@ -55,8 +56,10 @@ import {
   type NextReminderText,
 } from "@/lib/reminder-schedule";
 import { isPauseActive } from "@/lib/pause";
+import { isProUnlocked } from "@/lib/entitlement";
 import { useMobileConfig } from "./config-context";
 import { NotificationNudge } from "./notification-nudge";
+import { ProIntroSheet } from "./pro-intro-sheet";
 import { StreakProtectCard } from "./streak-protect-card";
 import { WidgetGuideNudge } from "./widget-guide-nudge";
 import { MobileEmpty, MobileSection, ProgressRing } from "./ui";
@@ -157,10 +160,13 @@ function NextReminderLine({
   goalReached,
   goal,
   todayTotal,
+  onOpenPro,
 }: {
   goalReached: boolean;
   goal: number;
   todayTotal: number;
+  /** 只在未解锁时传入：电脑负责提醒时顺带解释接力规则。 */
+  onOpenPro?: () => void;
 }) {
   const { t, locale } = useI18n();
   const { alert, general, hydrated, patchGeneral, scheduleRevision } =
@@ -303,6 +309,15 @@ function NextReminderLine({
         {time
           ? t("mobile.today.next.byDesktop", { time })
           : t("mobile.today.next.byDesktopNoTime")}
+        {onOpenPro && (
+          <button
+            type="button"
+            onClick={onOpenPro}
+            className="ml-1.5 font-medium text-primary underline underline-offset-2"
+          >
+            {t("pro.relay.open")}
+          </button>
+        )}
       </p>
     );
   }
@@ -345,6 +360,12 @@ export function TodayTab() {
   const { t, locale } = useI18n();
   const { today, goal, error, streak } = useDrinkData(7);
   const lastStreak = useRef<number | null>(null);
+  const [proOpen, setProOpen] = useState(false);
+  const { entitlement, loading: entitlementLoading, uncertain } =
+    useEntitlement();
+  // 只有未解锁时才在「下一杯由电脑提醒」后挂轻链接；已购用户不该看到推销。
+  const showRelayLink =
+    !entitlementLoading && !uncertain && !isProUnlocked(entitlement);
   const { alert, hydrated, patchAlert } = useMobileConfig();
   const quickAmounts = alert.quickAmounts;
   const [confirmUndo, setConfirmUndo] = useState<string | null>(null);
@@ -819,6 +840,9 @@ export function TodayTab() {
                   goalReached={goalReached}
                   goal={goalValue}
                   todayTotal={today.total}
+                  onOpenPro={
+                    showRelayLink ? () => setProOpen(true) : undefined
+                  }
                 />
               </>
             ) : (
@@ -956,6 +980,7 @@ export function TodayTab() {
           onClose={closeGoalCelebration}
         />
       )}
+      <ProIntroSheet open={proOpen} onClose={() => setProOpen(false)} />
     </>
   );
 }
