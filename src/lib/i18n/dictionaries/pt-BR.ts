@@ -1135,6 +1135,7 @@ export const ptBR = {
   "pro.back": "Voltar",
   "pro.intro.open": "Ver a diferença entre Grátis e Pro",
   "pro.relay.open": "Ver como funciona",
+  "pro.relay.desc": "O computador avisa na mesa e o celular assume ao sair. Um só aparelho responsável, sem aviso duplicado.",
   "pro.tagline": "Lembretes que te acompanham · compra única",
   "pro.subtitle": "O computador avisa na mesa e o celular assume quando você sai. Um toque e o celular cuida dos lembretes por 2 horas. Registros, progresso e ajustes sincronizados. Um único pagamento, sem assinatura. Compre no celular e o Pro para desktop é liberado com a mesma conta Google.",
   "pro.feature.sync.title": "Um copo, um total só",

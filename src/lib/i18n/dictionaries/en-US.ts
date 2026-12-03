@@ -1079,6 +1079,7 @@ export const enUS = {
   "pro.back": "Back",
   "pro.intro.open": "See how Free and Pro differ",
   "pro.relay.open": "See how handoff works",
+  "pro.relay.desc": "Your computer reminds you at your desk; your phone takes over when you leave. One device in charge, no double alerts.",
   "pro.tagline": "Reminders that follow you · buy once",
   "pro.subtitle": "Your computer reminds you at your desk, your phone takes over when you leave. Tap once to borrow reminders for 2 hours. Records, progress and settings stay in sync. Buy once on mobile — desktop Pro unlocks with the same Google account.",
   "pro.feature.sync.title": "One glass, one total",
