@@ -64,6 +64,6 @@ test('bubble left edge never crosses the gutters', () => {
   assert.equal(clampBubbleLeft(0, 500, 390), 16);
 });
 
-test('dismiss limit matches the notification guide', () => {
-  assert.equal(ONBOARDING_DISMISS_LIMIT, 3);
+test('one dismissal stops the tour from auto showing again', () => {
+  assert.equal(ONBOARDING_DISMISS_LIMIT, 1);
 });

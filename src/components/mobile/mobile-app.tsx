@@ -279,7 +279,7 @@ export function MobileApp() {
 
   const finishOnboarding = useCallback((outcome: OnboardingOutcome) => {
     setOnboardingOpen(false);
-    // 只有走完，或连按三次跳过后才放行通知引导；单次跳过留到下次启动。
+    // 走完或跳过（含返回键关闭）后都放行通知引导，不再留到下次启动。
     if (outcome === "completed" || outcome === "limit") {
       setOnboardingCleared(true);
     }
