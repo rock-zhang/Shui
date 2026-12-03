@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { track, trackFunnel } from "@/lib/analytics";
 import { useI18n } from "@/lib/i18n";
-import { DOWNLOAD_URL } from "@/lib/pro-links";
+import { DOWNLOAD_URL, PRO_STORE_URL } from "@/lib/pro-links";
 import {
   createCrossDevice,
   joinCrossDevice,
@@ -133,7 +133,9 @@ export function CrossDeviceCard({
       surface: variant,
       action: isMobile ? "download_desktop" : "download_mobile",
     });
-    void openUrl(DOWNLOAD_URL).catch(() => {});
+    // 桌面端装手机版固定进 Play 商店页；手机端装桌面版只能回官网下载。
+    const target = isMobile ? DOWNLOAD_URL : PRO_STORE_URL;
+    void openUrl(target).catch(() => {});
   };
 
   const errorMessage = (value: string | null): string | null => {

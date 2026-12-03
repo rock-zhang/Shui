@@ -80,3 +80,25 @@ test('expired entitlements stop working even if pro is true', () => {
   });
   assert.equal(entitlement.hasFeature(expired, 'stats.export'), false);
 });
+
+test('isProUnlocked mirrors the hasFeature expiry rule for UI', () => {
+  const base = {
+    pro: true,
+    source: 'play',
+    features: ['stats.export'],
+    verifiedAt: 1,
+  };
+  // 买断：expiresAt 为 null 永久有效。
+  assert.equal(entitlement.isProUnlocked({ ...base, expiresAt: null }), true);
+  assert.equal(
+    entitlement.isProUnlocked({ ...base, expiresAt: Date.now() + 60_000 }),
+    true
+  );
+  // 过期后 UI 文案必须一起变，不能出现「显示已解锁、功能不可用」。
+  assert.equal(
+    entitlement.isProUnlocked({ ...base, expiresAt: Date.now() - 1000 }),
+    false
+  );
+  // 免费权益永远不可用。
+  assert.equal(entitlement.isProUnlocked(entitlement.freeEntitlement()), false);
+});

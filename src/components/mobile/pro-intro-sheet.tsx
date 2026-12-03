@@ -21,8 +21,8 @@ import { proModule } from "@/pro";
 import { MobileSection } from "./ui";
 
 const FEATURES: Array<{ title: MessageKey; desc: MessageKey }> = [
-  { title: "pro.feature.sync.title", desc: "pro.feature.sync.desc" },
   { title: "pro.feature.devices.title", desc: "pro.feature.devices.desc" },
+  { title: "pro.feature.sync.title", desc: "pro.feature.sync.desc" },
   { title: "pro.feature.reminder.title", desc: "pro.feature.reminder.desc" },
 ];
 

@@ -232,18 +232,6 @@ export function NotificationHealthCard() {
   const [loading, setLoading] = useState(true);
   /** 最近一次成功读取的时间戳，运行层里用来确认「到底有没有重读」。 */
   const [readAt, setReadAt] = useState(0);
-  /**
-   * 最近一次「手动刷新」的回执。
-   *
-   * 不能用 readAt 当回执：自动轮询每 2 秒也写它，界面上的时间会一直跳，
-   * 用户根本分不清那一跳是他点的还是轮询撞的。这里只在手动刷新时写一次，
-   * 把「什么时候读的、读到的重要度是多少」固定下来——值没变时至少能证明
-   * 「读了，只是系统返回的还是旧值」。
-   */
-  const [manualRead, setManualRead] = useState<{
-    at: number;
-    importance: number;
-  } | null>(null);
   const alive = useRef(true);
   const watchTimer = useRef<number | null>(null);
   const followUpTimers = useRef<number[]>([]);
@@ -260,19 +248,24 @@ export function NotificationHealthCard() {
     followUpTimers.current = [];
   }, []);
 
-  const read = useCallback(async (): Promise<NotificationHealth | null> => {
-    const [next, snapshot] = await Promise.all([
-      readNotificationHealth(),
-      readDiagnostics(),
-    ]);
-    if (alive.current) {
-      setHealth(next);
-      setDiag(snapshot);
-      setReadAt(Date.now());
-      setLoading(false);
-    }
-    return next;
-  }, []);
+  const read = useCallback(
+    async (resync = false): Promise<NotificationHealth | null> => {
+      const [next, snapshot] = await Promise.all([
+        // 只有手动刷新传 resync：先让系统重确认渠道配置，再读一次。
+        // 自动轮询/回前台仍用普通读，避免每 2 秒回写一次系统渠道。
+        readNotificationHealth(resync),
+        readDiagnostics(),
+      ]);
+      if (alive.current) {
+        setHealth(next);
+        setDiag(snapshot);
+        setReadAt(Date.now());
+        setLoading(false);
+      }
+      return next;
+    },
+    []
+  );
 
   /**
    * 从系统设置页返回后短轮询：精确闹钟、电池白名单这类开关的改动不会派发
@@ -621,42 +614,6 @@ export function NotificationHealthCard() {
           >
             {t("mobile.health.goSettings")}
           </Button>
-          {/* 手动刷新兜底：部分 ROM 改完渠道开关后落盘延迟，自动轮询会一直
-              读到旧值（表现为「改了振动但状态不变」）。必须带文字、和「去设置」
-              并排，用户从系统设置回来才找得到；做成行尾小图标等于没做。 */}
-          <Button
-            size="sm"
-            variant="ghost"
-            className="min-h-8 px-2 text-xs text-muted-foreground"
-            disabled={busy !== null}
-            onClick={() => {
-              track("health_item_action", { item: "style", action: "refresh" });
-              setBusy("style-refresh");
-              // 刷新必须给回执。此前只重读、不发任何信号，用户看到三个 chip 没变色
-              // 就无法判断是「读到旧值」还是「压根没读」，只能反复点。
-              void read()
-                .then((next) => {
-                  if (next) {
-                    setManualRead({
-                      at: Date.now(),
-                      importance: next.channelImportance,
-                    });
-                  } else {
-                    toast.error(t("mobile.health.style.refreshFailed"));
-                  }
-                })
-                .finally(() => setBusy(null));
-            }}
-          >
-            <RefreshCw
-              aria-hidden="true"
-              className={cn(
-                "mr-1 h-3.5 w-3.5",
-                busy === "style-refresh" && "animate-spin"
-              )}
-            />
-            {t("common.refresh")}
-          </Button>
         </div>
       ),
       content: (
@@ -670,17 +627,36 @@ export function NotificationHealthCard() {
                 title={chip.title}
               />
             ))}
+            {/* 刷新紧跟三个状态，纯图标省地方；aria-label 保留可读名称，
+                图标旋转给出进行中的反馈。 */}
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={t("common.refresh")}
+              title={t("common.refresh")}
+              className="!h-[22px] !w-[22px] shrink-0 !p-0 text-muted-foreground"
+              disabled={busy !== null}
+              onClick={() => {
+                track("health_item_action", { item: "style", action: "refresh" });
+                setBusy("style-refresh");
+                void read(true)
+                  .then((next) => {
+                    if (!next) {
+                      toast.error(t("mobile.health.style.refreshFailed"));
+                    }
+                  })
+                  .finally(() => setBusy(null));
+              }}
+            >
+              <RefreshCw
+                aria-hidden="true"
+                className={cn(
+                  "h-3 w-3",
+                  busy === "style-refresh" && "animate-spin"
+                )}
+              />
+            </Button>
           </div>
-          {/* 手动刷新的回执：固定显示「这次读的时间 + 读到的重要度」。
-              值没变时它就是证据——渠道真的还是旧值，不是按钮没生效。 */}
-          {manualRead && (
-            <p className="mt-1 text-[10px] leading-4 tabular-nums text-muted-foreground/80">
-              {t("mobile.health.style.readout", {
-                time: clock(manualRead.at, locale),
-                importance: manualRead.importance,
-              })}
-            </p>
-          )}
           {/* 只有渠道确实丢失/损坏时才给「修复」：横幅、铃声、振动被关
               多半是用户自己关的，重建等于覆盖他的选择，只保留「去设置」。 */}
           {!health.channelExists && (

@@ -175,13 +175,10 @@ export default function About() {
             </svg>
           </div>
           <div className="min-w-0 flex-1">
-            <p className="break-all text-sm text-muted-foreground">
-              hey47_zhang@163.com
+            <p className="text-sm text-muted-foreground">
+              {t("feedback.title")}
             </p>
           </div>
-          <span className="shrink-0 text-[11px] text-muted-foreground">
-            {t("feedback.title")}
-          </span>
         </div>
 
         <div

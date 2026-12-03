@@ -377,14 +377,22 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
     @Suppress("UNUSED_PARAMETER")
     @Command
     fun getNotificationHealth(invoke: Invoke) {
-        val manager = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        // 统一用全新的 Context 取 NotificationManager。旧实现里只有手动刷新（resync）
+        // 换新 Manager，自动轮询仍用 activity 上那个长生命周期对象：部分 ROM 会把
+        // 系统设置页改过的渠道字段缓存住，于是刷新读到了新值，紧接着 2 秒后的轮询
+        // 又用旧对象把旧值写回 state——用户看到的就是「点了刷新也不变」。
+        // 两条路径必须走同一个入口，任一条用旧对象都会把状态打回去。
+        val manager = activity.createDeviceProtectedStorageContext()
+            .getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channelId = ReminderScheduler.channelId(activity)
         val osHasChannels = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-        // 这里是「读状态」，绝不能顺手 createNotificationChannel：buildChannel 带的是
-        // 默认 importance/震动/铃声，国产 ROM（ColorOS 实测）对已存在渠道也会用传入
-        // 参数覆盖用户在系统设置里刚改的震动/声音，导致每次读回的都是默认值——表现
-        // 就是「改了震动回来，体检卡永远不变，连手动刷新都不变」。
-        var channel = if (osHasChannels) manager.getNotificationChannel(channelId) else null
+        // 走渠道列表查询而不是 getNotificationChannel(id)：ROM 对单渠道查询有额外的
+        // 进程内缓存时，列表接口仍会向系统服务重新取一次。两者在 AOSP 上等价。
+        // 这里只读不写，绝不 createNotificationChannel：buildChannel 带的是默认值，
+        // ColorOS 实测对已存在渠道也会覆盖用户刚改的震动/声音。
+        var channel = if (osHasChannels) {
+            manager.notificationChannels.firstOrNull { it.id == channelId }
+        } else null
         // 唯一的例外是渠道**根本不存在**（刚切换「提醒音效」、静音渠道还没建过）：
         // 这时三个 chip 会永久停在告警态，点刷新也永远读不到东西。不存在就没有
         // 可覆盖的用户设置，补建是安全的；ensureChannel 对已存在的渠道直接返回。
@@ -464,8 +472,10 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
      *
      * 厂商的自启动开关应用既读不到也改不了，这里唯一的职责是「带路」。
      * 顺序是：本品牌的私有自启动 / 启动管理页 → 系统「应用」列表 → 本应用详情页。
-     * 私有页面在不同 ROM / 版本上会改名或迁移，标准 action 在 ColorOS 这类
-     * 深度定制 ROM 上也会被重映射，所以逐个尝试、打不开就换下一个，
+     * 唯一例外是 ColorOS 家族：私有 safecenter 页面会被 ROM 重映射，点了经常
+     * 落在错误页面，所以直接拉起系统「设置」首页，让用户在「应用 → 自启动管理」
+     * 里自己找——引导卡上写的就是这条路径。
+     * 私有页面在其他 ROM / 版本上也会改名或迁移，逐个尝试、打不开就换下一个，
      * 保证任何品牌最终都能落到一个可操作的页面，而不是点了没反应。
      */
     @Suppress("UNUSED_PARAMETER")
@@ -489,34 +499,19 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /**
-     * 按品牌给出自启动候选页：厂商私有页在前，系统应用列表在后。
+     * 按品牌给出自启动候选页：厂商私有页在前，系统应用列表在后；
+     * ColorOS 家族例外，直接给系统「设置」首页。
      * 品牌识别只用作「先试哪个」，识别错也只是多试两次，不影响兜底。
      */
     private fun autoStartIntents(): List<Intent> {
         val text = "${Build.MANUFACTURER} ${Build.BRAND}".lowercase()
         val vendorPages = when {
-            // ColorOS / realme UI / OxygenOS：自启动管理在手机管家的私有页面。
+            // ColorOS / realme UI / OxygenOS：不再硬跳手机管家的私有 Activity。
+            // 这些组件名在各版本间频繁迁移，就算 startActivity 成功也会被 ROM
+            // 重映射到别的页面，用户照着引导路径反而找不到。直接进系统「设置」
+            // 首页，和引导卡写的「设置 → 应用 → 自启动管理」保持一致。
             Regex("oppo|realme|oneplus|oplus|coloros").containsMatchIn(text) -> listOf(
-                componentIntent(
-                    "com.coloros.safecenter",
-                    "com.coloros.safecenter.permission.startup.StartupManagerActivity"
-                ),
-                componentIntent(
-                    "com.coloros.safecenter",
-                    "com.coloros.safecenter.startupapp.StartupAppListActivity"
-                ),
-                componentIntent(
-                    "com.oplus.safecenter",
-                    "com.oplus.safecenter.permission.startup.StartupManagerActivity"
-                ),
-                componentIntent(
-                    "com.oplus.safecenter",
-                    "com.oplus.safecenter.startupapp.StartupAppListActivity"
-                ),
-                componentIntent(
-                    "com.oppo.safe",
-                    "com.oppo.safe.permission.startup.StartupManagerActivity"
-                )
+                Intent(Settings.ACTION_SETTINGS)
             )
             // MIUI / HyperOS：手机管家 → 自启动管理。
             Regex("xiaomi|redmi|poco|miui|hyperos").containsMatchIn(text) -> listOf(
@@ -623,8 +618,10 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
         // 通知权限 + 渠道是否被关
         payload.put("notificationsEnabled",
             androidx.core.app.NotificationManagerCompat.from(activity).areNotificationsEnabled())
+        // 与 getNotificationHealth 用同一条渠道：关掉「提醒音效」后生效的是静音
+        // 渠道，硬编码 CHANNEL_ID 会让运行详情里的重要度和体检卡对不上。
         val channel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm?.getNotificationChannel(ReminderScheduler.CHANNEL_ID)
+            nm?.getNotificationChannel(ReminderScheduler.channelId(activity))
         } else null
         payload.put("channelImportance", channel?.importance ?: -1)
         // 上一次「排了却没响」的闹钟时刻，前端据此提示去开后台运行。

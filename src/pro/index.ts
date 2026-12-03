@@ -81,6 +81,11 @@ export const proModule: ProModule = {
     return () => {};
   },
 
+  async getBillingPrice() {
+    // 免费版没有 Play 内购，永远回退到不带价格的文案。
+    return null;
+  },
+
   StatsPanel: null,
   PurchaseCard: null,
 
