@@ -1,7 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { BellRing, Settings, Sparkles } from "lucide-react";
+import {
+  ArrowRight,
+  BellRing,
+  Laptop,
+  Settings,
+  Smartphone,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -387,29 +393,37 @@ export function ReminderTab() {
             ) : undefined
           }
         />
-        {showRelayPro && (
-          <button
-            type="button"
-            onClick={() => setProOpen(true)}
-            className="mt-2 flex w-full items-center gap-3 rounded-xl border border-primary/25 bg-primary/5 px-3 py-3 text-left"
-          >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <Sparkles className="h-4 w-4" aria-hidden />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-medium">
-                {t("pro.feature.devices.title")}
-              </span>
-              <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
-                {t("pro.tagline")}
-              </span>
-            </span>
-            <span className="shrink-0 text-xs font-medium text-primary">
-              {t("pro.relay.open")}
-            </span>
-          </button>
-        )}
       </MobileSection>
+
+      {showRelayPro && (
+        <button
+          type="button"
+          onClick={() => setProOpen(true)}
+          className="mb-3 block w-full rounded-2xl border border-sky-500/30 bg-gradient-to-br from-sky-500/10 via-sky-500/5 to-indigo-500/10 p-4 text-left shadow-sm transition-colors active:bg-sky-500/15 dark:border-sky-400/25 dark:from-sky-400/10 dark:to-indigo-400/10"
+        >
+          <span className="flex items-center gap-2" aria-hidden>
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-sky-500/20 bg-card">
+              <Laptop className="h-4 w-4 text-indigo-500 dark:text-indigo-400" />
+            </span>
+            <span className="relative h-px flex-1 border-t border-dashed border-sky-500/50">
+              <span className="absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-sky-500" />
+            </span>
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-sky-500/20 bg-card">
+              <Smartphone className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
+            </span>
+          </span>
+          <span className="mt-2.5 block text-sm font-semibold">
+            {t("pro.feature.devices.title")}
+          </span>
+          <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
+            {t("pro.relay.desc")}
+          </span>
+          <span className="mt-3 flex min-h-10 items-center justify-center gap-1 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 text-[13px] font-semibold text-white shadow-md shadow-sky-500/20">
+            {t("pro.relay.open")}
+            <ArrowRight className="h-4 w-4" aria-hidden />
+          </span>
+        </button>
+      )}
 
       <MobileSection
         title={t("mobile.reminder.quiet.title")}

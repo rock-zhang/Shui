@@ -1007,6 +1007,7 @@ export const zhTW = {
   "pro.back": "返回",
   "pro.intro.open": "看看免費版和 Pro 的差別",
   "pro.relay.open": "瞭解接力提醒",
+  "pro.relay.desc": "電腦前由電腦提醒，離開後手機接手，一台負責不重複。",
   "pro.tagline": "電腦手機接力提醒，一次買斷",
   "pro.subtitle": "在電腦前由電腦響，離開自動交給手機；想臨時接管點一下，2 小時後自動切回。記錄、進度與設定兩邊同步，一次購買不再續費。手機端購買後，桌面端同帳號自動解鎖 Pro。",
   "pro.feature.sync.title": "記一杯，兩邊都有帳",

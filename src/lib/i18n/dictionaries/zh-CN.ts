@@ -1010,6 +1010,7 @@ export const zhCN = {
   "pro.back": "返回",
   "pro.intro.open": "看看免费版和 Pro 的差别",
   "pro.relay.open": "了解接力提醒",
+  "pro.relay.desc": "电脑前由电脑提醒，离开后手机接手，一台负责不重复。",
   "pro.tagline": "电脑手机接力提醒，一次买断",
   "pro.subtitle":
     "在电脑前电脑响，离开自动交给手机；想临时接管就点一下，2 小时后自动切回。记录、进度和设置两边同步，一次买断不再续费；手机端购买，桌面端同账号自动解锁 Pro。",

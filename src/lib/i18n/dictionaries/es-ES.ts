@@ -1121,6 +1121,7 @@ export const esES = {
   "pro.back": "Volver",
   "pro.intro.open": "Ver la diferencia entre Gratis y Pro",
   "pro.relay.open": "Ver el relevo",
+  "pro.relay.desc": "El ordenador avisa en la mesa y el teléfono toma el relevo al salir. Un solo dispositivo a cargo, sin avisos duplicados.",
   "pro.tagline": "Avisos que te siguen · compra única",
   "pro.subtitle": "El ordenador avisa en la mesa y el teléfono toma el relevo al salir. Un toque y el teléfono se encarga 2 horas. Registros, progreso y ajustes sincronizados. Un solo pago, sin suscripción. Compra en el móvil y Pro para escritorio se activa con la misma cuenta de Google.",
   "pro.feature.sync.title": "Un vaso, un solo total",

@@ -1079,6 +1079,7 @@ export const frFR = {
   "pro.back": "Retour",
   "pro.intro.open": "Voir la différence entre Gratuit et Pro",
   "pro.relay.open": "Voir le relais",
+  "pro.relay.desc": "L'ordinateur rappelle au bureau, le téléphone prend le relais en déplacement. Un seul appareil responsable, sans doublon.",
   "pro.tagline": "Des rappels qui vous suivent · achat unique",
   "pro.subtitle": "L'ordinateur rappelle au bureau, le téléphone prend le relais quand vous partez. Un appui suffit pour 2 heures de rappel sur le téléphone. Données, progression et réglages restent synchronisés. Un seul achat, sans abonnement. Achetez sur mobile : la version Pro desktop se débloque avec le même compte Google.",
   "pro.feature.sync.title": "Un verre, un seul total",
