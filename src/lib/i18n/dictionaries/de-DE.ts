@@ -1087,6 +1087,7 @@ export const deDE = {
   "pro.back": "Zurück",
   "pro.intro.open": "Unterschied zwischen Gratis und Pro ansehen",
   "pro.relay.open": "Übergabe ansehen",
+  "pro.relay.desc": "Am Schreibtisch erinnert der Computer, unterwegs übernimmt das Handy. Ein Gerät zuständig, keine Doppelalarme.",
   "pro.tagline": "Erinnerungen, die mitwandern · einmal kaufen",
   "pro.subtitle": "Am Schreibtisch erinnert der Computer, unterwegs übernimmt das Handy. Mit einem Tipp übernimmt das Handy 2 Stunden lang. Einträge, Fortschritt und Einstellungen bleiben synchron. Einmal zahlen, kein Abo. Auf dem Handy kaufen – Desktop-Pro wird mit demselben Google-Konto automatisch freigeschaltet.",
   "pro.feature.sync.title": "Ein Glas, ein Gesamtstand",

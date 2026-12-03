@@ -1031,6 +1031,7 @@ export const jaJP = {
   "pro.back": "戻る",
   "pro.intro.open": "無料版と Pro の違いを見る",
   "pro.relay.open": "引き継ぎを見る",
+  "pro.relay.desc": "PC の前では PC が、離れたらスマホが引き継ぎます。担当は 1 台だけ、二重になりません。",
   "pro.tagline": "PC からスマホへ、通知をバトンタッチ。買い切り",
   "pro.subtitle": "PC の前では PC が、離れるとスマホが通知。ワンタップで 2 時間だけスマホに引き継げます。記録・進捗・設定は 2 台で同期。買い切りで追加料金なし。スマホで購入すると、同じ Google アカウントで PC 版 Pro も自動的に解除されます。",
   "pro.feature.sync.title": "一杯が、ひとつの合計に",

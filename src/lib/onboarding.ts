@@ -35,8 +35,8 @@ export const ONBOARDING_SEEN_KEY = "shui:onboarding-seen";
 export const ONBOARDING_SEEN_VERSION = "1";
 
 export const ONBOARDING_DISMISS_KEY = "shui:onboarding-dismiss";
-/** 与通知引导一致：连按三次「跳过」才彻底停止自动弹出。 */
-export const ONBOARDING_DISMISS_LIMIT = 3;
+/** 用户跳过或按返回键关闭一次后，就不再自动弹出。 */
+export const ONBOARDING_DISMISS_LIMIT = 1;
 
 export function readOnboardingSeen(): boolean {
   if (typeof window === "undefined") return false;
