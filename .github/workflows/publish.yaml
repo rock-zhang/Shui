@@ -8,6 +8,15 @@ on:
 
 # This workflow will trigger on each push to the `release` branch to create or update a GitHub release, build your app, and upload the artifacts to the release.
 
+# NEXT_PUBLIC_* 在 next build 时内联进静态产物，必须在 workflow 级注入才能传给
+# tauri-action 的 beforeBuildCommand 子进程；放 step 级会漏，打出来的包里
+# Firebase 配置是空的，免费桌面的「今日同步」会永远显示未配置。
+env:
+  NEXT_PUBLIC_FIREBASE_API_KEY: ${{ vars.NEXT_PUBLIC_FIREBASE_API_KEY }}
+  NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+  NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_PROJECT_ID }}
+  NEXT_PUBLIC_FIREBASE_APP_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_APP_ID }}
+
 jobs:
   create-release:
     runs-on: ubuntu-latest
@@ -206,6 +215,11 @@ jobs:
 
       - name: install frontend dependencies
         run: yarn install # change this to npm, pnpm or bun depending on which one you use.
+
+      # 免费桌面包的「今日同步」也走 Firebase。Variables 漏配时 next build 仍成功，
+      # 但装出来的包里同步卡片永远显示「云端同步未配置」——出包前严格拦住。
+      - name: Verify Firebase build config
+        run: node scripts/check-firebase-env.mjs
 
       # 桌面端 GA4 凭据只保存在 GitHub Actions Secrets 里，构建前写入已被
       # .gitignore 忽略的 src-tauri/ga4.local.json；build.rs 在编译期读取。
