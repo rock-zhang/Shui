@@ -354,7 +354,6 @@ export const ptBR = {
   "mobile.today.otherDrink.amountLabel": "Escolha o tamanho do copo",
   "mobile.today.otherDrink.recorded": "Registrado {amount} ml · {type}",
   "mobile.today.goalToast": "🎉 Meta do dia alcançada",
-  "mobile.today.goalLine": "Faltam {remaining} ml · cerca de {cups} copos",
   "mobile.today.saveUnconfirmed":
     "Salvamento não confirmado. Toque no mesmo botão de novo (não conta duas vezes).",
   "mobile.today.undoSuccess": "Registro desfeito",

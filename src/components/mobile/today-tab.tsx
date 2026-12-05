@@ -34,7 +34,8 @@ import { usePlatform } from "@/hooks/use-platform";
 import { useBackToClose } from "@/hooks/use-back-to-close";
 import { track, trackDrinkRecorded } from "@/lib/analytics";
 import { getLocalDateKey } from "@/lib/drink-history";
-import { PRO_STALE_AFTER_MS } from "@/lib/pro-contract";
+import { platformLabel, PRO_STALE_AFTER_MS } from "@/lib/pro-contract";
+import { usePeerDevice } from "@/cross-device/use-peer-device";
 import { proModule } from "@/pro";
 import { ackStreak, getStreak } from "@/lib/streak";
 import { GoalCelebration } from "@/components/goal-celebration";
@@ -185,9 +186,7 @@ function NextReminderLine({
   useEffect(() => {
     const unsubscribe = proModule.subscribe((state) => {
       const peer = state.devices.find((device) => !device.isSelf);
-      const peerOwns = Boolean(
-        state.room && state.room.members.length >= 2 && !state.isPrimary
-      );
+      const peerOwns = Boolean(state.paired && !state.isPrimary);
       // 主设备裁决对心跳彻底失联有 45 分钟兜底；在那之前仍按对端负责显示，
       // 但超过 3 次心跳没动静就别再承诺一个不会来的提醒。
       const fresh =
@@ -688,25 +687,11 @@ export function TodayTab() {
 
       <MobileSection className="pt-5">
         <ProgressRing total={today.total} goal={goal || today.goal} />
-        {goalValue > 0 && !goalReached && (
-          <p className="mt-3 text-center text-xs text-muted-foreground">
-            {t("mobile.today.goalLine", {
-              remaining: Math.max(0, goalValue - today.total),
-              cups: Math.max(
-                1,
-                Math.ceil((goalValue - today.total) / (quickAmounts[0] || 200))
-              ),
-            })}
-          </p>
-        )}
         {remoteAmount > 0 && (
           <p className="mt-1 text-center text-[11px] text-muted-foreground">
             {t("mobile.today.remoteAmount", { amount: remoteAmount })}
           </p>
         )}
-        <p className="mt-4 text-center text-xs leading-5 text-muted-foreground">
-          {t("mobile.today.tip")}
-        </p>
       </MobileSection>
 
       <div className="relative mb-3">
@@ -1217,6 +1202,11 @@ function TodayDetailList({
   t: Translate;
   locale: ReturnType<typeof useI18n>["locale"];
 }) {
+  const peer = usePeerDevice();
+  // 明细里标注对端来源：优先用系统名（macOS / Windows / Android…），
+  // 对端还没上报 presence 时退回「另一台设备」。
+  const remoteLabel =
+    (peer && platformLabel(peer.platform)) || t("common.details.remoteDevice");
   return (
     <ul className="space-y-2">
       {entries.map((entry, index) => {
@@ -1233,19 +1223,23 @@ function TodayDetailList({
               <span className="block truncate text-sm tabular-nums">
                 {formatTimeLabel(entry.timestamp, t("common.details.unknownTime"), locale)}
               </span>
-              <span className="block text-[11px] text-muted-foreground">
-                {t(DRINK_TYPE_LABEL_KEYS[entry.type])}
+              <span className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
+                <span className="truncate">
+                  {t(DRINK_TYPE_LABEL_KEYS[entry.type])}
+                </span>
+                {entry.remote && (
+                  <>
+                    <span aria-hidden className="shrink-0 opacity-60">·</span>
+                    {/* 对端记录只能看：撤销要回到记下它的那台设备，这里只标来源。 */}
+                    <span className="truncate">{remoteLabel}</span>
+                  </>
+                )}
               </span>
             </span>
             <span className="text-sm font-semibold tabular-nums text-primary">
               {entry.amount} ml
             </span>
-            {entry.remote ? (
-              // 对端记录只能看：撤销要回到记下它的那台设备，否则本地没有这笔可撤销。
-              <span className="w-full text-right text-[11px] text-muted-foreground">
-                {t("common.details.remoteOnly")}
-              </span>
-            ) : (
+            {!entry.remote &&
               entry.requestId &&
               (confirmUndo === entry.requestId ? (
                 <span className="flex w-full items-center justify-end gap-1 pt-1">
@@ -1274,8 +1268,7 @@ function TodayDetailList({
                 >
                   <Undo2 className="h-4 w-4" />
                 </Button>
-              ))
-            )}
+              ))}
           </li>
         );
       })}

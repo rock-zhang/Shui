@@ -326,7 +326,6 @@ export const koKR = {
   "mobile.today.otherDrink.amountLabel": "컵 용량 선택",
   "mobile.today.otherDrink.recorded": "{amount} ml · {type} 기록했어요",
   "mobile.today.goalToast": "🎉 오늘 목표를 달성했어요",
-  "mobile.today.goalLine": "{remaining}ml 남음 · 약 {cups}잔",
   "mobile.today.saveUnconfirmed": "저장이 확인되지 않았어요. 같은 버튼을 한 번 더 눌러 주세요 (두 번 합산되지 않아요)",
   "mobile.today.undoSuccess": "이 기록을 되돌렸어요",
   "mobile.today.undoFailed": "되돌리기가 확인되지 않았어요. 다시 시도해 주세요 (여러 번 눌러도 두 번 차감되지 않아요)",

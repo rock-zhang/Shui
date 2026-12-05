@@ -348,7 +348,6 @@ export const enUS = {
   "mobile.today.otherDrink.amountLabel": "Choose a cup size",
   "mobile.today.otherDrink.recorded": "Logged {amount} ml · {type}",
   "mobile.today.goalToast": "🎉 Daily goal reached",
-  "mobile.today.goalLine": "{remaining} ml to go · about {cups} cups",
   "mobile.today.saveUnconfirmed":
     "Save not confirmed. Tap the same button again (it will not double count).",
   "mobile.today.undoSuccess": "Entry undone",
