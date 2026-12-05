@@ -36,6 +36,8 @@ import kotlin.reflect.KClass
  * 设计约束与通知栏记水完全同源：
  * - 数据只读 [ReminderScheduler]（store 落盘文件 + pending 队列 + 排期），
  *   与通知进度、App 内今日页共用同一套口径，不引入第二份缓存；
+ * - 跨端配对后，展示总量额外加上 Web 层写入的 `cross_device_today_store.json`
+ *   （另一台设备今天的水量）；通知进度与达标通知不受影响；
  * - 「下一杯」直接展示 [ReminderScheduler.nextReminderAt] 的绝对时间，
  *   小组件不自己算提醒时间；也不显示「还差 N 分钟」这种会随静态刷新过期的文案；
  * - 按钮记水走 [ReminderScheduler.appendPendingDrink]，由 Rust drain 线程回灌
@@ -45,6 +47,7 @@ import kotlin.reflect.KClass
  * - App 内记水 / 撤销 / 回灌 → Rust `reanchor_after_drink` → updateWidget 命令；
  * - 通知 Action 记水 → ReminderReceiver → updateAll；
  * - Widget 自己记水 → Provider.onReceive → updateAll；
+ * - 跨端同步收到对端水量 → Web 层写缓存后调 `refresh_widget` → updateWidget；
  * - 配置变更（目标 / 杯量）→ ReminderPlugin.saveConfig / schedule → updateAll；
  * - 闹钟触发、App 冷启动 → 顺带 updateAll（跨天纠正 + 兜底）；
  * - updatePeriodMillis 30 分钟由系统兜底唤醒（跨天最坏 30 分钟内归零）。
@@ -175,7 +178,8 @@ internal object WidgetViews {
     }
 
     private fun snapshot(context: Context): Snapshot {
-        val total = ReminderScheduler.todayAmount(context)
+        // 跨端配对后按两端合计展示；通知进度与达标通知仍用本机账本。
+        val total = ReminderScheduler.todayAmountWithRemote(context)
         val goal = ReminderScheduler.goalAmount(context)
         // 只有「暂停提醒」才是暂停态：系统通知开关关闭不影响今日进度展示。
         val state = when {

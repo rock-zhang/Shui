@@ -6,6 +6,8 @@ export interface DrinkEntry {
   timestamp: string;
   /** 饮品类型；旧记录没有该字段，归一化后一律为 water。 */
   type: DrinkType;
+  /** 跨端同步补进来的对端记录：仅用于展示，不写回本地账本。 */
+  remote?: boolean;
 }
 
 export interface DrinkDayRecord {
@@ -62,9 +64,19 @@ export function normalizeDrinkDay(
           amount: Number(entry.amount),
           timestamp: entry.timestamp,
           type: normalizeDrinkType(entry.type),
+          ...(entry.remote === true ? { remote: true } : {}),
         }))
       : [],
   };
+}
+
+/** 读出记录里的撤销墓碑；只有原始存储值才带这个字段。 */
+export function readRevokedRequestIds(value: DrinkHistoryValue): string[] {
+  if (!value || typeof value !== "object") return [];
+  const raw = (value as { revokedRequestIds?: unknown }).revokedRequestIds;
+  return Array.isArray(raw)
+    ? raw.filter((id): id is string => typeof id === "string")
+    : [];
 }
 
 export interface DrinkReceipt {

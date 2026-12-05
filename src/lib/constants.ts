@@ -4,6 +4,8 @@ export const STORE_NAME = {
   drink_history: "drink_history_store.json",
   // 多端同步的配对信息（房间快照）：落盘后重启才能自动恢复同步。
   sync: "sync_store.json",
+  // 对端今日水量的轻量缓存：桌面小窗、菜单栏进度环在独立窗口里读取。
+  crossDevice: "cross_device_today_store.json",
   // Play 买断权益缓存：离线时也能保持已购状态。
   entitlement: "entitlement_store.json",
   // 云备份开关与上次备份时间：本机元数据，不参与云快照。

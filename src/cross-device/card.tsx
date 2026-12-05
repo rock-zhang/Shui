@@ -15,7 +15,7 @@ import {
   type ReactNode,
 } from "react";
 import Link from "next/link";
-import { Download, MonitorSmartphone } from "lucide-react";
+import { Download, Monitor, MonitorSmartphone, Smartphone } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,6 +27,7 @@ import {
   joinCrossDevice,
   refreshCrossDeviceCode,
   removeCrossDeviceDevice,
+  restoreCrossDevice,
   unbindCrossDevice,
 } from "./actions";
 import { getCrossDeviceState, subscribeCrossDevice } from "./state";
@@ -77,6 +78,9 @@ export function CrossDeviceCard({
     getCrossDeviceState
   );
   const isMobile = variant === "mobile";
+  // 本机在免费同步里的席位角色：桌面占 desktop 席、手机占 mobile 席，
+  // 配对时必须显式传给会话，写错席位会被 Firestore 规则当成「同类第二台」拒绝。
+  const role: CrossDeviceRole = isMobile ? "mobile" : "desktop";
   const configured = isCrossDeviceConfigured();
   const [busy, setBusy] = useState<Busy>(null);
   const [joinOpen, setJoinOpen] = useState(false);
@@ -85,6 +89,12 @@ export function CrossDeviceCard({
   const [confirmUnbind, setConfirmUnbind] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<string | null>(null);
   const viewedRef = useRef(false);
+
+  // 进入同步卡片时再恢复一次：冷启动恢复可能早于本页挂载，也可能因断网失败。
+  // 未配对时只读本地落盘，不会产生任何网络请求。
+  useEffect(() => {
+    void restoreCrossDevice(role);
+  }, [role]);
 
   // 等 restore 完成后再上报曝光，避免已有配对被记成「未配对」。
   useEffect(() => {
@@ -175,13 +185,17 @@ export function CrossDeviceCard({
     return fallback || t("sync.title");
   };
 
-  const deviceLine = (device: CrossDeviceDevice) => {
-    const name = roleLabel(
+  const deviceName = (device: CrossDeviceDevice) =>
+    roleLabel(
       device.role,
       device.platform ? device.platform.toUpperCase() : ""
     );
-    return device.isSelf ? `${name} · ${t("crossDevice.thisDevice")}` : name;
-  };
+  const deviceStatus = (device: CrossDeviceDevice) =>
+    device.online ? t("sync.deviceActive") : t("sync.state.offline");
+  const isPhoneDevice = (device: CrossDeviceDevice) =>
+    device.role === "mobile" ||
+    device.platform === "ios" ||
+    device.platform === "android";
 
   const today = state.today;
   // 两台设备今天都记过水，却各算各的——这是 Pro「自动去重」最强的购买动机。
@@ -245,7 +259,7 @@ export function CrossDeviceCard({
               disabled={busy !== null}
               onClick={() =>
                 void run("create", async () => {
-                  await createCrossDevice();
+                  await createCrossDevice(role);
                 })
               }
             >
@@ -269,7 +283,7 @@ export function CrossDeviceCard({
                   disabled={!code || busy !== null}
                   onClick={() =>
                     void run("join", async () => {
-                      await joinCrossDevice(code);
+                      await joinCrossDevice(code, role);
                       setCode("");
                       setJoinOpen(false);
                     })
@@ -310,6 +324,20 @@ export function CrossDeviceCard({
                 {t("pro.title")}
               </Link>
             ) : null}
+          </div>
+
+          {/* 先让人愿意配对：这里只预告接力，不放升级按钮，主操作仍是创建同步。 */}
+          <div className="mt-3 flex items-start gap-2 rounded-lg border border-sky-500/25 bg-sky-500/5 px-3 py-2">
+            <MonitorSmartphone
+              className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400"
+              aria-hidden
+            />
+            <p className="min-w-0 text-[11px] leading-4 text-muted-foreground">
+              {t("crossDevice.relayHint")}
+            </p>
+            <span className="shrink-0 rounded-full bg-gradient-to-r from-sky-500 to-indigo-500 px-1.5 py-0.5 text-[9px] font-semibold leading-3 text-white">
+              Pro
+            </span>
           </div>
         </div>
       ) : state.room.members.length < 2 ? (
@@ -405,7 +433,11 @@ export function CrossDeviceCard({
           </div>
 
           {bothLoggedToday ? (
-            <div className="mt-2 rounded-lg border border-primary/20 bg-primary/5 p-3">
+            <div className="relative mt-2 overflow-hidden rounded-lg border border-border/70 bg-card py-3 pl-4 pr-3">
+              <span
+                className="absolute inset-y-0 left-0 w-[3px] bg-gradient-to-b from-sky-500 to-indigo-500"
+                aria-hidden
+              />
               <p className="text-xs leading-5 text-muted-foreground">
                 {t("crossDevice.dedupeHint")}
               </p>
@@ -417,74 +449,92 @@ export function CrossDeviceCard({
                     channel: "play",
                   })
                 }
-                className="mt-1 inline-flex text-xs font-medium text-primary underline underline-offset-2"
+                className="mt-1 inline-flex text-xs font-medium text-sky-600 hover:underline dark:text-sky-400"
               >
                 {t("crossDevice.dedupeHintCta")}
               </Link>
             </div>
           ) : null}
 
-          <ul className="mt-2 flex flex-col gap-1">
-            {state.devices.map((device) => (
-              <li
+          <div className="mt-2 rounded-lg border px-3">
+            {state.devices.map((device, index) => (
+              <div
                 key={device.uid}
-                className="flex items-center gap-2 text-xs text-muted-foreground"
+                className={`flex items-center gap-2.5 py-2.5 ${
+                  index > 0 ? "border-t border-border/60" : ""
+                }`}
               >
-                <span
-                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                    device.online ? "bg-primary" : "bg-muted-foreground/40"
-                  }`}
-                  aria-hidden
-                />
-                <span className="truncate text-foreground/80">
-                  {deviceLine(device)}
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                  {isPhoneDevice(device) ? (
+                    <Smartphone className="h-3.5 w-3.5" aria-hidden />
+                  ) : (
+                    <Monitor className="h-3.5 w-3.5" aria-hidden />
+                  )}
                 </span>
-                {!device.online ? (
-                  <span className="ml-auto shrink-0">
-                    {t("sync.state.offline")}
-                  </span>
-                ) : (
-                  <span className="ml-auto" />
-                )}
-                {!device.isSelf && removeTarget === device.uid ? (
-                  <span className="flex shrink-0 items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13px] font-medium leading-tight">
+                    {deviceName(device)}
+                  </p>
+                  <p className="mt-0.5 flex items-center gap-1 text-[11px] leading-tight text-muted-foreground">
+                    <span
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                        device.online
+                          ? "bg-emerald-500"
+                          : "bg-muted-foreground/40"
+                      }`}
+                      aria-hidden
+                    />
+                    <span className="truncate">
+                      {device.isSelf
+                        ? `${t("crossDevice.thisDevice")} · ${deviceStatus(device)}`
+                        : deviceStatus(device)}
+                    </span>
+                  </p>
+                </div>
+                {!device.isSelf ? (
+                  removeTarget === device.uid ? (
+                    <span className="flex shrink-0 items-center gap-2 text-[11px]">
+                      <button
+                        type="button"
+                        className="text-destructive"
+                        disabled={busy !== null}
+                        onClick={() =>
+                          void run("unbind", async () => {
+                            await removeCrossDeviceDevice(device.uid);
+                            setRemoveTarget(null);
+                          })
+                        }
+                      >
+                        {t("crossDevice.confirmRemove")}
+                      </button>
+                      <button
+                        type="button"
+                        className="text-muted-foreground"
+                        onClick={() => setRemoveTarget(null)}
+                      >
+                        {t("common.cancel")}
+                      </button>
+                    </span>
+                  ) : (
                     <button
                       type="button"
-                      className="text-destructive"
-                      disabled={busy !== null}
-                      onClick={() =>
-                        void run("unbind", async () => {
-                          await removeCrossDeviceDevice(device.uid);
-                          setRemoveTarget(null);
-                        })
-                      }
+                      className="shrink-0 text-[11px] text-muted-foreground underline underline-offset-2"
+                      onClick={() => setRemoveTarget(device.uid)}
                     >
-                      {t("crossDevice.confirmRemove")}
+                      {t("crossDevice.remove")}
                     </button>
-                    <button
-                      type="button"
-                      className="text-muted-foreground"
-                      onClick={() => setRemoveTarget(null)}
-                    >
-                      {t("common.cancel")}
-                    </button>
-                  </span>
-                ) : !device.isSelf ? (
-                  <button
-                    type="button"
-                    className="shrink-0 text-muted-foreground underline underline-offset-2"
-                    onClick={() => setRemoveTarget(device.uid)}
-                  >
-                    {t("crossDevice.remove")}
-                  </button>
+                  )
                 ) : null}
-              </li>
+              </div>
             ))}
-          </ul>
+          </div>
 
-          <p className="mt-2 text-[11px] leading-4 text-muted-foreground">
-            {t("crossDevice.freeNote")}
-          </p>
+          {/* Pro 包里这段说明被合并进下方升级卡；免费包没有升级卡时留作兜底。 */}
+          {!upgradeSlot ? (
+            <p className="mt-2 text-[11px] leading-4 text-muted-foreground">
+              {t("crossDevice.freeNote")}
+            </p>
+          ) : null}
 
           {confirmUnbind ? (
             <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -529,14 +579,7 @@ export function CrossDeviceCard({
                   <Download className="h-3 w-3" aria-hidden />
                   {t("crossDevice.installDesktop")}
                 </button>
-              ) : (
-                <Link
-                  href="/setting/pro/"
-                  className="text-xs text-muted-foreground underline underline-offset-2"
-                >
-                  {t("pro.title")}
-                </Link>
-              )}
+              ) : null}
             </div>
           )}
         </div>
@@ -546,7 +589,8 @@ export function CrossDeviceCard({
         <p className="mt-2 text-xs text-destructive">{shownError}</p>
       ) : null}
 
-      {upgradeSlot ? (
+      {/* 升级引导只在配对完成后出现：同步还没建起来就先推销，会打断「先配对」。 */}
+      {upgradeSlot && state.room && state.room.members.length >= 2 ? (
         <div className="mt-3 border-t border-border/60 pt-3">{upgradeSlot}</div>
       ) : null}
     </div>

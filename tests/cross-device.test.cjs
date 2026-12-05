@@ -72,6 +72,7 @@ test("今日合计按 requestId 去重，并区分本地与对端", () => {
     localAmount: 200,
     remoteAmount: 300,
     goal: 2000,
+    remoteEntries: [entry("b", 300)],
   });
 });
 
@@ -108,4 +109,66 @@ test("没有云端数据时使用本地记录，目标可回退到对端", () =>
     remote([], [], 2200)
   );
   assert.equal(remoteGoal.goal, 2200);
+});
+
+function localDay(entries, total = null) {
+  const sum = entries.reduce((acc, item) => acc + item.amount, 0);
+  return { schemaVersion: 1, total: total ?? sum, goal: 2000, entries };
+}
+
+test("对端记录并进今日明细时打上远端标记并保持时间升序", () => {
+  const local = localDay([
+    { requestId: "a", amount: 200, timestamp: "2026-01-01T08:00:00.000Z", type: "water" },
+  ]);
+  const merged = aggregate.mergeRemoteEntries(
+    local,
+    [
+      { requestId: "c", amount: 150, timestamp: "2026-01-01T09:00:00.000Z", type: "tea" },
+      { requestId: "b", amount: 300, timestamp: "2026-01-01T07:00:00.000Z", type: "coffee" },
+    ],
+    []
+  );
+  assert.equal(merged.total, 650);
+  assert.equal(merged.remoteAmount, 450);
+  assert.deepEqual(
+    merged.entries.map((item) => [item.requestId, item.remote === true]),
+    [["b", true], ["a", false], ["c", true]]
+  );
+});
+
+test("本地已有的 requestId 不会被对端重复计算", () => {
+  const local = localDay([
+    { requestId: "a", amount: 200, timestamp: "2026-01-01T08:00:00.000Z", type: "water" },
+  ]);
+  const merged = aggregate.mergeRemoteEntries(
+    local,
+    [{ requestId: "a", amount: 200, timestamp: "2026-01-01T08:00:00.000Z", type: "water" }],
+    []
+  );
+  assert.equal(merged.total, 200);
+  assert.equal(merged.remoteAmount, 0);
+  assert.equal(merged.entries.length, 1);
+});
+
+test("本地刚撤销、云端还没更新时不会把该笔当成对端记录显示", () => {
+  const local = localDay([]);
+  const merged = aggregate.mergeRemoteEntries(
+    local,
+    [{ requestId: "a", amount: 200, timestamp: "2026-01-01T08:00:00.000Z", type: "water" }],
+    ["a"]
+  );
+  assert.equal(merged.total, 0);
+  assert.equal(merged.remoteAmount, 0);
+  assert.deepEqual(merged.entries, []);
+});
+
+test("没有逐笔明细的历史水量仍然计入合计", () => {
+  const local = localDay([], 800);
+  const merged = aggregate.mergeRemoteEntries(
+    local,
+    [{ requestId: "b", amount: 300, timestamp: "2026-01-01T07:00:00.000Z", type: "water" }],
+    []
+  );
+  assert.equal(merged.total, 1100);
+  assert.equal(merged.remoteAmount, 300);
 });

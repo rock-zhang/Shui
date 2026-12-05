@@ -109,6 +109,9 @@ pub fn reanchor_after_drink(app: &tauri::AppHandle) -> i64 {
     // 小组件上的进度与通知/今日页同口径，水量变化后由原生一并刷新。
     // 刷新失败（无小组件实例、ROM 异常）不影响记账与排期。
     update_widget(app);
+    // 重锚后「下一次提醒」变了：立刻上报 presence，另一端托盘与设备列表
+    // 不用等 15 分钟心跳才看到新时间。
+    crate::timer::notify_sync_state();
     // 返回重锚后的绝对时间：调用方（record_drink / 通知回灌）可以直接回给前端，
     // 让「预计下一杯」与账本在同一次往返里保持一致。
     next_reminder_at(app)
@@ -130,6 +133,16 @@ pub struct WidgetStatus {
 #[tauri::command]
 pub fn get_widget_status(app: tauri::AppHandle) -> Result<WidgetStatus, String> {
     native::<WidgetStatus>(&app, "widgetStatus", json!({}))
+}
+
+/// 跨端同步拿到对端水量后刷新桌面小组件。
+///
+/// 小组件读的是原生文件（账本 + 跨端缓存），WebView 里更新缓存后不叫醒原生，
+/// 桌面上的数字要等系统 30 分钟兜底刷新才会变。
+#[tauri::command]
+pub fn refresh_widget(app: tauri::AppHandle) -> Result<(), String> {
+    update_widget(&app);
+    Ok(())
 }
 
 pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
@@ -364,12 +377,17 @@ pub fn reset_timer(app: tauri::AppHandle) {
 pub fn pause_timer(app: tauri::AppHandle) {
     IS_RUNNING.store(false, Ordering::SeqCst);
     let _ = native::<Value>(&app, "cancel", json!({}));
+    // 暂停要立刻告诉对端本机已不可用，否则对端继续把提醒让给一台停表的手机，
+    // 结果两端都不响。
+    crate::timer::notify_sync_state();
 }
 
 #[tauri::command]
 pub fn start_timer(app: tauri::AppHandle) {
     IS_RUNNING.store(true, Ordering::SeqCst);
     sync_schedule(&app);
+    // 恢复同样立即上报：非主设备平时不发心跳，不上报会让对端一直抑制本机。
+    crate::timer::notify_sync_state();
 }
 
 /// 提醒页「测试通知」：Android 统一走自定义原生插件。
@@ -716,6 +734,15 @@ pub fn clear_missed_alarm(app: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn open_app_settings(app: tauri::AppHandle) -> Result<(), String> {
     native::<Value>(&app, "openAppSettings", json!({})).map(|_| ())
+}
+
+/// tab 页按系统返回时退到后台，不 finish Activity。
+/// 见 ReminderPlugin.minimizeApp：避免 singleTask 在 finishing 竞态下
+/// 把紧接着的图标冷启动一起关掉。闹钟走 AlarmManager，不受影响。
+#[tauri::command]
+pub fn minimize_app(app: tauri::AppHandle) -> Result<bool, String> {
+    let value = native::<Value>(&app, "minimizeApp", json!({}))?;
+    Ok(value.get("moved").and_then(|v| v.as_bool()).unwrap_or(false))
 }
 
 /// 让状态栏 / 导航栏的底色与图标明暗跟随 App 内主题，而不是只跟随系统

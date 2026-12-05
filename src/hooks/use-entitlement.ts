@@ -1,8 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { proModule } from "@/pro";
 import { setAnalyticsProStatus } from "@/lib/analytics";
+import {
+  currentCloudIdentity,
+  watchCloudIdentity,
+  type CloudIdentity,
+} from "@/lib/firebase/identity";
 import {
   freeEntitlement,
   hasFeature,
@@ -12,6 +17,12 @@ import {
 
 /**
  * 共享页面读取 Pro 权益的唯一 hook。
+ *
+ * 权益必须是**全局唯一状态**：侧边栏底部的账号行、Pro 页、数据页、同步卡
+ * 会同时挂载。若每个组件各自 `getEntitlement()` 并各自订阅，长生命周期的那份
+ * （侧边栏从启动就挂着）可能停在启动时「还没恢复登录」的 free 快照上，而之后
+ * 新挂载的页面重新解析拿到了已购状态——表现为「Pro 页显示已解锁，左下角仍显示
+ * 未解锁」。这里改成模块级 store + 单次订阅，所有调用方读同一份快照。
  *
  * 首帧先给 free（避免 SSR / 冷启动闪 Pro），拿到真实权益后再刷新。
  * 订阅由 Pro 模块负责：桌面 Pro 构建直接返回 build，Android 走
@@ -30,66 +41,128 @@ import {
  */
 const LOADING_TIMEOUT_MS = 8000;
 
-export function useEntitlement() {
-  const [entitlement, setEntitlement] = useState<Entitlement>(() =>
-    freeEntitlement()
-  );
-  const [loading, setLoading] = useState(true);
-  /** 超时仍未拿到真实权益。此时 `entitlement` 还是 free，但不代表用户没买。 */
-  const [uncertain, setUncertain] = useState(false);
-  const [revision, setRevision] = useState(0);
+interface EntitlementSnapshot {
+  entitlement: Entitlement;
+  loading: boolean;
+  uncertain: boolean;
+}
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setUncertain(false);
+const INITIAL: EntitlementSnapshot = {
+  entitlement: freeEntitlement(),
+  loading: true,
+  uncertain: false,
+};
 
+let snapshot: EntitlementSnapshot = INITIAL;
+const listeners = new Set<() => void>();
+/** 停止当前解析 + 订阅；没有消费者时置空。 */
+let stopStore: (() => void) | null = null;
+
+function publish(patch: Partial<EntitlementSnapshot>): void {
+  snapshot = { ...snapshot, ...patch };
+  if (!snapshot.loading) setAnalyticsProStatus(snapshot.entitlement.pro);
+  for (const listener of listeners) listener();
+}
+
+/** 身份用「uid + 是否匿名」区分：匿名账号绑定 Google 后 uid 不变，必须也算切换。 */
+function identityKey(identity: CloudIdentity | null): string {
+  return identity ? `${identity.uid}:${identity.anonymous}` : "none";
+}
+
+function startStore(): void {
+  if (stopStore || typeof window === "undefined") return;
+
+  let active = true;
+  let timeout: number | null = null;
+
+  const clearPendingTimeout = () => {
+    if (timeout === null) return;
+    window.clearTimeout(timeout);
+    timeout = null;
+  };
+
+  // 重新向 Pro 模块要一次权益（首次 / 身份切换 / 手动重试）。
+  const resolve = () => {
+    publish({ loading: true, uncertain: false });
+    clearPendingTimeout();
     // 兜底：网络请求挂死时也要收掉 loading，否则状态条永久空白。
-    const timeout = window.setTimeout(() => {
-      if (cancelled) return;
-      setUncertain(true);
-      setLoading(false);
+    timeout = window.setTimeout(() => {
+      if (!active) return;
+      timeout = null;
+      publish({ uncertain: true, loading: false });
     }, LOADING_TIMEOUT_MS);
 
     void proModule
       .getEntitlement()
       .then((next) => {
-        if (!cancelled) {
-          setEntitlement(next);
-          setUncertain(false);
-        }
+        if (active) publish({ entitlement: next, uncertain: false });
       })
       .catch(() => {
-        if (!cancelled) setEntitlement(freeEntitlement());
+        if (active) publish({ entitlement: freeEntitlement() });
       })
       .finally(() => {
-        if (cancelled) return;
-        window.clearTimeout(timeout);
-        setLoading(false);
+        if (!active) return;
+        clearPendingTimeout();
+        publish({ loading: false });
       });
+  };
 
-    const unsubscribe = proModule.subscribeEntitlement((next) => {
-      if (cancelled) return;
-      // 订阅常常比首读更快（本地缓存直接回填），拿到就解除占位，
-      // 不必等满 8 秒超时。
-      setEntitlement(next);
-      setUncertain(false);
-      setLoading(false);
-    });
+  const unsubscribeEntitlement = proModule.subscribeEntitlement((next) => {
+    if (!active) return;
+    // 订阅常常比首读更快（本地缓存直接回填），拿到就解除占位，
+    // 不必等满 8 秒超时。
+    clearPendingTimeout();
+    publish({ entitlement: next, uncertain: false, loading: false });
+  });
 
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timeout);
-      unsubscribe();
-    };
-  }, [revision]);
+  // 登录 / 退出 / 换号（含匿名绑定 Google，uid 不变）后重新解析，
+  // 避免长期存活的调用方一直停留在上一个身份的结果上。
+  let lastIdentity = identityKey(currentCloudIdentity());
+  const unsubscribeIdentity = watchCloudIdentity((identity) => {
+    if (!active) return;
+    const next = identityKey(identity);
+    if (next === lastIdentity) return;
+    lastIdentity = next;
+    resolve();
+  });
 
-  // 权益解析后同步到埋点，后续事件即可按「是否已购」拆分。
-  useEffect(() => {
-    if (!loading) setAnalyticsProStatus(entitlement.pro);
-  }, [entitlement.pro, loading]);
+  resolve();
 
-  const refresh = useCallback(() => setRevision((value) => value + 1), []);
+  stopStore = () => {
+    active = false;
+    clearPendingTimeout();
+    unsubscribeEntitlement();
+    unsubscribeIdentity();
+    stopStore = null;
+  };
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  startStore();
+  return () => {
+    listeners.delete(listener);
+    // 最后一个消费者离场才断开；重新挂载时 startStore() 会再解析一次。
+    if (listeners.size === 0) stopStore?.();
+  };
+}
+
+const getSnapshot = () => snapshot;
+const getServerSnapshot = () => INITIAL;
+
+export function useEntitlement() {
+  const { entitlement, loading, uncertain } = useSyncExternalStore(
+    subscribe,
+    getSnapshot,
+    getServerSnapshot
+  );
+
+  const refresh = useCallback(() => {
+    // 没有消费者时不必主动拉起一轮解析。
+    if (listeners.size === 0) return;
+    stopStore?.();
+    startStore();
+  }, []);
 
   const allowed = useCallback(
     (feature: ProFeature) => hasFeature(entitlement, feature),

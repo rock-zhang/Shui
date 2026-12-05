@@ -11,19 +11,34 @@
 import { ArrowLeft, Check, Minus, Sparkles } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button } from "@/components/ui/button";
+import { ProRelayArt } from "@/components/pro-relay-art";
 import { useBackToClose } from "@/hooks/use-back-to-close";
 import { useSlideIn } from "@/hooks/use-slide-in";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { hasProCode } from "@/lib/edition";
-import { PRO_COMPARE_ROWS, proCompareKey } from "@/lib/pro-copy";
+import {
+  proCompareKey,
+  type ProCompareRow,
+} from "@/lib/pro-copy";
 import { PRO_STORE_URL } from "@/lib/pro-links";
 import { proModule } from "@/pro";
 import { MobileSection } from "./ui";
 
-const FEATURES: Array<{ title: MessageKey; desc: MessageKey }> = [
-  { title: "pro.feature.devices.title", desc: "pro.feature.devices.desc" },
-  { title: "pro.feature.sync.title", desc: "pro.feature.sync.desc" },
-  { title: "pro.feature.reminder.title", desc: "pro.feature.reminder.desc" },
+/** Pro 专属能力置顶，其余按统计分组；免费已有的配对在表下注明。 */
+const COMPARE_GROUPS: Array<{
+  key: MessageKey;
+  rows: ProCompareRow[];
+  highlight?: boolean;
+}> = [
+  {
+    key: "pro.compare.group.pro",
+    rows: ["ring", "takeover", "records", "settings"],
+    highlight: true,
+  },
+  {
+    key: "pro.compare.group.stats",
+    rows: ["heatmap", "export"],
+  },
 ];
 
 export function ProIntroSheet({
@@ -38,7 +53,7 @@ export function ProIntroSheet({
   const { mounted, style, handleTransitionEnd } = useSlideIn(open);
 
   // 面板铺满全屏，必须吃掉 Android 返回键，否则一次返回就退回桌面。
-  // 挂 mounted 而不是 open，让哨兵在退场动画结束后才回收。
+  // 挂 mounted 而不是 open，退场动画结束后才注销返回键接管。
   useBackToClose(mounted, onClose);
 
   if (!mounted) return null;
@@ -65,14 +80,14 @@ export function ProIntroSheet({
       </header>
 
       <div className="mobile-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3">
-        <div className="mb-3 rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-50 p-4 dark:from-blue-950/40 dark:to-indigo-950/30">
-          <div className="mb-2 flex items-center gap-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <Sparkles className="h-4 w-4" />
-            </span>
-            <span className="text-sm font-semibold">{t("pro.tagline")}</span>
-          </div>
-          <p className="text-xs leading-5 text-muted-foreground">
+        <div className="mb-3 rounded-2xl border border-sky-500/30 bg-gradient-to-br from-sky-500/10 via-sky-500/5 to-indigo-500/10 p-4 dark:border-sky-400/25 dark:from-sky-400/10 dark:to-indigo-400/10">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/25 bg-background/70 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+            <Sparkles className="h-3 w-3 text-sky-500" aria-hidden />
+            {t("pro.buy.once")}
+          </span>
+          <ProRelayArt className="mt-2 h-24" />
+          <p className="mt-2 text-sm font-semibold">{t("pro.tagline")}</p>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
             {t("pro.subtitle")}
           </p>
         </div>
@@ -83,61 +98,70 @@ export function ProIntroSheet({
           </div>
         )}
 
-        <MobileSection>
-          {FEATURES.map((feature) => (
-            <div
-              key={feature.title}
-              className="border-b border-border/50 py-2.5 last:border-0"
-            >
-              <p className="text-sm font-medium">{t(feature.title)}</p>
-              <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-                {t(feature.desc)}
-              </p>
-            </div>
-          ))}
-        </MobileSection>
-
         <MobileSection
           title={t("pro.compare.title")}
           description={t("pro.compare.note")}
         >
-          <div className="space-y-3">
-            {PRO_COMPARE_ROWS.map((row) => (
-              <div
-                key={row}
-                className="rounded-xl border border-border/60 bg-muted/20 p-3"
-              >
-                <p className="text-xs font-medium text-muted-foreground">
-                  {t(proCompareKey(row, "label"))}
+          {COMPARE_GROUPS.map((group) => (
+            <div key={group.key} className="mb-3 last:mb-0">
+              {group.highlight ? (
+                <p className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-sky-500 to-indigo-500 px-2.5 py-0.5 text-[11px] font-medium text-white">
+                  <Sparkles className="h-3 w-3" aria-hidden />
+                  {t(group.key)}
                 </p>
-                <div className="mt-2 flex items-start gap-1.5">
-                  <Minus
-                    className="mt-0.5 h-3 w-3 shrink-0 opacity-50"
-                    aria-hidden
-                  />
-                  <p className="min-w-0 text-xs leading-5 text-muted-foreground">
-                    <span className="font-medium">{t("pro.compare.free")}</span>
-                    {" · "}
-                    {t(proCompareKey(row, "free"))}
-                  </p>
-                </div>
-                <div className="mt-1 flex items-start gap-1.5">
-                  <Check
-                    className="mt-0.5 h-3 w-3 shrink-0 text-primary"
-                    aria-hidden
-                  />
-                  <p className="min-w-0 text-xs leading-5 text-foreground">
-                    <span className="font-medium text-primary">
-                      {t("pro.compare.pro")}
-                    </span>
-                    {" · "}
-                    {t(proCompareKey(row, "pro"))}
-                  </p>
-                </div>
+              ) : (
+                <p className="mb-2 text-[11px] font-medium text-muted-foreground">
+                  {t(group.key)}
+                </p>
+              )}
+              <div className="space-y-2">
+                {group.rows.map((row) => (
+                  <div
+                    key={row}
+                    className="rounded-xl border border-border/60 bg-muted/20 p-3"
+                  >
+                    <p className="text-xs font-medium text-muted-foreground">
+                      {t(proCompareKey(row, "label"))}
+                    </p>
+                    <div className="mt-2 flex items-start gap-1.5">
+                      <Minus
+                        className="mt-0.5 h-3 w-3 shrink-0 opacity-50"
+                        aria-hidden
+                      />
+                      <p className="min-w-0 text-xs leading-5 text-muted-foreground">
+                        <span className="font-medium">
+                          {t("pro.compare.free")}
+                        </span>
+                        {" · "}
+                        {t(proCompareKey(row, "free"))}
+                      </p>
+                    </div>
+                    <div className="mt-1 flex items-start gap-1.5">
+                      <Check
+                        className="mt-0.5 h-3 w-3 shrink-0 text-primary"
+                        aria-hidden
+                      />
+                      <p className="min-w-0 text-xs leading-5 text-foreground">
+                        <span className="font-medium text-primary">
+                          {t("pro.compare.pro")}
+                        </span>
+                        {" · "}
+                        {t(proCompareKey(row, "pro"))}
+                      </p>
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-          <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
+            </div>
+          ))}
+          <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-5 text-muted-foreground">
+            <Check
+              className="mt-1 h-3 w-3 shrink-0 text-primary"
+              aria-hidden
+            />
+            <span>{t("pro.compare.freeIncludes")}</span>
+          </p>
+          <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
             {t("pro.compare.keepLocal")}
           </p>
         </MobileSection>

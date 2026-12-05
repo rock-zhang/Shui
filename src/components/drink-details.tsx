@@ -58,7 +58,10 @@ export function DrinkDetails({ entries, goal, onChanged }: {
           {untracked > 0 && <p className="my-2 text-xs text-muted-foreground">{t("common.details.untracked", { amount: untracked })}</p>}
           {[...day.entries].reverse().map((entry, index) => <div key={entry.requestId ?? index} className="flex items-center justify-between gap-2 border-b py-2 text-sm">
             <span>{formatTimeLabel(entry.timestamp, t("common.details.unknownTime"), locale)} · {t(DRINK_TYPE_LABEL_KEYS[entry.type])} · {entry.amount} ml</span>
-            {entry.requestId ? <div className="flex items-center gap-2">
+            {entry.remote
+              // 对端记录只能在记下它的设备上撤销，本地没有这笔可撤销。
+              ? <span className="text-xs text-muted-foreground">{t("common.details.remoteOnly")}</span>
+              : entry.requestId ? <div className="flex items-center gap-2">
               {confirmation === entry.requestId ? <>
                 <span className="text-xs">{t("common.details.confirmUndo")}</span>
                 <Button size="sm" variant="destructive" disabled={pending !== null} onClick={() => undo(day.date, entry.requestId!)}>{pending === entry.requestId ? t("common.details.undoing") : t("common.details.confirm")}</Button>

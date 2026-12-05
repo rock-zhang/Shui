@@ -52,10 +52,61 @@ const INITIAL: Snapshot = {
   errorDetail: null,
 };
 
+/**
+ * 上次确认过的真账号。Firebase 恢复持久化身份要走 SDK 初始化 + 异步回调，
+ * 已登录用户再次打开 App 会先看到「处理中」；先用本地缓存按已登录渲染，
+ * 回调到达后再用真实身份校准。只存展示所需字段，不存任何 token。
+ */
+const ACCOUNT_CACHE_KEY = "shui:cloud-account";
+
+function readCachedAccount(): CloudIdentity | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(ACCOUNT_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { uid?: unknown; email?: unknown };
+    if (typeof parsed?.uid !== "string" || !parsed.uid) return null;
+    return {
+      uid: parsed.uid,
+      email: typeof parsed.email === "string" ? parsed.email : null,
+      anonymous: false,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedAccount(identity: CloudIdentity): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      ACCOUNT_CACHE_KEY,
+      JSON.stringify({ uid: identity.uid, email: identity.email })
+    );
+  } catch {
+    // 存储不可用时只影响下次冷启动的渲染速度，不影响登录本身。
+  }
+}
+
+function clearCachedAccount(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(ACCOUNT_CACHE_KEY);
+  } catch {
+    // 同上。
+  }
+}
+
 /** 断网时 Firebase 恢复持久化身份可能一直不回调，不能让顶部卡片永久空白。 */
 const READY_TIMEOUT_MS = 3000;
 
-let current: Snapshot = INITIAL;
+/** 客户端首帧快照：有上次的真账号就直接按已登录渲染，避免闪「处理中」。 */
+function restoredSnapshot(): Snapshot {
+  const cached = readCachedAccount();
+  return cached ? { ...INITIAL, identity: cached, ready: true } : INITIAL;
+}
+
+let current: Snapshot = restoredSnapshot();
 const listeners = new Set<() => void>();
 let teardown: (() => void) | null = null;
 let readyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -86,6 +137,9 @@ function start() {
   }, READY_TIMEOUT_MS);
   const unsubscribe = watchCloudIdentity((identity) => {
     clearReadyTimer();
+    // 真账号写缓存供下次冷启动秒开；退出登录后会补匿名身份，这时清掉缓存。
+    if (identity && !identity.anonymous) writeCachedAccount(identity);
+    else if (identity) clearCachedAccount();
     publish({ identity, ready: true, slow: false });
   });
   let cancelled = false;

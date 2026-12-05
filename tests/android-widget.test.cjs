@@ -198,11 +198,29 @@ test("进度环渲染器：drawArc 自绘 + 三状态语义完整", () => {
   const provider = read(
     "src-tauri/gen/android/app/src/main/java/com/shui/app/ShuiWidgetProvider.kt"
   );
-  // 快照口径：总量含 pending、状态机、下一杯取原生排定（不自算）。
-  assert.match(provider, /ReminderScheduler\.todayAmount/, "进度未与通知/今日页同口径");
+  // 快照口径：总量含 pending 与跨端对端水量、状态机、下一杯取原生排定（不自算）。
+  assert.match(
+    provider,
+    /ReminderScheduler\.todayAmountWithRemote/,
+    "小组件今日总量未接入跨端合计"
+  );
   assert.match(provider, /ReminderScheduler\.nextReminderAt/, "下一杯必须读原生排定时间");
   assert.match(provider, /ReminderScheduler\.isPaused/, "暂停态未接提醒开关");
   assert.match(provider, /WidgetRingRenderer\.render/, "未调用进度环渲染器");
+  // 跨端缓存由 Web 层写入，原生小组件直接读同一份文件。
+  const receiverSource = read(
+    "src-tauri/gen/android/app/src/main/java/com/shui/app/ReminderReceiver.kt"
+  );
+  assert.match(
+    receiverSource,
+    /cross_device_today_store\.json/,
+    "小组件未读取跨端对端水量缓存"
+  );
+  assert.match(
+    receiverSource,
+    /fun todayAmount\(/,
+    "通知进度仍应只读本机账本"
+  );
 });
 
 test("进度环尺寸跟随格子高度（不写死 dp），缩放后会重画", () => {

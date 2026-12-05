@@ -12,7 +12,13 @@ import {
   type DrinkDaySummary,
 } from "@/lib/drink-history";
 import { summarizeReminders, type ReminderSummary } from "@/lib/reminder-history";
-import type { DrinkDayRecord, DrinkHistoryValue } from "@/lib/drink-day";
+import {
+  readRevokedRequestIds,
+  type DrinkDayRecord,
+  type DrinkHistoryValue,
+} from "@/lib/drink-day";
+import { mergeRemoteEntries } from "@/cross-device/aggregate";
+import { useRemoteToday } from "@/cross-device/use-today";
 import { getStreak, type StreakInfo } from "@/lib/streak";
 import { isDemoPreview, isMobilePreview, onRefresh } from "@/lib/mobile";
 import { useDayChange } from "@/hooks/use-day-change";
@@ -20,6 +26,8 @@ import { useDayChange } from "@/hooks/use-day-change";
 interface Snapshot {
   goal: number;
   today: DrinkDayRecord;
+  /** 今日合计里来自另一台设备的水量，用于界面标注。 */
+  remoteAmount: number;
   days: DrinkDaySummary[];
   entries: Array<[string, DrinkHistoryValue]>;
   reminders: ReminderSummary;
@@ -30,6 +38,7 @@ interface Snapshot {
 const EMPTY: Snapshot = {
   goal: 0,
   today: normalizeDrinkDay(null, 0),
+  remoteAmount: 0,
   days: [],
   entries: [],
   reminders: summarizeReminders([]),
@@ -72,6 +81,7 @@ function buildDemoSnapshot(period: 7 | 30): Snapshot {
   return {
     goal,
     today: normalizeDrinkDay(values.at(-1), goal),
+    remoteAmount: 0,
     days: summarizeDrinkDays(dates, values, goal),
     entries: dates.map(
       (date, index) =>
@@ -109,6 +119,10 @@ export function useDrinkData(period: 7 | 30 = 7) {
 
   const reload = useCallback(() => setRevision((value) => value + 1), []);
 
+  // 跨端配对后，今日数字与明细都要含对端；未配对时这个 hook 恒为 null。
+  const todayKey = getLocalDateKey(new Date());
+  const remoteToday = useRemoteToday(todayKey);
+
   // Notification actions record water on the native side while the WebView is
   // frozen; a refresh bus keeps every tab in sync when it comes back.
   useEffect(() => onRefresh(reload), [reload]);
@@ -144,6 +158,28 @@ export function useDrinkData(period: 7 | 30 = 7) {
       const todayValue = await historyStore.get<DrinkHistoryValue>(
         getLocalDateKey(new Date())
       );
+      // 对端记录只在这里合进展示用的今日值：本地账本不变，历史和导出保持本机口径。
+      let todaySource: DrinkHistoryValue = todayValue;
+      let remoteAmount = 0;
+      if (remoteToday?.length) {
+        const todayRecord = normalizeDrinkDay(todayValue, goal, {
+          preferFallbackGoal: true,
+        });
+        const merged = mergeRemoteEntries(
+          todayRecord,
+          remoteToday,
+          readRevokedRequestIds(todayValue)
+        );
+        remoteAmount = merged.remoteAmount;
+        todaySource = {
+          schemaVersion: 1,
+          total: merged.total,
+          goal: todayRecord.goal,
+          entries: merged.entries,
+        };
+        const todayIndex = keys.lastIndexOf(todayKey);
+        if (todayIndex >= 0) values[todayIndex] = todaySource;
+      }
 
       let reminders = summarizeReminders([]);
       let reminderError = false;
@@ -165,7 +201,8 @@ export function useDrinkData(period: 7 | 30 = 7) {
       if (!cancelled) {
         setSnapshot({
           goal,
-          today: normalizeDrinkDay(todayValue, goal, { preferFallbackGoal: true }),
+          today: normalizeDrinkDay(todaySource, goal, { preferFallbackGoal: true }),
+          remoteAmount,
           days: summarizeDrinkDays(dates, values, goal),
           entries: dates.map(
             (date, index) =>
@@ -191,7 +228,7 @@ export function useDrinkData(period: 7 | 30 = 7) {
     return () => {
       cancelled = true;
     };
-  }, [period, revision]);
+  }, [period, revision, remoteToday, todayKey]);
 
   const analysis = useMemo(
     () => analyzeDrinkPatterns(snapshot.entries, snapshot.goal),

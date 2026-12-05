@@ -12,5 +12,6 @@ export {
   refreshCrossDeviceCode,
   removeCrossDeviceDevice,
   restoreCrossDevice,
+  standDownCrossDevice,
   unbindCrossDevice,
 } from "./actions";

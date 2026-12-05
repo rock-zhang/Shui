@@ -690,6 +690,24 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve()
     }
 
+    /**
+     * tab 页按系统返回时把 App 退到后台，而不是 finish Activity。
+     *
+     * 用 finish() 时若用户立刻点桌面图标：launchMode=singleTask 会把这次启动
+     * 路由给正在结束的旧实例，随后 onDestroy 把刚拉起的界面一起关掉，表现为
+     * 「启动一半被杀、再点一次才开」。moveTaskToBack 不结束 Activity，task
+     * 留在栈里，图标点击走 onNewIntent 恢复，竞态消失；闹钟走 AlarmManager，
+     * 退后台不影响提醒。
+     */
+    @Suppress("UNUSED_PARAMETER")
+    @Command
+    fun minimizeApp(invoke: Invoke) {
+        val moved = activity.moveTaskToBack(true)
+        val payload = JSObject()
+        payload.put("moved", moved)
+        invoke.resolve(payload)
+    }
+
     /** 供 Rust 侧消费「通知点击待弹提醒」标志，保证冷/热启动只弹一次。 */
     @Command
     fun consumePendingReminder(invoke: Invoke) {

@@ -19,8 +19,8 @@ import { useI18n } from "@/lib/i18n";
  * 会透出来 200ms，看起来就是「返回时闪一下」。
  *
  * 关闭时不再由父级 setTimeout 卸载，而是等 transitionend 自然收尾；
- * 返回键的哨兵也改挂到 `mounted` 上，让 history.back() 发生在动画结束之后，
- * 避免回退引起的重绘打断位移。
+ * 返回键接管也改挂到 `mounted` 上，退场动画播完才注销，避免关闭途中
+ * 再按一次返回被当成「没有浮层」而退出 App。
  */
 export function MobileSettingsPage({
   open,
@@ -43,7 +43,7 @@ export function MobileSettingsPage({
   }, [onBack]);
 
   // 用 mounted 而不是 open：open 变 false 后仍要等位移动画播完，
-  // 这期间保留返回键哨兵，动画结束后一并回收。
+  // 这期间保留返回键接管，动画结束后再注销。
   useBackToClose(mounted, requestClose);
 
   if (!mounted) return null;

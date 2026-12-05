@@ -64,7 +64,7 @@ export function FeedbackSheet({
   const { mounted, style, handleTransitionEnd } = useSlideIn(open);
 
   // 面板打开时吃掉 Android 返回键，避免一次返回就退出 App。
-  // 用 mounted 而不是 open：退场动画播完才回收哨兵。
+  // 用 mounted 而不是 open：退场动画播完才注销返回键接管。
   useBackToClose(mounted, onClose);
 
   if (!mounted) return null;
