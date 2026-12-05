@@ -14,6 +14,10 @@ export type CrossDeviceStatus =
   | "offline"
   | "error";
 
+/**
+ * 平台席位：值是本机 deviceId，空串表示空席。
+ * 用 deviceId 而不是 uid：同一账号登录两台设备时 uid 相同，按 uid 占席无法区分。
+ */
 export interface CrossDeviceSlots {
   desktop: string;
   mobile: string;
@@ -22,9 +26,17 @@ export interface CrossDeviceSlots {
 export interface CrossDeviceRoom {
   roomId: string;
   inviteCode: string;
+  /** 有房间读写权限的账号 uid（去重）。同一账号的两台设备只占一项。 */
   members: string[];
   timezone: string;
   slots: CrossDeviceSlots;
+  /** deviceId → uid 的归属表；设备列表与移除都以它为准。 */
+  owners: Record<string, string>;
+  /**
+   * 当前负责提醒的设备 deviceId。免费层不参与提醒裁决，但落盘快照与 Pro 层
+   * 共用同一份记录，缺这个字段会让 Pro 接管瞬间显示成「无人负责」。
+   */
+  primaryDevice: string;
   /**
    * 房间档位。免费创建为 free；买断用户的 Pro 层接管时把房间升为 pro，
    * 免费层只透传不修改，保证落盘快照在两层之间可以互相复用。
@@ -32,8 +44,18 @@ export interface CrossDeviceRoom {
   tier: "free" | "pro";
 }
 
+/** 已配对 = 两个席位都有人；不能用 members.length 判断（同账号只占 1 个 uid）。 */
+export function isCrossDevicePaired(
+  room: { slots: CrossDeviceSlots } | null | undefined
+): boolean {
+  return Boolean(room && room.slots.desktop && room.slots.mobile);
+}
+
 /** 一台设备的只读展示态。 */
 export interface CrossDeviceDevice {
+  /** 本机持久生成的设备标识，设备列表与移除操作的主键。 */
+  deviceId: string;
+  /** 该设备的登录账号；同一账号的两台设备此项相同。 */
   uid: string;
   role: CrossDeviceRole | null;
   platform: string;

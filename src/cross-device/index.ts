@@ -8,6 +8,7 @@ export { CrossDeviceCard } from "./card";
 export { getCrossDeviceState, subscribeCrossDevice } from "./state";
 export {
   createCrossDevice,
+  hydrateCrossDevice,
   joinCrossDevice,
   refreshCrossDeviceCode,
   removeCrossDeviceDevice,

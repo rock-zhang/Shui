@@ -8,6 +8,8 @@ import { formatTimeLabel } from "@/lib/mobile";
 import { track } from "@/lib/analytics";
 import { normalizeDrinkDay, type DrinkHistoryValue } from "@/lib/drink-day";
 import { DRINK_TYPE_LABEL_KEYS } from "@/lib/drink-types";
+import { platformLabel } from "@/lib/pro-contract";
+import { usePeerDevice } from "@/cross-device/use-peer-device";
 
 type Notice = { key: MessageKey; params?: Record<string, string | number> } | null;
 
@@ -23,6 +25,11 @@ export function DrinkDetails({ entries, goal, onChanged }: {
   const [notice, setNotice] = useState<Notice>(null);
   const days = entries.map(([date, value]) => ({ date, ...normalizeDrinkDay(value, goal) }))
     .filter(day => day.total > 0 || day.entries.length > 0).reverse();
+  // 对端记录只能看：标注来源设备，优先用系统名（Android / iPhone…），
+  // 对端还没上报 presence 时退回「另一台设备」。
+  const peer = usePeerDevice();
+  const remoteLabel =
+    (peer && platformLabel(peer.platform)) || t("common.details.remoteDevice");
 
   async function undo(date: string, requestId: string) {
     if (busy.current) return;
@@ -60,7 +67,7 @@ export function DrinkDetails({ entries, goal, onChanged }: {
             <span>{formatTimeLabel(entry.timestamp, t("common.details.unknownTime"), locale)} · {t(DRINK_TYPE_LABEL_KEYS[entry.type])} · {entry.amount} ml</span>
             {entry.remote
               // 对端记录只能在记下它的设备上撤销，本地没有这笔可撤销。
-              ? <span className="text-xs text-muted-foreground">{t("common.details.remoteOnly")}</span>
+              ? <span className="text-xs text-muted-foreground">{remoteLabel}</span>
               : entry.requestId ? <div className="flex items-center gap-2">
               {confirmation === entry.requestId ? <>
                 <span className="text-xs">{t("common.details.confirmUndo")}</span>

@@ -18,9 +18,9 @@ import { useTheme } from "next-themes";
 import {
   HardDriveDownload,
   Mail,
+  MonitorSmartphone,
   Palette,
   ShieldCheck,
-  UserRound,
 } from "lucide-react";
 import { proModule } from "@/pro";
 import { isProEdition } from "@/lib/edition";
@@ -45,13 +45,7 @@ const MeIdentityCard = dynamic(
   { ssr: false }
 );
 
-/** 同上：入口行右侧的邮箱摘要也要等 auth 加载完才能出。 */
-const MeAccountStatus = dynamic(
-  () => import("./me-account-status").then((mod) => mod.MeAccountStatus),
-  { ssr: false }
-);
-
-/** Firebase 只在真正打开「账号与同步」时才加载。 */
+/** Firebase 只在真正打开「数据备份」时才加载。 */
 const CloudBackupCard = dynamic(
   () => import("@/components/cloud-backup-card").then((mod) => mod.CloudBackupCard),
   { ssr: false }
@@ -131,26 +125,27 @@ export function MeTab({
         )}
 
         <section className="mt-1 rounded-2xl border border-border/70 bg-card px-3 shadow-sm">
-          <MobileEntryRow
-            icon={<UserRound className="h-4 w-4" />}
-            title={t("mobile.me.entry.account")}
-            status={<MeAccountStatus />}
-            onClick={() => setPage("account")}
-          />
-          {isAutoBackupSupported() && (
+          {SyncCard && (
             <MobileEntryRow
-              icon={<HardDriveDownload className="h-4 w-4" />}
-              title={t("mobile.me.entry.backup")}
-              status={
-                backupEnabled === null
-                  ? undefined
-                  : backupEnabled
-                    ? t("mobile.me.state.on")
-                    : t("mobile.me.state.off")
-              }
-              onClick={() => setPage("backup")}
+              icon={<MonitorSmartphone className="h-4 w-4" />}
+              title={t("sync.title")}
+              onClick={() => setPage("account")}
             />
           )}
+          {/* 本地导出/导入全平台可用，云备份取决于 Firebase 是否配置，
+              所以入口不再跟着自动备份能力走。 */}
+          <MobileEntryRow
+            icon={<HardDriveDownload className="h-4 w-4" />}
+            title={t("mobile.me.entry.backup")}
+            status={
+              !isAutoBackupSupported() || backupEnabled === null
+                ? undefined
+                : backupEnabled
+                  ? t("mobile.me.state.on")
+                  : t("mobile.me.state.off")
+            }
+            onClick={() => setPage("backup")}
+          />
           <MobileEntryRow
             icon={<Palette className="h-4 w-4" />}
             title={t("mobile.me.entry.appearance")}
@@ -183,31 +178,17 @@ export function MeTab({
 
       <MobileSettingsPage
         open={page === "account"}
-        title={t("settings.data.account.title")}
-        description={t("settings.data.account.description")}
+        title={t("sync.title")}
+        description={t("sync.description")}
         onBack={close}
       >
-        {/* 两个「同步」并排会让人分不清哪个收费：一个是多端同步（Pro），
-            一个是云端备份（免费）。用分组标题把边界画出来，而不是让用户
-            点进去读卡片底部那行小字才明白。免费包里第一组是今日同步，
-            标题跟着换，避免把免费能力标成 Pro。 */}
-        <p className="mb-1.5 px-1 text-xs font-medium text-muted-foreground">
-          {t(
-            isProEdition
-              ? "settings.data.account.syncGroup"
-              : "settings.data.account.todayGroup"
-          )}
-        </p>
         {SyncCard && (
           <SyncCard
             variant="mobile"
+            showTitle={false}
             onUpgrade={() => setProIntroOpen(true)}
           />
         )}
-        <p className="mb-1.5 mt-4 px-1 text-xs font-medium text-muted-foreground">
-          {t("settings.data.account.backupGroup")}
-        </p>
-        <CloudBackupCard variant="mobile" />
       </MobileSettingsPage>
 
       <MobileSettingsPage
@@ -216,6 +197,14 @@ export function MeTab({
         description={t("mobile.me.data.description")}
         onBack={close}
       >
+        {/* 备份按存放位置分两组：云端跟账号走，本地文件自己保管。 */}
+        <p className="mb-1.5 px-1 text-xs font-medium text-muted-foreground">
+          {t("settings.data.cloud.group")}
+        </p>
+        <CloudBackupCard variant="mobile" />
+        <p className="mb-1.5 mt-4 px-1 text-xs font-medium text-muted-foreground">
+          {t("settings.data.local.title")}
+        </p>
         <MeLocalBackup />
       </MobileSettingsPage>
 

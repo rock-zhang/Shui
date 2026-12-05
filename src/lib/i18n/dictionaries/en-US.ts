@@ -65,7 +65,7 @@ export const enUS = {
   "common.details.confirm": "Confirm",
   "common.details.undo": "Undo",
   "common.details.legacy": "Legacy · view only",
-  "common.details.remoteOnly": "Other device · view only",
+  "common.details.remoteDevice": "Another device",
 
   "language.title": "Language",
   "language.system": "System default",
@@ -142,7 +142,7 @@ export const enUS = {
   "settings.nav.reminder": "Reminders",
   "settings.nav.history": "History",
   "settings.nav.shortcut": "Shortcuts",
-  "settings.nav.data": "Data & backup",
+  "settings.nav.data": "Backup",
   "settings.nav.statistics": "Statistics",
   "settings.nav.about": "About",
 
@@ -184,11 +184,9 @@ export const enUS = {
   "settings.about.privacy": "Privacy policy",
   "settings.about.privacyAction": "View",
 
-  "settings.data.title": "Data & backup",
-  "settings.data.description":
-    "Split by where the data lives: what follows your account on top, what you can carry away as a file below.",
+  "settings.data.title": "Backup",
   "settings.data.account.syncGroup": "Multi-device sync (Pro)",
-  "settings.data.account.backupGroup": "Cloud backup (free)",
+  "settings.data.account.backupGroup": "Cloud backup",
   "settings.data.account.todayGroup": "Today's sync (free)",
   "settings.data.account.title": "Account & sync",
   "settings.data.account.description":
@@ -316,8 +314,6 @@ export const enUS = {
     "No more reminders today · next tomorrow at {time}",
   "mobile.today.next.weekday":
     "No more reminders today · next {weekday} at {time}",
-  "mobile.today.tip":
-    "Aim for 1500–1700 ml a day, in small servings of no more than 200 ml.",
   "mobile.today.record.aria": "Log {amount} ml of water. Press and hold to customize.",
   "mobile.today.record.done": "Logged +{amount} ml",
   "mobile.today.cup.editTitle": "Custom cup size",
@@ -348,7 +344,6 @@ export const enUS = {
   "mobile.today.otherDrink.amountLabel": "Choose a cup size",
   "mobile.today.otherDrink.recorded": "Logged {amount} ml · {type}",
   "mobile.today.goalToast": "🎉 Daily goal reached",
-  "mobile.today.goalLine": "{remaining} ml to go · about {cups} cups",
   "mobile.today.saveUnconfirmed":
     "Save not confirmed. Tap the same button again (it will not double count).",
   "mobile.today.undoSuccess": "Entry undone",
@@ -415,6 +410,7 @@ export const enUS = {
 
   "autoBackup.title": "Encrypted auto backup",
   "autoBackup.description": "Once enabled, your drink log is encrypted and saved to the folder you choose every day, so a new device can fill in what's missing. Records only — settings and reminder stats are not included.",
+  "autoBackup.limitedFree": "Free for now",
   "autoBackup.enable": "Turn on auto backup",
   "autoBackup.disable": "Turn off auto backup",
   "autoBackup.disableConfirm": "Turning this off removes the recovery passphrase stored on this device. Existing backup files stay in the folder, but no new backups will be written. Turn it off?",
@@ -440,9 +436,9 @@ export const enUS = {
   "autoBackup.restore.wrongPassphrase": "Wrong passphrase or the backup file is damaged.",
   "autoBackup.enabled": "On",
   "autoBackup.folderUnavailable": "The backup folder is unavailable. Please choose it again.",
-  "mobile.me.data.title": "Local backup",
+  "mobile.me.data.title": "Data backup",
   "mobile.me.data.description":
-    "No sign-in needed. The backup keeps daily totals, detailed entries, and historical goals; theme and settings are not included",
+    "Cloud backup follows your account; local files stay with you. Import only fills missing days.",
   "mobile.me.export.title": "Export backup",
   "mobile.me.export.description":
     "Generates JSON and shares it through the system to save or send to yourself",
@@ -471,7 +467,7 @@ export const enUS = {
   "account.notSignedIn": "Not signed in",
   "account.googleAccount": "Google account",
   "mobile.me.entry.account": "Account & sync",
-  "mobile.me.entry.backup": "Local backup",
+  "mobile.me.entry.backup": "Data backup",
   "mobile.me.entry.appearance": "Appearance & language",
   "mobile.me.entry.privacy": "Privacy & statistics",
   "mobile.me.entry.about": "About & updates",
@@ -645,7 +641,6 @@ export const enUS = {
   "settings.statistics.title": "Drinking stats",
   "settings.statistics.description":
     "Seeing progress makes healthy hydration easier to keep up.",
-  "settings.statistics.refresh": "Refresh",
   "settings.statistics.period": "{days} days",
   "settings.statistics.export": "Export CSV",
   "settings.statistics.exporting": "Exporting",
@@ -1045,6 +1040,7 @@ export const enUS = {
   "sync.connected": "Connected to {device}",
   "sync.nextReminder": "Next reminder {time}",
   "sync.desktopDownload": "Sync on desktop? Download Pro for desktop",
+  "sync.desktopDownloadHint": "Free on desktop — pair with the code once installed",
   "sync.error.invalidCode": "Incorrect code. Please check and retry.",
   "sync.error.roomNotFound": "This pairing code has expired. Ask the other device to refresh the code and try again.",
   "sync.error.roomFull": "A device of this type is already linked",
@@ -1068,6 +1064,7 @@ export const enUS = {
   "crossDevice.relayHint": "Pairing also unlocks reminder relay: your phone takes over when you leave the computer.",
   "crossDevice.installMobile": "Install on phone",
   "crossDevice.installDesktop": "Install on computer",
+  "crossDevice.installMobileHint": "Free on Google Play — pair with the code after installing",
   "crossDevice.confirmUnbind": "Confirm unbind",
   "crossDevice.desktop": "Computer",
   "crossDevice.mobile": "Phone",
@@ -1087,6 +1084,11 @@ export const enUS = {
   "pro.account.switch": "Use another account",
   "pro.account.noPurchase": "No Pro purchase found",
   "pro.account.desktopHint": "Pro can only be bought on Google Play from your phone. After buying, sign in here with the same Google account and it unlocks automatically.",
+  "pro.account.installMobile": "Install on your phone (Google Play)",
+  "pro.desktopBuild.title": "Pro is unlocked, but this desktop build is the free version",
+  "pro.desktopBuild.desc": "Switch to the Pro desktop build for multi-device sync, reminder takeover and the full-year heatmap. Installing over it keeps your records.",
+  "pro.desktopBuild.cta": "Download Pro for desktop",
+  "pro.desktopBuild.dismiss": "Not now",
   "pro.title": "Shui Pro",
   "pro.status.locked": "Pro locked · one-time purchase",
   "pro.status.unlock": "Unlock now",
@@ -1250,9 +1252,11 @@ export const enUS = {
   "sync.state.syncing": "Syncing",
   "sync.merge.abortedOnLeave": "Left the merge preview without changing anything",
   "mobile.config.remoteApplied": "Reminder settings were updated from the other device",
-  "settings.data.cloud.title": "Cloud backup & account",
-  "settings.data.cloud.description": "Create an account to restore your drink history, reminder stats, and reminder settings on a new device.",
-  "settings.data.cloud.anonymous": "You are using an anonymous identity. Create an account or sign in to use cloud backup. Local records work without signing in.",
+  "settings.data.cloud.group": "Cloud backup",
+  "settings.data.cloud.title": "Back up to the cloud",
+  "settings.data.cloud.limitedFree": "Free for now",
+  "settings.data.cloud.description": "Sign in with the same account to restore your drink history, reminder stats and settings on a new device.",
+  "settings.data.cloud.anonymous": "Not signed in: your data stays on this device. Sign in to back it up.",
   "settings.data.cloud.continueWithGoogle": "Continue with Google",
   "settings.data.cloud.orEmail": "or use email and password",
   "settings.data.cloud.emailLinkSend": "Send a passwordless sign-in link",

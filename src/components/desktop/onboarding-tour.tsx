@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronRight, X } from "lucide-react";
+import { ChevronRight, Smartphone, X } from "lucide-react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { clampBubbleLeft, computeBubbleLayout } from "@/lib/onboarding";
@@ -10,6 +11,7 @@ import {
   markDesktopOnboardingSeen,
   type DesktopOnboardingStep,
 } from "@/lib/desktop-onboarding";
+import { PLAY_STORE_URL } from "@/lib/pro-links";
 
 /**
  * 桌面首次启动引导：聚光灯依次高亮「提醒」页的真实设置项。
@@ -231,6 +233,18 @@ export function DesktopOnboardingTour({
         <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
           {t(text.body)}
         </p>
+
+        {/* 最后一步顺带提一句手机端，不额外加弹窗或引导步骤。 */}
+        {last && (
+          <button
+            type="button"
+            onClick={() => void openUrl(PLAY_STORE_URL).catch(() => {})}
+            className="mt-2 inline-flex items-center gap-1 text-[11px] text-sky-600 hover:underline dark:text-sky-400"
+          >
+            <Smartphone className="h-3 w-3" aria-hidden />
+            {t("pro.account.installMobile")}
+          </button>
+        )}
 
         <div className="mt-3 flex items-center justify-between gap-2">
           <button

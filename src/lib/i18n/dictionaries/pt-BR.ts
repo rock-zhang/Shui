@@ -66,7 +66,7 @@ export const ptBR = {
   "common.details.confirm": "Confirmar",
   "common.details.undo": "Desfazer",
   "common.details.legacy": "Registro antigo · só visualização",
-  "common.details.remoteOnly": "Outro dispositivo · só visualização",
+  "common.details.remoteDevice": "Outro dispositivo",
 
   "language.title": "Idioma",
   "language.system": "Seguir o sistema",
@@ -143,7 +143,7 @@ export const ptBR = {
   "settings.nav.reminder": "Lembretes",
   "settings.nav.history": "Histórico",
   "settings.nav.shortcut": "Atalhos",
-  "settings.nav.data": "Dados e backup",
+  "settings.nav.data": "Backup",
   "settings.nav.statistics": "Estatísticas",
   "settings.nav.about": "Sobre",
 
@@ -186,11 +186,9 @@ export const ptBR = {
   "settings.about.privacy": "Política de privacidade",
   "settings.about.privacyAction": "Ver",
 
-  "settings.data.title": "Dados e backup",
-  "settings.data.description":
-    "Dois blocos por onde os dados ficam: em cima o que segue sua conta, embaixo o que você leva como arquivo.",
+  "settings.data.title": "Backup",
   "settings.data.account.syncGroup": "Sincronização entre dispositivos (Pro)",
-  "settings.data.account.backupGroup": "Backup na nuvem (grátis)",
+  "settings.data.account.backupGroup": "Backup na nuvem",
   "settings.data.account.todayGroup": "Sincronização de hoje (grátis)",
   "settings.data.account.title": "Conta e sincronização",
   "settings.data.account.description":
@@ -321,8 +319,6 @@ export const ptBR = {
     "Sem mais lembretes hoje · próximo amanhã às {time}",
   "mobile.today.next.weekday":
     "Sem mais lembretes hoje · próximo lembrete {weekday} às {time}",
-  "mobile.today.tip":
-    "Vise 1500–1700 ml por dia, em porções pequenas de até 200 ml.",
   "mobile.today.record.aria":
     "Registra {amount} ml de água. Toque e segure para personalizar.",
   "mobile.today.record.done": "Registrado +{amount} ml",
@@ -354,7 +350,6 @@ export const ptBR = {
   "mobile.today.otherDrink.amountLabel": "Escolha o tamanho do copo",
   "mobile.today.otherDrink.recorded": "Registrado {amount} ml · {type}",
   "mobile.today.goalToast": "🎉 Meta do dia alcançada",
-  "mobile.today.goalLine": "Faltam {remaining} ml · cerca de {cups} copos",
   "mobile.today.saveUnconfirmed":
     "Salvamento não confirmado. Toque no mesmo botão de novo (não conta duas vezes).",
   "mobile.today.undoSuccess": "Registro desfeito",
@@ -422,6 +417,7 @@ export const ptBR = {
 
   "autoBackup.title": "Backup automático criptografado",
   "autoBackup.description": "Quando ativado, seu registro de água é criptografado e salvo todos os dias na pasta escolhida, e pode ser restaurado em um novo aparelho.",
+  "autoBackup.limitedFree": "Grátis por enquanto",
   "autoBackup.enable": "Ativar backup automático",
   "autoBackup.disable": "Desativar backup automático",
   "autoBackup.disableConfirm": "Ao desativar, a senha de recuperação salva neste aparelho será removida. Os arquivos já existentes continuam na pasta, mas nenhum novo backup será criado. Desativar?",
@@ -447,9 +443,9 @@ export const ptBR = {
   "autoBackup.restore.wrongPassphrase": "Senha incorreta ou arquivo de backup danificado.",
   "autoBackup.enabled": "Ativado",
   "autoBackup.folderUnavailable": "A pasta de backup não está disponível. Escolha novamente.",
-  "mobile.me.data.title": "Backup local",
+  "mobile.me.data.title": "Backup de dados",
   "mobile.me.data.description":
-    "Sem login. O backup guarda totais diários, registros detalhados e metas históricas; não inclui tema nem configurações",
+    "O backup na nuvem segue sua conta; os arquivos locais ficam com você. A importação só preenche dias ausentes.",
   "mobile.me.export.title": "Exportar backup",
   "mobile.me.export.description":
     "Gera o JSON e compartilha pelo sistema para salvar ou enviar a você mesmo",
@@ -478,7 +474,7 @@ export const ptBR = {
   "account.notSignedIn": "Não conectado",
   "account.googleAccount": "Conta do Google",
   "mobile.me.entry.account": "Conta e sincronização",
-  "mobile.me.entry.backup": "Backup local",
+  "mobile.me.entry.backup": "Backup de dados",
   "mobile.me.entry.appearance": "Aparência e idioma",
   "mobile.me.entry.privacy": "Privacidade e estatísticas",
   "mobile.me.entry.about": "Sobre e atualizações",
@@ -652,7 +648,6 @@ export const ptBR = {
   "settings.statistics.title": "Estatísticas de hidratação",
   "settings.statistics.description":
     "Ver o progresso ajuda a manter o hábito de beber água.",
-  "settings.statistics.refresh": "Atualizar",
   "settings.statistics.period": "{days} dias",
   "settings.statistics.export": "Exportar CSV",
   "settings.statistics.exporting": "Exportando",
@@ -1101,6 +1096,7 @@ export const ptBR = {
   "sync.connected": "Conectado a {device}",
   "sync.nextReminder": "Próximo lembrete {time}",
   "sync.desktopDownload": "Sincronizar no computador? Baixar Pro para desktop",
+  "sync.desktopDownloadHint": "Grátis no computador — conecte com o código após instalar",
   "sync.error.invalidCode": "Código incorreto. Verifique e tente novamente.",
   "sync.error.roomNotFound": "Este código de pareamento expirou. Peça ao outro dispositivo para gerar um novo código e tente de novo.",
   "sync.error.roomFull": "Já existe um dispositivo deste tipo vinculado",
@@ -1124,6 +1120,7 @@ export const ptBR = {
   "crossDevice.relayHint": "Depois de parear, também há revezamento de lembretes: o celular toca quando você sai do computador.",
   "crossDevice.installMobile": "Instalar no celular",
   "crossDevice.installDesktop": "Instalar no computador",
+  "crossDevice.installMobileHint": "Grátis no Google Play — conecte com o código após instalar",
   "crossDevice.confirmUnbind": "Confirmar desvinculação",
   "crossDevice.desktop": "Computador",
   "crossDevice.mobile": "Celular",
@@ -1143,6 +1140,11 @@ export const ptBR = {
   "pro.account.switch": "Usar outra conta",
   "pro.account.noPurchase": "Nenhuma compra do Pro encontrada",
   "pro.account.desktopHint": "O Pro só pode ser comprado no Google Play pelo celular. Depois, entre aqui com a mesma conta do Google e ele é desbloqueado automaticamente.",
+  "pro.account.installMobile": "Instalar no celular (Google Play)",
+  "pro.desktopBuild.title": "O Pro está liberado, mas esta versão de desktop é grátis",
+  "pro.desktopBuild.desc": "Use a versão Pro para sincronizar vários aparelhos, receber o revezamento de lembretes e ver o mapa anual. Instalar por cima mantém seus dados.",
+  "pro.desktopBuild.cta": "Baixar Pro para desktop",
+  "pro.desktopBuild.dismiss": "Agora não",
   "pro.title": "Shui Pro",
   "pro.status.locked": "Pro bloqueado · compra única",
   "pro.status.unlock": "Desbloquear agora",
@@ -1306,9 +1308,11 @@ export const ptBR = {
   "sync.state.syncing": "Sincronizando",
   "sync.merge.abortedOnLeave": "Você saiu da prévia de mesclagem sem alterações",
   "mobile.config.remoteApplied": "As configurações de lembrete foram atualizadas do outro dispositivo",
-  "settings.data.cloud.title": "Backup na nuvem e conta",
-  "settings.data.cloud.description": "Crie uma conta para restaurar o histórico de bebidas, as estatísticas de lembretes e as configurações de lembrete em um novo dispositivo.",
-  "settings.data.cloud.anonymous": "Você está usando uma identidade anônima. Crie uma conta ou entre para usar o backup na nuvem. Os registros locais funcionam sem login.",
+  "settings.data.cloud.group": "Backup na nuvem",
+  "settings.data.cloud.title": "Fazer backup na nuvem",
+  "settings.data.cloud.limitedFree": "Grátis por enquanto",
+  "settings.data.cloud.description": "Entre com a mesma conta para restaurar o histórico de bebidas, as estatísticas de lembretes e as configurações em um novo aparelho.",
+  "settings.data.cloud.anonymous": "Sem login: os dados ficam só neste aparelho. Entre para fazer backup.",
   "settings.data.cloud.continueWithGoogle": "Continuar com Google",
   "settings.data.cloud.orEmail": "ou usar e-mail e senha",
   "settings.data.cloud.emailLinkSend": "Enviar link de acesso sem senha",
