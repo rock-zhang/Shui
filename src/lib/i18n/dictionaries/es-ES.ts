@@ -1345,4 +1345,11 @@ export const esES = {
   "settings.data.cloud.error.invalidEmail": "Dirección de correo no válida.",
   "settings.data.cloud.error.network": "Red no disponible. Inténtalo más tarde.",
   "settings.data.cloud.error.recentLogin": "Tu sesión ha caducado. Inicia sesión de nuevo.",
+  "common.details.remoteDevice": "Otro dispositivo",
+  "sync.desktopDownloadHint": "Gratis en el ordenador: tras instalarlo, conecta con el código",
+  "crossDevice.installMobileHint": "Gratis en Google Play: tras instalarlo, conecta con el código",
+  "pro.desktopBuild.title": "Pro está desbloqueado, pero esta versión de escritorio es gratis",
+  "pro.desktopBuild.desc": "Instala la versión Pro para sincronizar varios dispositivos, recibir el relevo de recordatorios y ver el mapa anual. Al instalar encima, tus datos se conservan.",
+  "pro.desktopBuild.cta": "Descargar Pro para escritorio",
+  "pro.desktopBuild.dismiss": "Ahora no",
 } satisfies Record<MessageKey, string>;

@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { getCrossDeviceState, subscribeCrossDevice } from "./state";
-import type { CrossDeviceEntry } from "./types";
+import { isCrossDevicePaired, type CrossDeviceEntry } from "./types";
 
 /**
  * 对端今天的饮水记录（已按 requestId 与本地去重、已剔除撤销）。
@@ -16,7 +16,7 @@ export function useRemoteToday(dateKey: string): CrossDeviceEntry[] | null {
     getCrossDeviceState,
     getCrossDeviceState
   );
-  if (!state.room || state.room.members.length < 2) return null;
+  if (!state.room || !isCrossDevicePaired(state.room)) return null;
   const today = state.today;
   if (!today || today.dateKey !== dateKey || today.entries.length === 0) {
     return null;

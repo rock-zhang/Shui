@@ -8,9 +8,9 @@ import {
   Sparkles,
 } from "lucide-react";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ChartNoAxesCombined } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { DatabaseBackup } from "lucide-react";
 
 import {
@@ -55,11 +55,6 @@ const items: Array<{ titleKey: MessageKey; url: string; icon: typeof Settings }>
     url: "/setting/reminder/",
     icon: AlarmClock,
   },
-  {
-    titleKey: "settings.nav.history",
-    url: "/setting/history/",
-    icon: Droplets,
-  },
   // 跨端接力提醒是主打功能，入口必须一键可达。
   // /setting/sync 是独立页面，只留这一个导航入口，数据页不再重复挂。
   {
@@ -67,7 +62,13 @@ const items: Array<{ titleKey: MessageKey; url: string; icon: typeof Settings }>
     url: "/setting/sync/",
     icon: MonitorSmartphone,
   },
-  ...proEntries,
+  // 记录 / 统计 / 备份是同一份数据的三种视图，必须连续排列，
+  // 不能被「多端同步」「账户与 Pro」隔开。
+  {
+    titleKey: "settings.nav.history",
+    url: "/setting/history/",
+    icon: Droplets,
+  },
   {
     titleKey: "settings.nav.statistics",
     url: "/setting/statistics/",
@@ -78,6 +79,8 @@ const items: Array<{ titleKey: MessageKey; url: string; icon: typeof Settings }>
     url: "/setting/data/",
     icon: DatabaseBackup,
   },
+  // Pro 入口紧贴底部账号区，语义上相邻；「关于」收尾并承载更新红点。
+  ...proEntries,
   {
     titleKey: "settings.nav.about",
     url: "/setting/about/",
@@ -87,6 +90,11 @@ const items: Array<{ titleKey: MessageKey; url: string; icon: typeof Settings }>
 
 export function AppSidebar() {
   const { isMacOS } = usePlatform();
+  // 服务端渲染拿不到宿主平台，首帧只能按「非 macOS」出 HTML；挂载后再补上
+  // 顶部拖拽条的留白。直接按 isMacOS 渲染会让 class 与 SSR 对不上。
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const dragInset = mounted && isMacOS;
   const { t } = useI18n();
   const { available, seen } = useUpdate();
 
@@ -95,30 +103,34 @@ export function AppSidebar() {
   const showUpdateDot = available && !seen;
 
   return (
-    <Sidebar collapsible="none" className={`${isMacOS ? "pt-8" : "pt-0"}`}>
+    <Sidebar
+      collapsible="none"
+      className={`border-r border-sidebar-border ${dragInset ? "pt-8" : "pt-6"}`}
+    >
       <SidebarContent>
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {items.map((item) => (
-                <SidebarMenuItem key={item.url}>
-                  <SidebarMenuButton
-                    asChild
-                    className={cn(
-                      pathname === item.url &&
-                        "bg-accent text-accent-foreground"
-                    )}
-                  >
-                    <Link href={item.url} className="relative">
-                      <item.icon />
-                      <span>{t(item.titleKey)}</span>
-                      {item.url === "/setting/about/" && showUpdateDot && (
-                        <UpdateDot className="right-2 top-1/2 -translate-y-1/2" />
-                      )}
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
+              {items.map((item) => {
+                const active = pathname === item.url;
+                return (
+                  <SidebarMenuItem key={item.url}>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={active}
+                      aria-current={active ? "page" : undefined}
+                    >
+                      <Link href={item.url} className="relative">
+                        <item.icon />
+                        <span>{t(item.titleKey)}</span>
+                        {item.url === "/setting/about/" && showUpdateDot && (
+                          <UpdateDot className="right-2 top-1/2 -translate-y-1/2" />
+                        )}
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

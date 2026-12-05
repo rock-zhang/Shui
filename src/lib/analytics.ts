@@ -175,7 +175,7 @@ export function installDaysBucket(days: number): string {
  */
 export function trackFunnel(
   name: ProFunnelEvent,
-  params: { surface?: ProSurface; channel?: "play"; [key: string]: string | number | boolean | undefined } = {}
+  params: { surface?: ProSurface; channel?: "play" | "desktop"; [key: string]: string | number | boolean | undefined } = {}
 ): void {
   const clean: AnalyticsParams = { platform: platformKind() };
   for (const [key, value] of Object.entries(params)) {
@@ -201,6 +201,7 @@ export type ProSurface =
   | "pro_page"
   | "purchase_card"
   | "duplicate_hint"
+  | "desktop_build_banner"
   | "website";
 
 export function syncAnalyticsProperties(): void {

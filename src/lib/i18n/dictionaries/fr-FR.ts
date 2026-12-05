@@ -1303,4 +1303,11 @@ export const frFR = {
   "settings.data.cloud.error.invalidEmail": "Adresse e-mail invalide.",
   "settings.data.cloud.error.network": "Réseau indisponible. Veuillez réessayer plus tard.",
   "settings.data.cloud.error.recentLogin": "Votre session a expiré. Veuillez vous reconnecter.",
+  "common.details.remoteDevice": "Autre appareil",
+  "sync.desktopDownloadHint": "Gratuit sur ordinateur — connectez-vous avec le code après installation",
+  "crossDevice.installMobileHint": "Gratuit sur Google Play — connectez-vous avec le code après installation",
+  "pro.desktopBuild.title": "Pro est débloqué, mais cette version bureau est gratuite",
+  "pro.desktopBuild.desc": "Passez à la version Pro pour la synchro multi-appareils, la reprise des rappels et la heatmap annuelle. L'installation par-dessus conserve vos données.",
+  "pro.desktopBuild.cta": "Télécharger Pro pour ordinateur",
+  "pro.desktopBuild.dismiss": "Plus tard",
 } satisfies Record<MessageKey, string>;

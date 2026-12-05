@@ -28,6 +28,14 @@ function asRoom(value: unknown): CrossDeviceRoom | null {
   }
   const slots = asSlots(room.slots);
   if (!slots) return null;
+  const owners: Record<string, string> = {};
+  if (room.owners && typeof room.owners === "object") {
+    for (const [deviceId, uid] of Object.entries(
+      room.owners as Record<string, unknown>
+    )) {
+      if (deviceId && typeof uid === "string" && uid) owners[deviceId] = uid;
+    }
+  }
   return {
     roomId: room.roomId,
     inviteCode: room.inviteCode,
@@ -36,6 +44,9 @@ function asRoom(value: unknown): CrossDeviceRoom | null {
       : [],
     timezone: typeof room.timezone === "string" ? room.timezone : "Asia/Shanghai",
     slots,
+    owners,
+    primaryDevice:
+      typeof room.primaryDevice === "string" ? room.primaryDevice : slots.desktop,
     // Pro 层写入的快照带 tier；免费层读原样保留，保证接管链路能识别档位。
     tier: room.tier === "pro" ? "pro" : "free",
   };

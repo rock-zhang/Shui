@@ -9,10 +9,10 @@
  * Firebase SDK 只在真正需要网络时由 index.ts 动态加载。
  */
 import {
-  arrayRemove,
   arrayUnion,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDocFromServer,
   onSnapshot,
@@ -25,6 +25,7 @@ import {
 } from "firebase/firestore";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
+import { adoptDeviceId, ensureDeviceId } from "@/lib/device-id";
 import {
   cloudAuth,
   cloudFirestore,
@@ -39,9 +40,10 @@ import {
 } from "./state";
 import { readLocalToday } from "./store";
 import { combineToday } from "./aggregate";
-import { clearTodayCache, writeTodayCache } from "./cache";
+import { clearCardSnapshot, clearTodayCache, writeCardSnapshot, writeTodayCache } from "./cache";
 import {
   CROSS_DEVICE_STALE_MS,
+  isCrossDevicePaired,
   type CrossDeviceDevice,
   type CrossDeviceEntry,
   type CrossDeviceRemoteDay,
@@ -62,6 +64,8 @@ import {
 } from "./time";
 
 interface PresenceSnapshot {
+  /** 设备归属的账号；同一账号的两台设备 uid 相同。 */
+  uid: string;
   role: CrossDeviceRole | null;
   platform: string;
   lastSeen: number;
@@ -104,6 +108,8 @@ class CrossDeviceSession {
   private db: Firestore | null = null;
   private initPromise: Promise<void> | null = null;
   private uid = "";
+  /** 本机设备标识：席位、presence 与写者归属都用它，不能用 uid 代替。 */
+  private deviceId = "";
   private role: CrossDeviceRole = "desktop";
   private room: CrossDeviceRoom | null = null;
   private remoteDay: CrossDeviceRemoteDay | null = null;
@@ -118,9 +124,29 @@ class CrossDeviceSession {
   private eventsBound = false;
   /** restore 进行中标记：App 启动与卡片挂载会几乎同时触发恢复。 */
   private restoring = false;
+  /** 定时补读今日文档的去重标记。 */
+  private refreshingToday = false;
 
   nowMs(): number {
     return Date.now();
+  }
+
+  /** 本机是否占着房间里的一个席位。 */
+  private ownsSeat(room: CrossDeviceRoom | null): boolean {
+    return Boolean(room && room.owners[this.deviceId] === this.uid);
+  }
+
+  /**
+   * 设备身份自愈：本机 deviceId 丢了，但本机角色对应的席位仍属于本机账号时，
+   * 直接沿用席位上的旧 deviceId，避免把一台好设备误判成「已移除」。
+   */
+  private async adoptSeat(room: CrossDeviceRoom): Promise<boolean> {
+    if (!this.uid || !room.members.includes(this.uid)) return false;
+    const seat = this.role === "desktop" ? room.slots.desktop : room.slots.mobile;
+    if (!seat || room.owners[seat] !== this.uid) return false;
+    await adoptDeviceId(seat);
+    this.deviceId = seat;
+    return true;
   }
 
   private async init(): Promise<void> {
@@ -128,6 +154,8 @@ class CrossDeviceSession {
     if (this.db && this.uid) return;
     if (!this.initPromise) {
       this.initPromise = (async () => {
+        // 设备身份先就绪：下面所有席位写入与 presence 都依赖它。
+        if (!this.deviceId) this.deviceId = await ensureDeviceId();
         // 与权益层、Pro 同步共用同一个 Firebase app，避免生成第二个匿名 uid。
         await ensureCloudUid();
         const auth = cloudAuth();
@@ -177,7 +205,9 @@ class CrossDeviceSession {
         return;
       }
       const room = this.asRoom(stored.roomId, snapshot.data());
-      if (!room || !room.members.includes(this.uid)) {
+      // 席位归属表里没有本机 = 这台设备已被移除；但 deviceId 丢失（清缓存、
+      // 换 WebView origin）也会落到这里，先用席位自愈再决定是否清残影。
+      if (!room || (!this.ownsSeat(room) && !(await this.adoptSeat(room)))) {
         await this.forget();
         return;
       }
@@ -197,19 +227,25 @@ class CrossDeviceSession {
     const inviteCode = newInviteCode();
     const timezone = roomTimezone();
     const slots: CrossDeviceSlots = {
-      desktop: this.role === "desktop" ? this.uid : "",
-      mobile: this.role === "mobile" ? this.uid : "",
+      desktop: this.role === "desktop" ? this.deviceId : "",
+      mobile: this.role === "mobile" ? this.deviceId : "",
     };
     await setDoc(doc(db, "rooms", roomId), {
       roomId,
       inviteCode,
       members: [this.uid],
-      primaryUid: this.uid,
+      primaryDevice: this.deviceId,
       primaryEpoch: 1,
       timezone,
       marketingOptIn: false,
       slots,
+      owners: { [this.deviceId]: this.uid },
       version: 1,
+      // 规则要求房间始终带共享配置字段（成员更新会校验它们存在）：
+      // 免费层不写配置，但仍要给出空占位，否则后续加入 / 移除会被规则拒绝。
+      config: {},
+      configUpdatedAt: serverTimestamp(),
+      configWriter: this.deviceId,
       // 免费房间显式标记，规则据此放行今日同步、拒绝 Pro 专属字段。
       tier: "free",
       createdAt: serverTimestamp(),
@@ -225,6 +261,8 @@ class CrossDeviceSession {
       members: [this.uid],
       timezone,
       slots,
+      owners: { [this.deviceId]: this.uid },
+      primaryDevice: this.deviceId,
       tier: "free",
     });
   }
@@ -243,11 +281,14 @@ class CrossDeviceSession {
     if (!roomId) throw new Error("INVALID_CODE");
 
     const roomRef = doc(db, "rooms", roomId);
+    // 席位与归属表都按 deviceId 写：同一账号的另一台设备也能占掉另一个空席。
     const patch: Record<string, unknown> = {
       members: arrayUnion(this.uid),
       joinCode: inviteCode,
+      joinDevice: this.deviceId,
     };
-    patch[`slots.${this.role}`] = this.uid;
+    patch[`slots.${this.role}`] = this.deviceId;
+    patch[`owners.${this.deviceId}`] = this.uid;
 
     // 房间读权限只给成员，加入前不能先读房间。先按配对码加入，
     // 再由规则判断「房间已满 / 设备位被占 / 配对码已失效」。
@@ -260,11 +301,11 @@ class CrossDeviceSession {
           : "";
       if (code === "not-found") throw new Error("INVALID_CODE");
       if (code === "permission-denied") {
-        // 已经是成员时（重复输入同一配对码）直接恢复，不再报「房间已满」。
+        // 本机已经是房间设备时（重复输入同一配对码）直接恢复，不再报「房间已满」。
         const roomSnap = await getDocFromServer(roomRef).catch(() => null);
         if (roomSnap && roomSnap.exists()) {
           const existing = this.asRoom(roomId, roomSnap.data());
-          if (existing?.members.includes(this.uid)) {
+          if (existing?.owners[this.deviceId] === this.uid) {
             await this.attach(existing);
             return;
           }
@@ -275,9 +316,12 @@ class CrossDeviceSession {
       throw error;
     }
     try {
-      await updateDoc(roomRef, { joinCode: "" });
+      await updateDoc(roomRef, {
+        joinCode: deleteField(),
+        joinDevice: deleteField(),
+      });
     } catch {
-      // joinCode 只是过渡字段，清理失败不影响已经完成的加入。
+      // joinCode / joinDevice 只是过渡字段，清理失败不影响已经完成的加入。
     }
 
     const after = await getDocFromServer(roomRef);
@@ -288,18 +332,27 @@ class CrossDeviceSession {
   }
 
   /** 移除对端设备，用于换机 / 重装后释放被占用的设备位。 */
-  async removeDevice(targetUid: string): Promise<void> {
+  async removeDevice(targetDeviceId: string): Promise<void> {
     const room = this.room;
-    if (!room || !this.db || !this.uid || targetUid === this.uid) return;
-    const patch: Record<string, unknown> = {
-      members: arrayRemove(targetUid),
+    if (!room || !this.db || !this.uid || !targetDeviceId) return;
+    if (targetDeviceId === this.deviceId) return;
+    const targetUid = room.owners[targetDeviceId];
+    if (!targetUid) return;
+    const owners = { ...room.owners };
+    delete owners[targetDeviceId];
+    // 同一账号可能还有别的设备在房间里：只有一台不剩才把 uid 移出 members。
+    const members = Object.values(owners).includes(targetUid)
+      ? room.members
+      : room.members.filter((id) => id !== targetUid);
+    const slots: CrossDeviceSlots = {
+      desktop: room.slots.desktop === targetDeviceId ? "" : room.slots.desktop,
+      mobile: room.slots.mobile === targetDeviceId ? "" : room.slots.mobile,
     };
-    if (room.slots.desktop === targetUid) patch["slots.desktop"] = "";
-    if (room.slots.mobile === targetUid) patch["slots.mobile"] = "";
-    await updateDoc(doc(this.db, "rooms", room.roomId), patch);
+    await updateDoc(doc(this.db, "rooms", room.roomId), { members, slots, owners });
   }
 
-  async refreshInviteCode(): Promise<string> {    const room = this.room;
+  async refreshInviteCode(): Promise<string> {
+    const room = this.room;
     if (!room || !this.db) return "";
     const nextCode = newInviteCode();
     const roomRef = doc(this.db, "rooms", room.roomId);
@@ -328,15 +381,19 @@ class CrossDeviceSession {
       return;
     }
     const db = this.db;
-    const lastMember = room.members.length <= 1;
+    const owners = { ...room.owners };
+    delete owners[this.deviceId];
+    const stillMine = Object.values(owners).includes(this.uid);
+    // 同一账号的另一台设备还在房间里时只释放本机席位，不整间删除。
+    const lastDevice = !stillMine && room.members.filter((id) => id !== this.uid).length === 0;
     // 先停掉监听，避免删除过程中房间快照返回 permission-denied 把状态改成「被移除」。
     this.stop();
     try {
-      await deleteDoc(doc(db, "rooms", room.roomId, "presence", this.uid));
+      await deleteDoc(doc(db, "rooms", room.roomId, "presence", this.deviceId));
     } catch {
       // presence 可能已经不存在。
     }
-    if (lastMember) {
+    if (lastDevice) {
       if (!keepCloudData) {
         try {
           await deleteDoc(doc(db, "invites", room.inviteCode));
@@ -350,10 +407,15 @@ class CrossDeviceSession {
         // 已被其他端删除。
       }
     } else {
+      const slots: CrossDeviceSlots = {
+        desktop: room.slots.desktop === this.deviceId ? "" : room.slots.desktop,
+        mobile: room.slots.mobile === this.deviceId ? "" : room.slots.mobile,
+      };
       try {
         await updateDoc(doc(db, "rooms", room.roomId), {
-          members: arrayRemove(this.uid),
-          [`slots.${this.role}`]: "",
+          members: stillMine ? room.members : room.members.filter((id) => id !== this.uid),
+          slots,
+          owners,
         });
       } catch {
         // 已被移除时保持幂等。
@@ -369,6 +431,7 @@ class CrossDeviceSession {
     this.presence.clear();
     this.uid = "";
     await writePersistedRoom(null);
+    void clearCardSnapshot();
     resetCrossDeviceState();
   }
 
@@ -382,6 +445,7 @@ class CrossDeviceSession {
     this.room = null;
     this.remoteDay = null;
     this.presence.clear();
+    void clearCardSnapshot();
     resetCrossDeviceState();
   }
 
@@ -394,7 +458,7 @@ class CrossDeviceSession {
     await writePersistedRoom(room);
     setCrossDeviceState({
       room,
-      status: room.members.length >= 2 ? "connected" : "waiting",
+      status: isCrossDevicePaired(room) ? "connected" : "waiting",
       devices: this.buildDevices(),
       error: null,
     });
@@ -414,7 +478,7 @@ class CrossDeviceSession {
     this.unsubs.push(
       onSnapshot(
         doc(this.db, "rooms", room.roomId),
-        (snapshot) => {
+        async (snapshot) => {
           if (!snapshot.exists()) {
             void this.forget().then(() => {
               setCrossDeviceState({ error: "REMOVED" });
@@ -423,7 +487,8 @@ class CrossDeviceSession {
           }
           const next = this.asRoom(room.roomId, snapshot.data());
           if (!next) return;
-          if (!next.members.includes(this.uid)) {
+          // 判定看席位归属表：同一账号的另一台设备还在时 members 仍含本账号。
+          if (!this.ownsSeat(next) && !(await this.adoptSeat(next))) {
             void this.forget().then(() => {
               setCrossDeviceState({ error: "REMOVED" });
             });
@@ -433,7 +498,7 @@ class CrossDeviceSession {
           void writePersistedRoom(next);
           setCrossDeviceState({
             room: next,
-            status: next.members.length >= 2 ? "connected" : "waiting",
+            status: isCrossDevicePaired(next) ? "connected" : "waiting",
             devices: this.buildDevices(),
           });
         },
@@ -452,7 +517,11 @@ class CrossDeviceSession {
           this.presence.clear();
           snapshot.forEach((item) => {
             const data = item.data();
+            // 文档 id 是 deviceId，归属账号在 writerUid 里（同一账号可能有多台设备）。
+            const uid = typeof data.writerUid === "string" ? data.writerUid : "";
+            if (!uid) return;
             this.presence.set(item.id, {
+              uid,
               role:
                 data.role === "desktop" || data.role === "mobile"
                   ? data.role
@@ -464,14 +533,41 @@ class CrossDeviceSession {
           setCrossDeviceState({
             devices: this.buildDevices(),
           });
+          this.persistSnapshot();
         },
         (error) => this.handleListenerError(error)
       )
     );
   }
 
-  private listenToday(): void {
+  /**
+   * 主动向服务器读一次今天的饮水文档。
+   *
+   * 与 Pro 层同理：WebView 里的实时监听在弱网/代理下会退化成轮询，
+   * 用户点了水另一端要等很久。定时补读一次是确定性兜底。
+   */
+  private async refreshTodayFromServer(): Promise<void> {
     const room = this.room;
+    if (!room || !this.db || this.refreshingToday) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    const key = this.todayKey(room);
+    if (!key) return;
+    this.refreshingToday = true;
+    try {
+      const snapshot = await getDocFromServer(
+        doc(this.db, "rooms", room.roomId, "drink", key)
+      );
+      if (!snapshot.exists()) return;
+      this.remoteDay = this.asRemoteDay(key, snapshot.data());
+      await this.recompute();
+    } catch {
+      // 读失败（没网 / 被移出）不改状态，监听与下一次定时器会再试。
+    } finally {
+      this.refreshingToday = false;
+    }
+  }
+
+  private listenToday(): void {    const room = this.room;
     if (!room || !this.db) return;
     this.unsubToday?.();
     const key = this.todayKey(room);
@@ -500,6 +596,9 @@ class CrossDeviceSession {
         this.listenToday();
         void this.uploadToday();
       }
+      // 实时监听在弱网 / 代理下会退化成轮询，靠这次补读保证对端记的水
+      // 最迟 45 秒内出现在本机，而不是一直等推送。
+      void this.refreshTodayFromServer();
     }, 45 * 1000);
     this.bindEvents();
   }
@@ -552,7 +651,7 @@ class CrossDeviceSession {
     if (!room || !this.db || !this.uid) return;
     try {
       await setDoc(
-        doc(this.db, "rooms", room.roomId, "presence", this.uid),
+        doc(this.db, "rooms", room.roomId, "presence", this.deviceId),
         {
           role: this.role,
           platform: detectPlatformLabel(),
@@ -622,6 +721,7 @@ class CrossDeviceSession {
         legacyTotal: local.legacyTotal || existing?.legacyTotal || 0,
         updatedAt: serverTimestamp(),
         writerUid: this.uid,
+        writerDevice: this.deviceId,
       });
       setCrossDeviceState({
         syncing: false,
@@ -673,24 +773,41 @@ class CrossDeviceSession {
     void writeTodayCache(key, combined.remoteAmount).then((changed) => {
       if (changed) refreshNativeWidget();
     });
+    this.persistSnapshot();
+  }
+
+  /**
+   * 把界面当前看到的合计与设备落盘，供下次冷启动水合。
+   *
+   * 只在今天有数据、且设备列表已经建起来之后写：attach() 刚挂上监听时
+   * devices 还是空的，这时候落盘会把上一次的快照（对端名称、在线状态）盖掉。
+   */
+  private persistSnapshot(): void {
+    const state = getCrossDeviceState();
+    if (!state.today || !state.devices.length) return;
+    void writeCardSnapshot({ today: state.today, devices: state.devices });
   }
 
   private buildDevices(): CrossDeviceDevice[] {
     const room = this.room;
     if (!room) return [];
-    const slotRole = (uid: string): CrossDeviceRole | null => {
-      if (room.slots.desktop === uid) return "desktop";
-      if (room.slots.mobile === uid) return "mobile";
-      return null;
-    };
-    return room.members
-      .map((uid) => {
-        const snapshot = this.presence.get(uid);
+    // 设备列表按席位归属表生成：同一账号的两台设备 uid 相同，按 uid 归并会
+    // 把两台设备合并成一行，也无法分别移除。
+    return Object.entries(room.owners)
+      .map(([deviceId, uid]) => {
+        const snapshot = this.presence.get(deviceId);
         const lastSeen = snapshot?.lastSeen ?? 0;
-        const isSelf = uid === this.uid;
+        const isSelf = deviceId === this.deviceId;
+        const slotRole: CrossDeviceRole | null =
+          room.slots.desktop === deviceId
+            ? "desktop"
+            : room.slots.mobile === deviceId
+              ? "mobile"
+              : null;
         return {
+          deviceId,
           uid,
-          role: snapshot?.role ?? slotRole(uid),
+          role: snapshot?.role ?? slotRole,
           platform: snapshot?.platform ?? "",
           isSelf,
           online:
@@ -699,11 +816,7 @@ class CrossDeviceSession {
           lastSeen,
         };
       })
-      .sort(
-        (left, right) =>
-          Number(right.isSelf) - Number(left.isSelf) ||
-          left.uid.localeCompare(right.uid)
-      );
+      .sort((left, right) => Number(right.isSelf) - Number(left.isSelf));
   }
 
   private todayKey(room: CrossDeviceRoom): string {
@@ -726,6 +839,16 @@ class CrossDeviceSession {
         ? (data.slots as Record<string, unknown>)
         : null;
     if (!rawSlots) return null;
+    const rawOwners =
+      data.owners && typeof data.owners === "object"
+        ? (data.owners as Record<string, unknown>)
+        : null;
+    if (!rawOwners) return null;
+    const owners: Record<string, string> = {};
+    for (const [deviceId, uid] of Object.entries(rawOwners)) {
+      if (deviceId && typeof uid === "string" && uid) owners[deviceId] = uid;
+    }
+    if (!Object.keys(owners).length) return null;
     return {
       roomId,
       inviteCode: typeof data.inviteCode === "string" ? data.inviteCode : "",
@@ -738,6 +861,13 @@ class CrossDeviceSession {
         desktop: typeof rawSlots.desktop === "string" ? rawSlots.desktop : "",
         mobile: typeof rawSlots.mobile === "string" ? rawSlots.mobile : "",
       },
+      owners,
+      primaryDevice:
+        typeof data.primaryDevice === "string"
+          ? data.primaryDevice
+          : typeof rawSlots.desktop === "string"
+            ? rawSlots.desktop
+            : "",
       tier: data.tier === "pro" ? "pro" : "free",
     };
   }

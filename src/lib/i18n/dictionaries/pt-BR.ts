@@ -1359,4 +1359,11 @@ export const ptBR = {
   "settings.data.cloud.error.invalidEmail": "Endereço de e-mail inválido.",
   "settings.data.cloud.error.network": "Rede indisponível. Tente novamente mais tarde.",
   "settings.data.cloud.error.recentLogin": "Sua sessão expirou. Entre novamente.",
+  "common.details.remoteDevice": "Outro dispositivo",
+  "sync.desktopDownloadHint": "Grátis no computador — conecte com o código após instalar",
+  "crossDevice.installMobileHint": "Grátis no Google Play — conecte com o código após instalar",
+  "pro.desktopBuild.title": "O Pro está liberado, mas esta versão de desktop é grátis",
+  "pro.desktopBuild.desc": "Use a versão Pro para sincronizar vários aparelhos, receber o revezamento de lembretes e ver o mapa anual. Instalar por cima mantém seus dados.",
+  "pro.desktopBuild.cta": "Baixar Pro para desktop",
+  "pro.desktopBuild.dismiss": "Agora não",
 } satisfies Record<MessageKey, string>;

@@ -1255,4 +1255,11 @@ export const jaJP = {
   "settings.data.cloud.error.invalidEmail": "メールアドレスの形式が正しくありません。",
   "settings.data.cloud.error.network": "ネットワークを利用できません。しばらくしてからお試しください。",
   "settings.data.cloud.error.recentLogin": "ログインの有効期限が切れました。もう一度ログインしてください。",
+  "common.details.remoteDevice": "別のデバイス",
+  "sync.desktopDownloadHint": "パソコン版は無料。インストール後にペアリングコードで接続",
+  "crossDevice.installMobileHint": "Google Play で無料ダウンロード。インストール後にペアリングコードで接続",
+  "pro.desktopBuild.title": "Pro は購入済みですが、この PC は無料版です",
+  "pro.desktopBuild.desc": "Pro デスクトップ版なら、マルチデバイス同期・リマインダー引き継ぎ・年間ヒートマップが使えます。上書きインストールしても記録は残ります。",
+  "pro.desktopBuild.cta": "デスクトップ版 Pro をダウンロード",
+  "pro.desktopBuild.dismiss": "あとで",
 } satisfies Record<MessageKey, string>;

@@ -62,7 +62,7 @@ export function useTray() {
     let status: string;
     if (state.pendingMerge || state.status === "connecting") {
       status = t("tray.sync.connecting");
-    } else if (state.room.members.length < 2) {
+    } else if (!state.paired) {
       status = t("tray.sync.waiting");
     } else if (state.status === "offline") {
       status = t("tray.sync.offline");
@@ -74,7 +74,7 @@ export function useTray() {
 
     // 只有一台设备、或还没连上/出异常时，归属尚未确定，别摆一行自相矛盾的提醒。
     if (
-      state.room.members.length < 2 ||
+      !state.paired ||
       state.status === "connecting" ||
       state.status === "error"
     ) {
