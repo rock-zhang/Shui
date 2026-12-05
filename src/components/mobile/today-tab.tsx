@@ -665,12 +665,13 @@ export function TodayTab() {
         date: getLocalDateKey(new Date()),
         requestId,
       });
-      track("drink_undo", { result: "success" });
+      track("drink_undo", { result: "success", surface: "today" });
       setConfirmUndo(null);
       setCelebration(null);
       toast.success(t("mobile.today.undoSuccess"));
       emitRefresh();
     } catch (failure) {
+      track("drink_undo", { result: "failed", surface: "today" });
       console.error("撤销失败", failure);
       toast.error(t("mobile.today.undoFailed"));
     } finally {

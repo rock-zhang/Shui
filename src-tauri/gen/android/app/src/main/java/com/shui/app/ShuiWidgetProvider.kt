@@ -249,6 +249,7 @@ internal object WidgetViews {
 
         // 点整体空白处打开 App（不带 EXTRA_OPEN_REMINDER，不弹全屏提醒）。
         val open = Intent(context, MainActivity::class.java).apply {
+            putExtra(AnalyticsTracker.EXTRA_OPEN_SOURCE, "widget")
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

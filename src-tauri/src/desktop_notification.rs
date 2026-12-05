@@ -64,6 +64,21 @@ fn now_millis() -> u64 {
         .unwrap_or(0)
 }
 
+/// 最近一次成功投递通知的时间（毫秒）：notification_opened 用它算展示→打开的延迟。
+static LAST_SHOWN_AT: AtomicU64 = AtomicU64::new(0);
+
+fn mark_notification_shown() {
+    LAST_SHOWN_AT.store(now_millis(), Ordering::Relaxed);
+}
+
+fn notification_delay_seconds() -> i64 {
+    let shown = LAST_SHOWN_AT.load(Ordering::Relaxed);
+    if shown == 0 {
+        return -1;
+    }
+    (now_millis().saturating_sub(shown) / 1000) as i64
+}
+
 /// 通知链路的日志落点。Windows 装包后没有 stdout，出了问题只能瞎猜，
 /// 所以除 `eprintln!` 之外再往 `app_log_dir/notification.log` 追加一份。
 static LOG_FILE: OnceLock<PathBuf> = OnceLock::new();
@@ -153,9 +168,12 @@ fn commit_drink(app: &AppHandle, amount: u64) {
                 app,
                 "notification_action_drink",
                 serde_json::json!({
-                    "amount": amount,
+                    "amount_bucket": crate::desktop_analytics::amount_bucket(amount as i64),
                     "source": "notification",
-                    "today_total_after": receipt.total,
+                    "progress_bucket": crate::desktop_analytics::progress_bucket(
+                        receipt.total as i64,
+                        receipt.goal as i64,
+                    ),
                     "goal_reached_after": receipt.goal_reached
                 }),
             );
@@ -356,7 +374,12 @@ fn restore_hidden_window(app: &AppHandle, was_visible: bool) {
 fn restore_hidden_window(_app: &AppHandle, _was_visible: bool) {}
 
 /// 处理通知上的自定义动作（记水按钮 / 稍后再说）。返回是否完成记水。
-fn handle_custom_action(app: &AppHandle, action: &str, was_visible: bool) -> bool {
+fn handle_custom_action(
+    app: &AppHandle,
+    action: &str,
+    was_visible: bool,
+    progress_bucket: &str,
+) -> bool {
     mark_action();
     report(&format!("收到通知动作：{action}"));
     let confirmed = match parse_drink_amount(action) {
@@ -369,7 +392,7 @@ fn handle_custom_action(app: &AppHandle, action: &str, was_visible: bool) -> boo
             crate::desktop_analytics::log_event(
                 app,
                 "notification_skipped",
-                serde_json::json!({}),
+                serde_json::json!({ "progress_bucket": progress_bucket }),
             );
             false
         }
@@ -384,10 +407,24 @@ fn handle_custom_action(app: &AppHandle, action: &str, was_visible: bool) -> boo
 
 /// 点通知主体：用户想回到 App 看饮水情况，与「点了记水按钮」区别对待。
 fn open_from_notification(app: &AppHandle) {
+    let (total, goal) = crate::drink_store::today_progress(app);
     crate::desktop_analytics::log_event(
         app,
         "notification_opened",
-        serde_json::json!({ "cold_start": false }),
+        serde_json::json!({
+            "cold_start": false,
+            "delay_seconds": notification_delay_seconds(),
+            "progress_bucket": crate::desktop_analytics::progress_bucket(
+                total as i64,
+                goal as i64
+            )
+        }),
+    );
+    // 桌面通知只在进程存活时出现，主体点击属于暖启动入口。
+    crate::desktop_analytics::log_event(
+        app,
+        "app_open",
+        serde_json::json!({ "launch_source": "notification", "cold_start": false }),
     );
     if let Err(error) = crate::startup::show_main_window(app) {
         report(&format!("唤回设置窗口失败：{error}"));
@@ -781,6 +818,7 @@ pub fn send_desktop_reminder_notification(app: AppHandle, amounts: Vec<u64>) -> 
         .unwrap_or(false);
 
     let day = chrono::Local::now().format("%Y%m%d").to_string();
+    let progress_bucket = crate::desktop_analytics::progress_bucket(total as i64, goal as i64);
     report(&format!("发送提醒通知（{action_count} 个动作）"));
 
     #[cfg(target_os = "macos")]
@@ -806,10 +844,14 @@ pub fn send_desktop_reminder_notification(app: AppHandle, amounts: Vec<u64>) -> 
                 tauri::async_runtime::block_on(async move {
                     let handle = match mac_notification.send().await {
                         Ok(handle) => {
+                            mark_notification_shown();
                             crate::desktop_analytics::log_event(
                                 &handler_app,
                                 "notification_shown",
-                                serde_json::json!({ "trigger": "desktop" }),
+                                serde_json::json!({
+                                    "trigger": "desktop",
+                                    "progress_bucket": progress_bucket
+                                }),
                             );
                             handle
                         }
@@ -845,15 +887,22 @@ pub fn send_desktop_reminder_notification(app: AppHandle, amounts: Vec<u64>) -> 
                     let confirmed = if response.is_default_action() {
                         open_from_notification(&handler_app);
                         false
-                    } else if response.is_dismiss_action()
-                        || response.close_reason.is_some()
-                    {
+                    } else if response.is_dismiss_action() {
+                        crate::desktop_analytics::log_event(
+                            &handler_app,
+                            "notification_dismissed",
+                            serde_json::json!({ "progress_bucket": progress_bucket }),
+                        );
+                        false
+                    } else if response.close_reason.is_some() {
+                        // 应用主动清理 / 过期，不算用户划走。
                         false
                     } else {
                         handle_custom_action(
                             &handler_app,
                             &response.action_identifier,
                             was_visible,
+                            progress_bucket,
                         )
                     };
                     record_notification_outcome(&handler_app, &day, started, confirmed);
@@ -873,10 +922,14 @@ pub fn send_desktop_reminder_notification(app: AppHandle, amounts: Vec<u64>) -> 
 
                 let handle = match notification.show() {
                     Ok(handle) => {
+                        mark_notification_shown();
                         crate::desktop_analytics::log_event(
                             &handler_app,
                             "notification_shown",
-                            serde_json::json!({ "trigger": "desktop" }),
+                            serde_json::json!({
+                                "trigger": "desktop",
+                                "progress_bucket": progress_bucket
+                            }),
                         );
                         handle
                     }
@@ -897,10 +950,28 @@ pub fn send_desktop_reminder_notification(app: AppHandle, amounts: Vec<u64>) -> 
                     handle.wait_for_response(move |response: &NotificationResponse| {
                         let confirmed = match response {
                             NotificationResponse::Action(action) => {
-                                handle_custom_action(&handler_app, action, was_visible)
+                                handle_custom_action(
+                                    &handler_app,
+                                    action,
+                                    was_visible,
+                                    progress_bucket,
+                                )
                             }
                             NotificationResponse::Default => {
                                 open_from_notification(&handler_app);
+                                false
+                            }
+                            NotificationResponse::Closed(reason) => {
+                                // 只把「用户划走」记为 dismissed；过期/应用主动关闭不算。
+                                if matches!(reason, notify_rust::CloseReason::Dismissed) {
+                                    crate::desktop_analytics::log_event(
+                                        &handler_app,
+                                        "notification_dismissed",
+                                        serde_json::json!({
+                                            "progress_bucket": progress_bucket
+                                        }),
+                                    );
+                                }
                                 false
                             }
                             _ => false,

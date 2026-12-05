@@ -108,7 +108,13 @@ export default function DataPage() {
         <h4 className="mb-2 text-sm font-medium">{t("settings.data.backup.title")}</h4>
         <p className="mb-3 text-xs leading-5 text-muted-foreground">{t("settings.data.backup.description")}</p>
         <Button variant="outline" size="sm" disabled={busy} onClick={() => run(async () => {
-          const path = await exportDrinkBackup();
+          let path: string | null = null;
+          try {
+            path = await exportDrinkBackup();
+          } catch (failure) {
+            track("backup_export", { result: "failed" });
+            throw failure;
+          }
           track("backup_export", { result: path ? "success" : "canceled" });
           setNotice({
             key: path ? "settings.data.backup.saved" : "settings.data.backup.canceled",
