@@ -5,9 +5,12 @@
  * 即按 uid 解锁。这里只负责把用户送到商店或下载页。
  */
 
-/** Google Play 上的 Pro 独立应用；免费版包名是 com.shui.app.foss。 */
-export const PRO_STORE_URL =
+/** Google Play 上的公版应用：免费下载，Pro 在应用内原地解锁。 */
+export const PLAY_STORE_URL =
   "https://play.google.com/store/apps/details?id=com.shui.app";
+
+/** 旧名保留：Pro 已在公版应用内原地解锁，与 PLAY_STORE_URL 同一地址。 */
+export const PRO_STORE_URL = PLAY_STORE_URL;
 
 /** 官网下载页：同时提供桌面版与开源 Android 包，免费用户走这里。 */
 export const DOWNLOAD_URL = "https://getshui.com/#download";

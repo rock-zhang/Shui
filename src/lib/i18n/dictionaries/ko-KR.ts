@@ -1232,4 +1232,11 @@ export const koKR = {
   "settings.data.cloud.error.invalidEmail": "이메일 형식이 올바르지 않습니다.",
   "settings.data.cloud.error.network": "네트워크를 사용할 수 없습니다. 나중에 다시 시도하세요.",
   "settings.data.cloud.error.recentLogin": "로그인 세션이 만료되었습니다. 다시 로그인하세요.",
+  "common.details.remoteDevice": "다른 기기",
+  "sync.desktopDownloadHint": "컴퓨터 버전은 무료, 설치 후 페어링 코드로 연결",
+  "crossDevice.installMobileHint": "Google Play에서 무료로 받고, 설치 후 페어링 코드로 연결",
+  "pro.desktopBuild.title": "Pro를 구매했지만 이 PC는 무료 버전이에요",
+  "pro.desktopBuild.desc": "Pro 데스크톱 버전으로 바꾸면 다중 기기 동기화, 알림 이어받기, 연간 히트맵을 쓸 수 있어요. 덮어쓰기 설치해도 기록은 그대로예요.",
+  "pro.desktopBuild.cta": "데스크톱 Pro 다운로드",
+  "pro.desktopBuild.dismiss": "나중에",
 } satisfies Record<MessageKey, string>;

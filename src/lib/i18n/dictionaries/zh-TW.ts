@@ -1231,4 +1231,11 @@ export const zhTW = {
   "settings.data.cloud.error.invalidEmail": "電子郵件格式不正確。",
   "settings.data.cloud.error.network": "網路不可用，請稍後重試。",
   "settings.data.cloud.error.recentLogin": "登入狀態已過期，請重新登入。",
+  "common.details.remoteDevice": "另一台裝置",
+  "sync.desktopDownloadHint": "電腦端免費，裝好後用配對碼連接",
+  "crossDevice.installMobileHint": "在 Google Play 免費下載，裝好後用配對碼連接",
+  "pro.desktopBuild.title": "已買斷 Pro，但這台電腦裝的是免費版",
+  "pro.desktopBuild.desc": "換成 Pro 桌面版才能用多端同步、提醒接管與全年熱力圖；覆蓋安裝，紀錄不會遺失。",
+  "pro.desktopBuild.cta": "下載 Pro 桌面版",
+  "pro.desktopBuild.dismiss": "稍後再說",
 } satisfies Record<MessageKey, string>;

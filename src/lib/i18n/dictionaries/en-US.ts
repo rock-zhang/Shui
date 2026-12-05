@@ -1303,4 +1303,11 @@ export const enUS = {
   "settings.data.cloud.error.invalidEmail": "Invalid email address.",
   "settings.data.cloud.error.network": "Network unavailable. Please try again later.",
   "settings.data.cloud.error.recentLogin": "Your session expired. Please sign in again.",
+  "common.details.remoteDevice": "Another device",
+  "sync.desktopDownloadHint": "Free on desktop — pair with the code once installed",
+  "crossDevice.installMobileHint": "Free on Google Play — pair with the code after installing",
+  "pro.desktopBuild.title": "Pro is unlocked, but this desktop build is the free version",
+  "pro.desktopBuild.desc": "Switch to the Pro desktop build for multi-device sync, reminder takeover and the full-year heatmap. Installing over it keeps your records.",
+  "pro.desktopBuild.cta": "Download Pro for desktop",
+  "pro.desktopBuild.dismiss": "Not now",
 } satisfies Record<MessageKey, string>;

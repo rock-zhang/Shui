@@ -1237,6 +1237,13 @@ export const zhCN = {
   "settings.data.cloud.error.invalidEmail": "邮箱格式不正确。",
   "settings.data.cloud.error.network": "网络不可用，请稍后重试。",
   "settings.data.cloud.error.recentLogin": "登录状态已过期，请重新登录。",
+  "common.details.remoteDevice": "另一台设备",
+  "sync.desktopDownloadHint": "电脑端免费，装好后用配对码连接",
+  "crossDevice.installMobileHint": "在 Google Play 免费下载，装好后用配对码连接",
+  "pro.desktopBuild.title": "已买断 Pro，但这台电脑装的是免费版",
+  "pro.desktopBuild.desc": "换 Pro 桌面版才能用多端同步、提醒接管和全年热力图；覆盖安装，记录不会丢。",
+  "pro.desktopBuild.cta": "下载 Pro 桌面版",
+  "pro.desktopBuild.dismiss": "稍后再说",
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

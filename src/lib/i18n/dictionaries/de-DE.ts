@@ -1311,4 +1311,11 @@ export const deDE = {
   "settings.data.cloud.error.invalidEmail": "Ungültige E-Mail-Adresse.",
   "settings.data.cloud.error.network": "Netzwerk nicht verfügbar. Bitte später erneut versuchen.",
   "settings.data.cloud.error.recentLogin": "Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.",
+  "common.details.remoteDevice": "Anderes Gerät",
+  "sync.desktopDownloadHint": "Am Computer kostenlos – nach der Installation mit dem Code verbinden",
+  "crossDevice.installMobileHint": "Kostenlos bei Google Play – nach der Installation mit dem Code verbinden",
+  "pro.desktopBuild.title": "Pro ist freigeschaltet – dies ist die kostenlose Desktop-Version",
+  "pro.desktopBuild.desc": "Mit der Pro-Desktop-Version nutzt du Mehrgeräte-Synchronisierung, Erinnerungsübernahme und die Jahres-Heatmap. Beim Überschreiben bleiben deine Daten erhalten.",
+  "pro.desktopBuild.cta": "Pro für Desktop herunterladen",
+  "pro.desktopBuild.dismiss": "Später",
 } satisfies Record<MessageKey, string>;

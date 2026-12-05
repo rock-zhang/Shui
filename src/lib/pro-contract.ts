@@ -20,6 +20,8 @@ export type ProSyncStatus =
 
 /** 房间成员的展示态；由同步层拼好后只读下发。 */
 export interface ProSyncDevice {
+  /** 设备标识：同一账号的两台设备 uid 相同，设备列表与移除都以它为主键。 */
+  deviceId: string;
   uid: string;
   /** 对端还没上报过 presence 时为 null。 */
   role: ProDeviceRole | null;
@@ -36,6 +38,14 @@ export interface ProSyncDevice {
 export interface ProSyncRoom {
   roomId: string;
   members: string[];
+  /** 席位（值是 deviceId）；两个席位都占了才算配对成功。 */
+  slots?: { desktop: string; mobile: string };
+}
+
+/** 已配对 = 两个席位都有人；同账号两台设备只占 1 个 uid，不能用人数判断。 */
+export function proRoomPaired(room: ProSyncRoom | null | undefined): boolean {
+  const slots = room?.slots;
+  return Boolean(slots && slots.desktop && slots.mobile);
 }
 
 /**
@@ -45,6 +55,8 @@ export interface ProSyncRoom {
 export interface ProSyncState {
   status: ProSyncStatus;
   room: ProSyncRoom | null;
+  /** 两个席位都占了才算配对成功。 */
+  paired: boolean;
   isPrimary: boolean;
   devices: ProSyncDevice[];
   /** 最近一次被房间设置覆盖的时刻；null 表示没被覆盖过。 */
@@ -116,6 +128,7 @@ export const PRO_STALE_AFTER_MS = 45 * 60 * 1000;
 export const EMPTY_PRO_SYNC_STATE: ProSyncState = {
   status: "disabled",
   room: null,
+  paired: false,
   isPrimary: false,
   devices: [],
   configAppliedAt: null,
@@ -125,10 +138,10 @@ export const EMPTY_PRO_SYNC_STATE: ProSyncState = {
 
 /**
  * 平台标识 → 设备称呼。专有名词不进 i18n，托盘与同步卡片共用一份，
- * 避免两处各写一套（改一处忘另一处就会出现「Mac」和「电脑」混用）。
+ * 避免两处各写一套（改一处忘另一处就会出现「macOS」和「电脑」混用）。
  */
 const PLATFORM_LABELS: Record<string, string> = {
-  macos: "Mac",
+  macos: "macOS",
   windows: "Windows",
   linux: "Linux",
   ios: "iPhone",

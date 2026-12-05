@@ -11,6 +11,7 @@ import { useTray } from "@/hooks/use-tray";
 import { sendReminderNotification, setupDesktopNotificationBridge } from "@/utils/notification";
 import { getGeneralConfig } from "@/utils/store";
 import { MobileApp } from "@/components/mobile/mobile-app";
+import { ProDesktopBuildBanner } from "@/components/pro-desktop-build";
 import { DesktopOnboardingTour } from "@/components/desktop/onboarding-tour";
 import { StreakMilestoneWatcher } from "@/components/streak-milestone";
 import { readDesktopOnboardingSeen } from "@/lib/desktop-onboarding";
@@ -147,14 +148,20 @@ export default function RootLayout({
         if (process.env.NODE_ENV === "production") e.preventDefault();
       }}
     >
-      {isMacOS && (
+      {/* 拖拽区必须等挂载后再渲染：服务端（静态导出）拿不到宿主平台，
+          首帧结构里没有这个 div，而客户端在 macOS 上首帧就有，两边对不上
+          就是 hydration mismatch。ready 在 effect 里置位，天然只在客户端为真。 */}
+      {ready && isMacOS && (
         <div
           data-tauri-drag-region
           className="absolute top-0 left-0 right-0 h-8"
         />
       )}
       <AppSidebar />
-      <main className="flex-1 p-10 pt-8 overflow-y-auto">{children}</main>
+      <main className="flex-1 p-10 pt-8 overflow-y-auto">
+        <ProDesktopBuildBanner />
+        {children}
+      </main>
       <Toaster />
       <DesktopTray />
       <StreakMilestoneWatcher />
