@@ -347,7 +347,6 @@ export const esES = {
   "mobile.today.otherDrink.amountLabel": "Elige el tamaño del vaso",
   "mobile.today.otherDrink.recorded": "Registrados {amount} ml · {type}",
   "mobile.today.goalToast": "🎉 Objetivo diario alcanzado",
-  "mobile.today.goalLine": "Faltan {remaining} ml · unas {cups} tazas",
   "mobile.today.saveUnconfirmed":
     "Guardado sin confirmar. Vuelve a pulsar el mismo botón (no contará doble).",
   "mobile.today.undoSuccess": "Entrada anulada",

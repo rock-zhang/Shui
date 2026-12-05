@@ -350,7 +350,6 @@ export const frFR = {
   "mobile.today.otherDrink.amountLabel": "Choisir une contenance",
   "mobile.today.otherDrink.recorded": "{amount} ml enregistrés · {type}",
   "mobile.today.goalToast": "🎉 Objectif du jour atteint",
-  "mobile.today.goalLine": "Encore {remaining} ml · environ {cups} verres",
   "mobile.today.saveUnconfirmed":
     "Enregistrement non confirmé. Appuyez à nouveau sur le même bouton (pas de double comptage).",
   "mobile.today.undoSuccess": "Entrée annulée",

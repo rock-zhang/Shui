@@ -355,7 +355,6 @@ export const deDE = {
   "mobile.today.otherDrink.amountLabel": "Glasgröße wählen",
   "mobile.today.otherDrink.recorded": "{amount} ml erfasst · {type}",
   "mobile.today.goalToast": "🎉 Tagesziel erreicht",
-  "mobile.today.goalLine": "Noch {remaining} ml · etwa {cups} Tassen",
   "mobile.today.saveUnconfirmed":
     "Speichern nicht bestätigt. Tippen Sie erneut auf dieselbe Schaltfläche (keine Doppelzählung).",
   "mobile.today.undoSuccess": "Eintrag rückgängig gemacht",

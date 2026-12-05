@@ -337,7 +337,6 @@ export const jaJP = {
   "mobile.today.otherDrink.amountLabel": "コップの量を選択",
   "mobile.today.otherDrink.recorded": "{amount} ml を記録しました · {type}",
   "mobile.today.goalToast": "🎉 今日の目標を達成しました",
-  "mobile.today.goalLine": "あと {remaining} ml · 約 {cups} 杯",
   "mobile.today.saveUnconfirmed":
     "保存が確認できていません。元のボタンをもう一度タップしてください（二重に加算されることはありません）",
   "mobile.today.undoSuccess": "この記録を取り消しました",

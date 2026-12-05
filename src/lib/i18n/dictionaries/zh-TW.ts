@@ -326,7 +326,6 @@ export const zhTW = {
   "mobile.today.otherDrink.amountLabel": "選擇杯量",
   "mobile.today.otherDrink.recorded": "已記錄 {amount}ml · {type}",
   "mobile.today.goalToast": "🎉 今日目標已完成",
-  "mobile.today.goalLine": "還差 {remaining} ml · 約 {cups} 杯",
   "mobile.today.saveUnconfirmed": "儲存未確認，請再點一次原按鈕（不會重複累加）",
   "mobile.today.undoSuccess": "已復原這筆紀錄",
   "mobile.today.undoFailed": "復原未確認，請再試一次（重複復原不會重複扣減）",

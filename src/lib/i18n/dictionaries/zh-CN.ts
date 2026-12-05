@@ -325,7 +325,6 @@ export const zhCN = {
   "mobile.today.otherDrink.amountLabel": "选择杯量",
   "mobile.today.otherDrink.recorded": "已记录 {amount}ml · {type}",
   "mobile.today.goalToast": "🎉 今日目标已完成",
-  "mobile.today.goalLine": "还差 {remaining} ml · 约 {cups} 杯",
   "mobile.today.saveUnconfirmed": "保存未确认，请再点一次原按钮（不会重复累加）",
   "mobile.today.undoSuccess": "已撤销这笔记录",
   "mobile.today.undoFailed": "撤销未确认，请再试一次（重复撤销不会重复扣减）",
