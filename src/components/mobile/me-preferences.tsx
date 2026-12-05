@@ -26,7 +26,7 @@ import {
 } from "@/lib/analytics";
 import { isSideloadBuild } from "@/lib/mobile";
 import { useI18n } from "@/lib/i18n";
-import { PRO_STORE_URL } from "@/lib/pro-links";
+import { PLAY_STORE_URL } from "@/lib/pro-links";
 import { MobileRow, MobileSegmented } from "./ui";
 
 
@@ -257,7 +257,7 @@ export function MeAbout() {
                 variant="outline"
                 size="sm"
                 className="min-h-10"
-                onClick={() => void openExternal(PRO_STORE_URL)}
+                onClick={() => void openExternal(PLAY_STORE_URL)}
               >
                 <ExternalLink className="mr-1 h-3.5 w-3.5" />
                 {t("mobile.me.about.store")}

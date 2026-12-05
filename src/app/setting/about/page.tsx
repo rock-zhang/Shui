@@ -1,5 +1,7 @@
 "use client";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { Smartphone } from "lucide-react";
+import { PLAY_STORE_URL } from "@/lib/pro-links";
 import { getVersion } from "@tauri-apps/api/app";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
@@ -43,6 +45,12 @@ export default function About() {
   const openPrivacy = async () => {
     await openUrl("https://getshui.com/privacy-policy.html");
     track("external_link_open", { target: "privacy" });
+  };
+
+  /** 手机端下载引导：Play 上的包免费可用，Pro 也在这里买断。 */
+  const openPlay = async () => {
+    await openUrl(PLAY_STORE_URL);
+    track("external_link_open", { target: "play" });
   };
 
   /** 邮箱入口进入反馈页，表单与邮件投递逻辑在 /setting/feedback。 */
@@ -208,6 +216,20 @@ export default function About() {
           <span className="shrink-0 text-[11px] text-muted-foreground">
             {t("settings.about.privacyAction")}
           </span>
+        </div>
+
+        <div
+          className="flex items-center space-x-3 p-3 rounded-lg bg-muted/50 cursor-pointer hover:bg-muted/70 transition-colors"
+          onClick={() => void openPlay()}
+        >
+          <div className="flex-shrink-0">
+            <Smartphone className="h-5 w-5 text-muted-foreground" aria-hidden />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm text-muted-foreground">
+              {t("pro.account.installMobile")}
+            </p>
+          </div>
         </div>
 
         {/* 开源仓库入口已并入上方「关于项目」介绍段落。 */}

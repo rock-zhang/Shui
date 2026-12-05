@@ -20,7 +20,7 @@ import {
   proCompareKey,
   type ProCompareRow,
 } from "@/lib/pro-copy";
-import { PRO_STORE_URL } from "@/lib/pro-links";
+import { PLAY_STORE_URL } from "@/lib/pro-links";
 import { proModule } from "@/pro";
 import { MobileSection } from "./ui";
 
@@ -174,7 +174,7 @@ export function ProIntroSheet({
             <p className="text-xs leading-5">{t("pro.migrate.desc")}</p>
             <Button
               className="mt-2 min-h-11 w-full"
-              onClick={() => void openUrl(PRO_STORE_URL).catch(() => {})}
+              onClick={() => void openUrl(PLAY_STORE_URL).catch(() => {})}
             >
               {t("pro.cta")}
             </Button>
