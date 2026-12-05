@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import { track, trackFunnel } from "@/lib/analytics";
 import { exportDrinkBackup } from "@/lib/data-backup";
-import { PRO_STORE_URL } from "@/lib/pro-links";
+import { PLAY_STORE_URL } from "@/lib/pro-links";
 
 export function ProTeaser({
   variant = "desktop",
@@ -77,7 +77,7 @@ export function ProTeaser({
                   surface: "sync_teaser",
                   channel: "play",
                 });
-                void openUrl(PRO_STORE_URL).catch(() => {});
+                void openUrl(PLAY_STORE_URL).catch(() => {});
               }}
             >
               {t("pro.cta")}

@@ -11,8 +11,10 @@
  * 所以提示行直接写明登录换来什么（换设备解锁 Pro）。
  */
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Download } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
+import { isProEdition } from "@/lib/edition";
+import { openProDesktop } from "@/components/pro-desktop-build";
 import { useCloudAccount } from "@/hooks/use-cloud-account";
 import { useEntitlement } from "@/hooks/use-entitlement";
 import { isProUnlocked } from "@/lib/entitlement";
@@ -73,40 +75,55 @@ export function SidebarAccount() {
   const unlocked = isProUnlocked(entitlement);
 
   return (
-    <Link
-      href="/setting/data/"
-      title={email || t("settings.data.account.title")}
-      className="flex min-h-[54px] items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-accent"
-    >
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-medium text-primary">
-        {initial}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-xs leading-4">
-          {email || t("settings.data.account.title")}
+    <>
+      <Link
+        href="/setting/data/"
+        title={email || t("settings.data.account.title")}
+        className="flex min-h-[54px] items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-accent"
+      >
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-medium text-primary">
+          {initial}
         </span>
-        <span
-          className={cn(
-            "block text-[11px] leading-4",
-            unlocked || uncertain
-              ? "text-muted-foreground"
-              : "text-amber-600 dark:text-amber-500",
-            // 权益首帧恒为 free，加载完再刷新。占着位置但不可见，
-            // 否则每次启动都会先闪一行琥珀色的「Pro 未解锁」。
-            // 确认不了时不再藏起来，而是明说「暂时无法确认」——留白
-            // 会让用户以为 Pro 功能被删了。
-            entitlementLoading && "invisible"
-          )}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-xs leading-4">
+            {email || t("settings.data.account.title")}
+          </span>
+          <span
+            className={cn(
+              "block text-[11px] leading-4",
+              unlocked || uncertain
+                ? "text-muted-foreground"
+                : "text-amber-600 dark:text-amber-500",
+              // 权益首帧恒为 free，加载完再刷新。占着位置但不可见，
+              // 否则每次启动都会先闪一行琥珀色的「Pro 未解锁」。
+              // 确认不了时不再藏起来，而是明说「暂时无法确认」——留白
+              // 会让用户以为 Pro 功能被删了。
+              entitlementLoading && "invisible"
+            )}
+          >
+            {entitlementLoading || uncertain
+              ? t("pro.uncertain.status")
+              : t(unlocked ? "pro.account.unlocked" : "account.proLocked")}
+          </span>
+        </span>
+        <ChevronRight
+          className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
+      </Link>
+
+      {/* 免费包里读到买断时，「已解锁」不能停在字面上：给一条常驻的
+          「下载 Pro 桌面版」，从任何页面都能一步到达。 */}
+      {!isProEdition && unlocked && (
+        <button
+          type="button"
+          onClick={() => openProDesktop("sidebar")}
+          className="mt-0.5 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium text-sky-600 transition-colors hover:bg-accent dark:text-sky-400"
         >
-          {entitlementLoading || uncertain
-            ? t("pro.uncertain.status")
-            : t(unlocked ? "pro.account.unlocked" : "account.proLocked")}
-        </span>
-      </span>
-      <ChevronRight
-        className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-        aria-hidden="true"
-      />
-    </Link>
+          <Download className="h-3 w-3 shrink-0" aria-hidden />
+          {t("pro.desktopBuild.cta")}
+        </button>
+      )}
+    </>
   );
 }

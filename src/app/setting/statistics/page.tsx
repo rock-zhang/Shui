@@ -499,7 +499,6 @@ export default function StatisticsPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button size="sm" variant="ghost" disabled={loading} onClick={() => setRevision(value => value + 1)}>{t("settings.statistics.refresh")}</Button>
           {canExport && (
             <Button
               size="sm"

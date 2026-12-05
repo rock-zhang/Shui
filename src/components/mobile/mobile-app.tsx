@@ -28,6 +28,7 @@ import {
 } from "@/lib/analytics";
 import { mountInAppReview } from "@/lib/review";
 import { maybeRunAutoBackup } from "@/lib/auto-backup";
+import { hydrateCrossDevice } from "@/cross-device/actions";
 import { proModule } from "@/pro";
 import { MOBILE_TABS, MobileTabBar } from "./mobile-tab-bar";
 import { useI18n, type Locale, type MessageKey } from "@/lib/i18n";
@@ -235,7 +236,10 @@ export function MobileApp() {
   // 冷启动即恢复多端同步，不能等用户打开「我的」页才初始化：
   // 否则这段窗口里记的水只留在本机，界面上也看不出「稍后会上传」。
   // 没配对过的用户 readPersistedRoom 直接返回，不会产生任何网络请求。
+  // 水合只读本地快照，必须和 restoreSync 同时发起：Pro 层恢复要先做一次
+  // 权益校验（联网），等它让位给免费层再水合，用户还是要盯着 0 ml 等网络。
   useEffect(() => {
+    void hydrateCrossDevice();
     void proModule.restoreSync("mobile");
   }, []);
 
