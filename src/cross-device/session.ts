@@ -507,15 +507,20 @@ class CrossDeviceSession {
   private bindEvents(): void {
     if (this.eventsBound) return;
     this.eventsBound = true;
-    void listen<string>("store://change", (event) => {
-      if (String(event.payload ?? "").endsWith("drink_history_store.json")) {
+    // payload 是 plugin-store 发来的对象（{ path, key }），path 为解析后的
+    // 绝对路径；早期按字符串比较永远匹配不上，记水后不会触发上传。
+    void listen<{ path?: unknown; key?: unknown }>("store://change", (event) => {
+      const path = typeof event.payload?.path === "string" ? event.payload.path : "";
+      if (path.endsWith("drink_history_store.json")) {
         // 本地记水 / 撤销先就地重算：今日合计立刻变，上传云端仍走防抖，
         // 连点不会把写云端刷成风暴。
+        console.info("[cd] 记水事件(store)");
         void this.recompute();
         this.scheduleUpload();
       }
     });
     void listen("shui:drink-recorded", () => {
+      console.info("[cd] 记水事件(event)");
       void this.recompute();
       this.scheduleUpload();
     });
@@ -535,6 +540,7 @@ class CrossDeviceSession {
 
   private scheduleUpload(): void {
     if (this.uploadTimer) clearTimeout(this.uploadTimer);
+    console.info("[cd] 安排上传(防抖 600ms)");
     this.uploadTimer = setTimeout(() => {
       this.uploadTimer = null;
       void this.uploadToday();
@@ -563,9 +569,21 @@ class CrossDeviceSession {
 
   private async uploadToday(): Promise<void> {
     const room = this.room;
-    if (!room || !this.db || !this.uid || this.uploading) return;
+    if (!room || !this.db || !this.uid || this.uploading) {
+      console.warn("[cd] 上传跳过(前置条件)", {
+        room: !!room,
+        db: !!this.db,
+        uid: !!this.uid,
+        uploading: this.uploading,
+      });
+      return;
+    }
     const key = this.todayKey(room);
-    if (!key) return;
+    if (!key) {
+      console.warn("[cd] 上传跳过(无今日 key)", { roomId: room.roomId });
+      return;
+    }
+    const startedAt = Date.now();
     this.uploading = true;
     try {
       const local = await readLocalToday(key, room.timezone);
@@ -575,6 +593,7 @@ class CrossDeviceSession {
         !local.goal &&
         !local.revokedRequestIds.length
       ) {
+        console.warn("[cd] 上传跳过(本机今天无数据)", { key });
         setCrossDeviceState({ syncing: false });
         return;
       }
@@ -609,8 +628,18 @@ class CrossDeviceSession {
         lastSyncedAt: Date.now(),
         error: null,
       });
+      console.info("[cd] 上传完成", {
+        roomId: room.roomId,
+        key,
+        entries: merged.size,
+        elapsed: Date.now() - startedAt,
+      });
       await this.recompute();
     } catch (error) {
+      console.warn("[cd] 上传失败", {
+        code: errorCode(error),
+        error: String(error),
+      });
       setCrossDeviceState({ syncing: false, error: errorCode(error) });
     } finally {
       this.uploading = false;
@@ -764,6 +793,7 @@ class CrossDeviceSession {
       error && typeof error === "object"
         ? String((error as { code?: unknown }).code ?? "")
         : "";
+    console.warn("[cd] 同步监听错误", { code, error: String(error) });
     if (code === "permission-denied") {
       void this.forget().then(() => {
         setCrossDeviceState({ error: "REMOVED" });
