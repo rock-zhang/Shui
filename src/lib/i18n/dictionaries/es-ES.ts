@@ -65,7 +65,7 @@ export const esES = {
   "common.details.confirm": "Confirmar",
   "common.details.undo": "Deshacer",
   "common.details.legacy": "Antiguo · solo lectura",
-  "common.details.remoteOnly": "Otro dispositivo · solo lectura",
+  "common.details.remoteDevice": "Otro dispositivo",
 
   "language.title": "Idioma",
   "language.system": "Según el sistema",
@@ -141,7 +141,7 @@ export const esES = {
   "settings.nav.reminder": "Recordatorios",
   "settings.nav.history": "Historial",
   "settings.nav.shortcut": "Atajos",
-  "settings.nav.data": "Datos y copia",
+  "settings.nav.data": "Copia de seguridad",
   "settings.nav.statistics": "Estadísticas",
   "settings.nav.about": "Acerca de",
 
@@ -183,11 +183,9 @@ export const esES = {
   "settings.about.privacy": "Política de privacidad",
   "settings.about.privacyAction": "Ver",
 
-  "settings.data.title": "Datos y copia",
-  "settings.data.description":
-    "Dos bloques según dónde viven los datos: arriba lo que sigue a tu cuenta, abajo lo que te llevas como archivo.",
+  "settings.data.title": "Copia de seguridad",
   "settings.data.account.syncGroup": "Sincronización multidispositivo (Pro)",
-  "settings.data.account.backupGroup": "Copia en la nube (gratis)",
+  "settings.data.account.backupGroup": "Copia en la nube",
   "settings.data.account.todayGroup": "Sincronización de hoy (gratis)",
   "settings.data.account.title": "Cuenta y sincronización",
   "settings.data.account.description":
@@ -314,8 +312,6 @@ export const esES = {
     "Hoy no hay más recordatorios · el próximo mañana a las {time}",
   "mobile.today.next.weekday":
     "Hoy no hay más recordatorios · el próximo {weekday} a las {time}",
-  "mobile.today.tip":
-    "Apunta a 1500–1700 ml al día, en porciones pequeñas de no más de 200 ml.",
   "mobile.today.record.aria":
     "Registrar {amount} ml de agua. Mantén pulsado para personalizar.",
   "mobile.today.record.done": "Registrados +{amount} ml",
@@ -347,7 +343,6 @@ export const esES = {
   "mobile.today.otherDrink.amountLabel": "Elige el tamaño del vaso",
   "mobile.today.otherDrink.recorded": "Registrados {amount} ml · {type}",
   "mobile.today.goalToast": "🎉 Objetivo diario alcanzado",
-  "mobile.today.goalLine": "Faltan {remaining} ml · unas {cups} tazas",
   "mobile.today.saveUnconfirmed":
     "Guardado sin confirmar. Vuelve a pulsar el mismo botón (no contará doble).",
   "mobile.today.undoSuccess": "Entrada anulada",
@@ -414,6 +409,7 @@ export const esES = {
 
   "autoBackup.title": "Copia automática cifrada",
   "autoBackup.description": "Al activarla, tu registro de agua se cifra y se guarda cada día en la carpeta que elijas, y puedes restaurarlo en un dispositivo nuevo.",
+  "autoBackup.limitedFree": "Gratis por tiempo limitado",
   "autoBackup.enable": "Activar copia automática",
   "autoBackup.disable": "Desactivar copia automática",
   "autoBackup.disableConfirm": "Al desactivarla se elimina la contraseña de recuperación guardada en este dispositivo. Los archivos ya creados permanecen en la carpeta, pero no se crearán nuevos. ¿Desactivar?",
@@ -439,9 +435,9 @@ export const esES = {
   "autoBackup.restore.wrongPassphrase": "Contraseña incorrecta o archivo de copia dañado.",
   "autoBackup.enabled": "Activada",
   "autoBackup.folderUnavailable": "La carpeta de copia no está disponible. Vuelve a elegirla.",
-  "mobile.me.data.title": "Copia local",
+  "mobile.me.data.title": "Copia de datos",
   "mobile.me.data.description":
-    "Sin iniciar sesión. La copia guarda totales diarios, entradas detalladas y objetivos históricos; no incluye tema ni ajustes",
+    "La copia en la nube sigue tu cuenta; los archivos locales son tuyos. La importación solo completa días faltantes.",
   "mobile.me.export.title": "Exportar copia",
   "mobile.me.export.description":
     "Genera un JSON y lo comparte por el sistema para guardarlo o enviártelo",
@@ -470,7 +466,7 @@ export const esES = {
   "account.notSignedIn": "Sin iniciar sesión",
   "account.googleAccount": "Cuenta de Google",
   "mobile.me.entry.account": "Cuenta y sincronización",
-  "mobile.me.entry.backup": "Copia local",
+  "mobile.me.entry.backup": "Copia de datos",
   "mobile.me.entry.appearance": "Apariencia e idioma",
   "mobile.me.entry.privacy": "Privacidad y estadísticas",
   "mobile.me.entry.about": "Acerca de y actualizaciones",
@@ -641,7 +637,6 @@ export const esES = {
   "settings.statistics.title": "Estadísticas de hidratación",
   "settings.statistics.description":
     "Ver el progreso hace más fácil mantener una hidratación sana.",
-  "settings.statistics.refresh": "Actualizar",
   "settings.statistics.period": "{days} días",
   "settings.statistics.export": "Exportar CSV",
   "settings.statistics.exporting": "Exportando",
@@ -1087,6 +1082,7 @@ export const esES = {
   "sync.connected": "Conectado a {device}",
   "sync.nextReminder": "Próximo recordatorio {time}",
   "sync.desktopDownload": "¿Sincronizar en el ordenador? Descargar Pro para escritorio",
+  "sync.desktopDownloadHint": "Gratis en el ordenador: tras instalarlo, conecta con el código",
   "sync.error.invalidCode": "Código incorrecto. Inténtelo de nuevo.",
   "sync.error.roomNotFound": "Este código de emparejamiento ha caducado. Pide al otro dispositivo que lo regenere y vuelve a intentarlo.",
   "sync.error.roomFull": "Ya hay un dispositivo de este tipo vinculado",
@@ -1110,6 +1106,7 @@ export const esES = {
   "crossDevice.relayHint": "Tras emparejar, también hay relevo de recordatorios: el móvil suena al alejarte del ordenador.",
   "crossDevice.installMobile": "Instalar en el teléfono",
   "crossDevice.installDesktop": "Instalar en el ordenador",
+  "crossDevice.installMobileHint": "Gratis en Google Play: tras instalarlo, conecta con el código",
   "crossDevice.confirmUnbind": "Confirmar desvinculación",
   "crossDevice.desktop": "Ordenador",
   "crossDevice.mobile": "Teléfono",
@@ -1129,6 +1126,11 @@ export const esES = {
   "pro.account.switch": "Usar otra cuenta",
   "pro.account.noPurchase": "No se encontró ninguna compra de Pro",
   "pro.account.desktopHint": "Pro solo se compra en Google Play desde el móvil. Después, inicia sesión aquí con la misma cuenta de Google y se desbloquea sola.",
+  "pro.account.installMobile": "Instalar en el móvil (Google Play)",
+  "pro.desktopBuild.title": "Pro está desbloqueado, pero esta versión de escritorio es gratis",
+  "pro.desktopBuild.desc": "Instala la versión Pro para sincronizar varios dispositivos, recibir el relevo de recordatorios y ver el mapa anual. Al instalar encima, tus datos se conservan.",
+  "pro.desktopBuild.cta": "Descargar Pro para escritorio",
+  "pro.desktopBuild.dismiss": "Ahora no",
   "pro.title": "Shui Pro",
   "pro.status.locked": "Pro bloqueado · pago único",
   "pro.status.unlock": "Desbloquear ahora",
@@ -1292,9 +1294,11 @@ export const esES = {
   "sync.state.syncing": "Sincronizando",
   "sync.merge.abortedOnLeave": "Saliste de la vista previa de fusión sin cambios",
   "mobile.config.remoteApplied": "Los ajustes de recordatorio se actualizaron desde el otro dispositivo",
-  "settings.data.cloud.title": "Copia en la nube y cuenta",
-  "settings.data.cloud.description": "Crea una cuenta para restaurar el historial de bebidas, las estadísticas de recordatorios y los ajustes de recordatorio en un dispositivo nuevo.",
-  "settings.data.cloud.anonymous": "Estás usando una identidad anónima. Crea una cuenta o inicia sesión para usar la copia en la nube. Los registros locales funcionan sin iniciar sesión.",
+  "settings.data.cloud.group": "Copia en la nube",
+  "settings.data.cloud.title": "Copiar a la nube",
+  "settings.data.cloud.limitedFree": "Gratis por tiempo limitado",
+  "settings.data.cloud.description": "Inicia sesión con la misma cuenta para recuperar el historial de bebidas, las estadísticas de recordatorios y los ajustes en un dispositivo nuevo.",
+  "settings.data.cloud.anonymous": "Sin sesión: los datos solo están en este dispositivo. Inicia sesión para hacer copia.",
   "settings.data.cloud.continueWithGoogle": "Continuar con Google",
   "settings.data.cloud.orEmail": "o usar correo y contraseña",
   "settings.data.cloud.emailLinkSend": "Enviar enlace de acceso sin contraseña",

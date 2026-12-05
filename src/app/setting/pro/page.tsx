@@ -12,9 +12,11 @@ import { trackFunnel } from "@/lib/analytics";
 import {
   ArrowUpRight,
   Check,
+  Download,
   KeyRound,
   Minus,
   RefreshCw,
+  Smartphone,
   Sparkles,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -28,7 +30,8 @@ import {
   proCompareKey,
   type ProCompareRow,
 } from "@/lib/pro-copy";
-import { PRO_STORE_URL } from "@/lib/pro-links";
+import { PLAY_STORE_URL } from "@/lib/pro-links";
+import { openProDesktop } from "@/components/pro-desktop-build";
 import { useEntitlement } from "@/hooks/use-entitlement";
 import { useCloudAccount } from "@/hooks/use-cloud-account";
 import { cn } from "@/lib/utils";
@@ -54,6 +57,9 @@ const COMPARE_GROUPS: Array<{
 
 export default function ProPage() {
   const { t } = useI18n();
+  const { entitlement } = useEntitlement();
+  // 已购但装的是免费包：CTA 改成「下载 Pro 桌面版」，避免引导重复购买。
+  const unlocked = isProUnlocked(entitlement);
 
   useEffect(() => {
     trackFunnel("pro_view", { surface: "pro_page" });
@@ -61,8 +67,22 @@ export default function ProPage() {
 
   const openStore = () => {
     trackFunnel("pro_cta_click", { surface: "pro_page", channel: "play" });
-    void openUrl(PRO_STORE_URL).catch(() => {});
+    void openUrl(PLAY_STORE_URL).catch(() => {});
   };
+
+  const buyOrDownload = (className = "mt-4") => (
+    <Button
+      className={className}
+      onClick={unlocked ? () => openProDesktop("pro_page") : openStore}
+    >
+      {unlocked ? t("pro.desktopBuild.cta") : t("pro.cta")}
+      {unlocked ? (
+        <Download className="ml-1 h-4 w-4" aria-hidden />
+      ) : (
+        <ArrowUpRight className="ml-1 h-4 w-4" aria-hidden />
+      )}
+    </Button>
+  );
 
   return (
     <div className="max-w-2xl">
@@ -81,12 +101,7 @@ export default function ProPage() {
               {t("pro.subtitle")}
             </p>
             {/* Pro 包里用户已经拥有这个构建，商店按钮只会跳回自己的应用页。 */}
-            {!isProEdition && (
-              <Button className="mt-4" onClick={openStore}>
-                {t("pro.cta")}
-                <ArrowUpRight className="ml-1 h-4 w-4" aria-hidden />
-              </Button>
-            )}
+            {!isProEdition && buyOrDownload()}
           </div>
           <div className="hidden w-44 shrink-0 sm:block">
             <ProRelayArt />
@@ -197,12 +212,7 @@ export default function ProPage() {
             {t("pro.freeNote")}
           </p>
         </div>
-        {!isProEdition && (
-          <Button className="shrink-0" onClick={openStore}>
-            {t("pro.cta")}
-            <ArrowUpRight className="ml-1 h-4 w-4" aria-hidden />
-          </Button>
-        )}
+        {!isProEdition && buyOrDownload("shrink-0")}
       </div>
     </div>
   );
@@ -243,6 +253,12 @@ function ProAccountStatus() {
   }
 
   const unlocked = isProUnlocked(entitlement);
+
+  // 桌面端装不了 Play 版本，这里给一条「去手机上装」的明确入口。
+  const openPlay = () => {
+    trackFunnel("pro_cta_click", { surface: "pro_page", channel: "play" });
+    void openUrl(PLAY_STORE_URL).catch(() => {});
+  };
 
   // 权益读取是异步的，给一次可见的反馈，否则点完像没反应。
   const recheck = () => {
@@ -331,6 +347,35 @@ function ProAccountStatus() {
         <p className="mt-2 text-xs leading-5 text-muted-foreground">
           {t("pro.account.desktopHint")}
         </p>
+      )}
+
+      {/* 已解锁的用户也可能还没装手机端；这一条始终显示，Pro 桌面包同样有。 */}
+      <button
+        type="button"
+        onClick={openPlay}
+        className="mt-2 inline-flex items-center gap-1.5 text-xs text-sky-600 hover:underline dark:text-sky-400"
+      >
+        <Smartphone className="h-3.5 w-3.5" aria-hidden />
+        {t("pro.account.installMobile")}
+      </button>
+
+      {/* 已买断却还在免费包里跑：钱已经花了，必须明确给出「换 Pro 桌面版」
+          这一步，否则用户会以为买了个寂寞。 */}
+      {unlocked && !isProEdition && (
+        <div className="mt-3 rounded-lg border border-sky-500/30 bg-sky-500/10 p-3">
+          <p className="text-sm font-medium">{t("pro.desktopBuild.title")}</p>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            {t("pro.desktopBuild.desc")}
+          </p>
+          <Button
+            size="sm"
+            className="mt-3"
+            onClick={() => openProDesktop("pro_page")}
+          >
+            <Download className="mr-1 h-3.5 w-3.5" aria-hidden />
+            {t("pro.desktopBuild.cta")}
+          </Button>
+        </div>
       )}
     </div>
   );

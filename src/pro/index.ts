@@ -37,9 +37,12 @@ function toProSyncState(state: CrossDeviceState): ProSyncState {
     room: state.room
       ? { roomId: state.room.roomId, members: state.room.members }
       : null,
+    // 免费版没有主设备裁决，两台设备都配对成功才算「已配对」。
+    paired: Boolean(state.room && state.room.members.length > 1),
     // 免费版没有主设备裁决，每台设备各自负责自己的提醒。
     isPrimary: true,
     devices: state.devices.map((device) => ({
+      deviceId: device.deviceId,
       uid: device.uid,
       role: device.role,
       platform: device.platform,

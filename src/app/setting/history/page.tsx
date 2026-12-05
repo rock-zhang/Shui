@@ -104,7 +104,6 @@ export default function DrinkHistoryPage() {
     <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-lg font-medium">{t("settings.history.title")}</h3>
       <div className="flex gap-2">
-        <Button size="sm" variant="ghost" disabled={loading} onClick={refresh}>{t("common.refresh")}</Button>
         {([7, 30] as const).map(value => <Button key={value} size="sm" variant={period === value ? "secondary" : "ghost"} onClick={() => {
           if (value !== period) {
             track("data_period_changed", {

@@ -27,6 +27,8 @@ git push origin HEAD        # 先推版本提交
 git push origin v0.3.0      # 再推 tag，推送即触发发布流水线
 ```
 
+> 上面的 `origin` 指**公开仓**。如果在本仓（私有仓）的目录里执行，`origin` 指向私有仓，免费版 tag 必须推 `upstream`；而且 tag 要打在公开仓 `main` 的提交上（公开仓 main 是 squash 合并，SHA 与私有仓不同），否则会推出一个游离于公开仓主干之外的 tag。Pro 版走另一条流水线，顺序见私有仓 `docs/release-pro.md` 第 4.10 节。
+
 `package.json` 的 `version` 是唯一真源，`yarn release <version>` 同步 `src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`Cargo.lock`，生成 `chore(release): vX` 提交并打 `vX` 标签。**脚本不会自动 push**；默认只允许在 `main` 上、index 干净时执行（4 个版本文件本身也不能有未提交改动），确需从其他分支发版可加 `--allow-branch`。只想检查一致性可以跑 `yarn version:check`。
 
 > `Cargo.lock` 不能漏：日常 CI 用 `cargo build --locked`，manifest 与 lock 里的 `shui` 版本不一致会直接失败。

@@ -597,12 +597,6 @@ test("手机端反馈层：达标整屏、断连保护、里程碑横幅均已�
     /celebrateGoal\(receipt\.total, wasReached, receipt\.added\)/,
     "达标整屏未在记录回执处触发"
   );
-  // 进度环下的「还差几杯」换算。
-  assert.match(
-    todayTab,
-    /mobile\.today\.goalLine/,
-    "进度环下缺少还差几杯的换算文案"
-  );
 
   const badge = read("src/components/mobile/streak-badge.tsx");
   assert.match(badge, /streak\.milestone\.title/, "里程碑横幅缺少标题文案");

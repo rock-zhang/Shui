@@ -88,12 +88,12 @@ export default function DataPage() {
   });
 
   return <div>
-    <h3 className="mb-1 text-lg font-medium">{t("settings.data.title")}</h3>
-    <p className="mb-4 text-xs leading-5 text-muted-foreground">{t("settings.data.description")}</p>
+    <h3 className="mb-4 text-lg font-medium">{t("settings.data.title")}</h3>
 
-    {/* 账号与云备份：多端同步已有独立导航入口，这里不再重复挂。 */}
+    {/* 云端备份要登录账号，登录入口跟着它走；多端同步有独立导航入口，这里不再
+        重复挂。标题写「云端备份」而不是「账号与同步」，否则会被当成同步页。 */}
     <section className="mb-4">
-      <h4 className="mb-1 text-sm font-medium">{t("settings.data.account.title")}</h4>
+      <h4 className="mb-1 text-sm font-medium">{t("settings.data.cloud.group")}</h4>
       <p className="mb-3 text-xs leading-5 text-muted-foreground">{t("settings.data.account.description")}</p>
       <ProStatusLine />
       <CloudBackupCard />

@@ -259,9 +259,13 @@ export function CloudBackupCard({  variant = "desktop",
           : "rounded-lg border p-4"
       }
     >
-      <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-sm font-medium">
         <Cloud className="h-4 w-4" />
         {t("settings.data.cloud.title")}
+        {/* 云备份后续会归入 Pro，先把预期写明，避免以后突然收费。 */}
+        <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium leading-4 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300">
+          {t("settings.data.cloud.limitedFree")}
+        </span>
       </div>
       <p className="mb-3 text-xs leading-5 text-muted-foreground">
         {t("settings.data.cloud.description")}

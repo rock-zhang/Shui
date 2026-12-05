@@ -256,6 +256,10 @@ export function AutoBackupCard({ onImported }: { onImported?: () => void }) {
             <span className="rounded-full border border-primary/30 px-1.5 py-0.5 text-[10px] font-medium text-primary">
               Pro
             </span>
+            {/* 与云备份一致：Pro 能力现阶段免费，先把预期写明。 */}
+            <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium leading-4 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300">
+              {t("autoBackup.limitedFree")}
+            </span>
             {status?.enabled && (
               <span className="text-[11px] text-primary">{t("autoBackup.enabled")}</span>
             )}

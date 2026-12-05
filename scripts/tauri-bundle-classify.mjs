@@ -25,16 +25,64 @@ export const REQUIRED_PLATFORMS = {
 export const ARCH_ALIAS = {
   x64: "x86_64",
   x86: "i686",
+  x86_64: "x86_64",
   arm64: "aarch64",
   amd64: "x86_64",
   aarch64: "aarch64",
 };
 
+/** Pro 产物命名里的平台标签 → updater 的平台前缀。 */
+const PLATFORM_FAMILY = {
+  macOS: "darwin",
+  Windows: "windows",
+  Linux: "linux",
+};
+
 /**
- * 把 Tauri 产物文件名映射到 latest.json 的 platforms key。
- * fixed 是固定后缀的 key；main 是主 key（带优先级，用于 AppImage > deb > rpm）。
+ * Pro 版显式命名 `Shui-Pro-[<版本>-]<macOS|Windows|Linux>-<arch><后缀>`。
+ * 版本段现在不再进文件名（官网下载链接要固定），这里用可选分组兼容旧产物。
+ * 免费版沿用 Tauri 原名（`Shui_0.2.32_x64-setup.exe` 之类），走下面的旧规则。
  */
 export function classify(assetName) {
+  const pro = assetName.match(
+    /^Shui-Pro-(?:[^-]+-)?(macOS|Windows|Linux)-([a-z0-9_]+)(.*)$/,
+  );
+  if (pro) {
+    const [, platformTag, archToken, rest] = pro;
+    const arch = ARCH_ALIAS[archToken];
+    const family = PLATFORM_FAMILY[platformTag];
+    if (arch && family) {
+      const fixed = [];
+      let main = null;
+      if (family === "darwin" && rest.endsWith(".app.tar.gz")) {
+        fixed.push(`darwin-${arch}-app`);
+        main = { key: `darwin-${arch}`, priority: 10 };
+      } else if (family === "windows" && rest.endsWith("-setup.exe")) {
+        fixed.push(`windows-${arch}-nsis`);
+      } else if (family === "windows" && rest.endsWith(".msi")) {
+        fixed.push(`windows-${arch}-msi`);
+        main = { key: `windows-${arch}`, priority: 10 };
+      } else if (family === "linux" && rest.endsWith(".AppImage")) {
+        fixed.push(`linux-${arch}-appimage`);
+        main = { key: `linux-${arch}`, priority: 30 };
+      } else if (family === "linux" && rest.endsWith(".deb")) {
+        fixed.push(`linux-${arch}-deb`);
+        main = { key: `linux-${arch}`, priority: 20 };
+      } else if (family === "linux" && rest.endsWith(".rpm")) {
+        fixed.push(`linux-${arch}-rpm`);
+        main = { key: `linux-${arch}`, priority: 10 };
+      }
+      if (fixed.length > 0) return { fixed, main };
+    }
+    // 平台已显式给出（如 .dmg、.aab），不再交给下面的宽松规则猜。
+    if (family) return { fixed: [], main: null };
+  }
+
+  return classifyLegacy(assetName);
+}
+
+/** 免费版（Tauri 原名）的归类规则，保持原样。 */
+function classifyLegacy(assetName) {
   const fixed = [];
   let main = null;
 
