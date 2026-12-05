@@ -1260,6 +1260,8 @@ class ReminderReceiver : BroadcastReceiver() {
 
         val open = Intent(context, MainActivity::class.java).apply {
             // 不带 EXTRA_OPEN_REMINDER：达标后不该再弹全屏提醒。
+            // 但仍要标记真实入口，避免 app_open 被记成 icon/other。
+            putExtra(AnalyticsTracker.EXTRA_OPEN_SOURCE, "goal_notification")
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

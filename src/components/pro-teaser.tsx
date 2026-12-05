@@ -45,11 +45,12 @@ export function ProTeaser({
     try {
       const path = await exportDrinkBackup();
       track("backup_export", {
-        result: path ? "success" : "cancel",
+        result: path ? "success" : "canceled",
         surface: "pro_teaser",
       });
       if (path) toast.success(t("pro.migrate.exported"));
     } catch {
+      track("backup_export", { result: "failed", surface: "pro_teaser" });
       toast.error(t("settings.data.error"));
     } finally {
       setExporting(false);

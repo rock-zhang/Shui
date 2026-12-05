@@ -45,6 +45,11 @@ object AnalyticsTracker {
     private const val KEY_LAST_SNAPSHOT = "last_permission_snapshot"
     private const val KEY_LAST_PERMISSION_SOURCE = "last_permission_source"
     private const val KEY_LAST_NOTIF_SHOWN_AT = "last_notification_shown_at"
+    /**
+     * 非提醒通知的入口标记：小组件、达标通知等 Intent 带上它，
+     * MainActivity 据此把 app_open.launch_source 写成真实入口而不是 other。
+     */
+    const val EXTRA_OPEN_SOURCE = "com.shui.app.OPEN_SOURCE"
     private const val KEY_INSTALL_CHANNEL = "install_channel"
     private const val KEY_GUIDE_STATUS = "guide_status"
     private const val KEY_GUIDE_DISMISS = "guide_dismiss_count"
@@ -336,7 +341,7 @@ object AnalyticsTracker {
     fun logNotificationOpened(context: Context, coldStart: Boolean) {
         val shownAt = prefs(context).getLong(KEY_LAST_NOTIF_SHOWN_AT, 0L)
         val delaySeconds = if (shownAt > 0) {
-            ((System.currentTimeMillis() - shownAt) / 1000).coerceIn(0, 86_400)
+            ((System.currentTimeMillis() - shownAt) / 1000).coerceAtLeast(0)
         } else {
             -1
         }
@@ -445,7 +450,16 @@ object AnalyticsTracker {
                 .put("progress_bucket", progressBucket(after, goal))
                 .put("goal_reached_after", goalReached)
         )
-        logDrink(context, source, amount, after, goal, goalReached, deferred = true)
+        logDrink(
+            context,
+            source,
+            amount,
+            after,
+            goal,
+            goalReached,
+            deferred = true,
+            isFirstToday = before == 0L && amount > 0,
+        )
     }
 
     fun logDrink(

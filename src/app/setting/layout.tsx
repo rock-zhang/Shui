@@ -124,7 +124,12 @@ export default function RootLayout({
 
   useEffect(() => {
     if (!ready || mobile) return;
-    track("app_open", { launch_source: "icon", cold_start: true });
+    // 启动来源由 Rust 决定（自启动带 --silent），不再一律谎报 icon。
+    void invoke<string>("analytics_launch_source")
+      .catch(() => "icon")
+      .then((launchSource) =>
+        track("app_open", { launch_source: launchSource, cold_start: true })
+      );
     installErrorTracking();
     syncAnalyticsProperties();
   }, [ready, mobile]);

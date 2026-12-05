@@ -36,7 +36,7 @@ import { mergeRemoteEntries } from "@/cross-device/aggregate";
 import { useRemoteToday } from "@/cross-device/use-today";
 import { useRouter } from "next/navigation";
 import { useEntitlement } from "@/hooks/use-entitlement";
-import { track } from "@/lib/analytics";
+import { track, trackFunnel } from "@/lib/analytics";
 import { getStreak, type StreakInfo } from "@/lib/streak";
 
 const PERIODS = [7, 30, 365] as const;
@@ -631,7 +631,13 @@ export default function StatisticsPage() {
                         size="sm"
                         variant="outline"
                         className="h-8 shrink-0"
-                        onClick={() => router.push("/setting/pro")}
+                        onClick={() => {
+                          trackFunnel("pro_need_signal", {
+                            surface: "stats_lock",
+                            reason: "heatmap_locked",
+                          });
+                          router.push("/setting/pro");
+                        }}
                       >
                         {t("settings.statistics.pro.upgrade")}
                       </Button>

@@ -134,6 +134,7 @@ export function OnboardingTour({
         const config = alertRef.current;
         track("onboarding_completed", {
           duration_ms: Math.max(0, Date.now() - shownAt.current),
+          steps_total: ONBOARDING_STEPS.length,
           goal_set: Number(config.gold) > 0,
           gap_bucket: minutesBucket(Number(config.gap)),
           weekday_count: (config.weekdays ?? []).length,

@@ -33,16 +33,10 @@ class MainActivity : TauriActivity() {
         // 邮箱魔法链接冷启动：先暂存，前端挂载后消费。
         GoogleAuthPlugin.holdAuthIntent(intent)
 
-        // 冷启动来源：通知主体点击 / 桌面图标 / 其他（如分享回流）。
-        val fromNotification =
-            intent?.getBooleanExtra(ReminderPlugin.EXTRA_OPEN_REMINDER, false) == true
-        val launchSource = when {
-            fromNotification -> "notification"
-            intent?.action == Intent.ACTION_MAIN -> "icon"
-            else -> "other"
-        }
+        // 冷启动来源：提醒通知主体 / 小组件 / 达标通知 / 桌面图标 / 其他。
+        val launchSource = launchSourceFrom(intent)
         AnalyticsTracker.logAppOpen(this, launchSource, coldStart = true)
-        if (fromNotification) {
+        if (launchSource == "notification") {
             AnalyticsTracker.logNotificationOpened(this, coldStart = true)
         }
         AnalyticsTracker.logPermissionSnapshot(this, this, "startup")
@@ -77,14 +71,31 @@ class MainActivity : TauriActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // 已在前台/后台时点通知主体：不重新走 onCreate，这里补一条打开来源。
-        if (intent.getBooleanExtra(ReminderPlugin.EXTRA_OPEN_REMINDER, false)) {
-            AnalyticsTracker.logAppOpen(this, "notification", coldStart = false)
+        // 单实例复用：任何入口都应补一条暖启动 app_open，来源按 Intent 真实映射。
+        val launchSource = launchSourceFrom(intent)
+        AnalyticsTracker.logAppOpen(this, launchSource, coldStart = false)
+        if (launchSource == "notification") {
             AnalyticsTracker.logNotificationOpened(this, coldStart = false)
         }
         ReminderPlugin.deliverIntent(intent)
         // 暖启动的魔法链接：暂存并直接通知 WebView。
         GoogleAuthPlugin.deliverAuthIntent(intent)
+    }
+
+    /**
+     * 把入口 Intent 映射成 app_open.launch_source：
+     * 提醒通知主体 / 小组件 / 达标通知 / 桌面图标 / 其他（分享、深链等）。
+     */
+    private fun launchSourceFrom(intent: Intent?): String {
+        if (intent == null) return "other"
+        if (intent.getBooleanExtra(ReminderPlugin.EXTRA_OPEN_REMINDER, false)) {
+            return "notification"
+        }
+        when (intent.getStringExtra(AnalyticsTracker.EXTRA_OPEN_SOURCE)) {
+            "widget" -> return "widget"
+            "goal_notification" -> return "goal_notification"
+        }
+        return if (intent.action == Intent.ACTION_MAIN) "icon" else "other"
     }
 
     override fun onResume() {

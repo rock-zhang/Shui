@@ -85,6 +85,12 @@ pub fn run() {
                 if let Err(error) = startup::show_main_window(app) {
                     eprintln!("打开设置窗口失败: {error}");
                 }
+                // 已有进程被再次拉起：按暖启动计入 app_open，避免漏掉入口。
+                crate::desktop_analytics::log_event(
+                    app,
+                    "app_open",
+                    serde_json::json!({ "launch_source": "icon", "cold_start": false }),
+                );
             }
         }),
     );
@@ -306,6 +312,7 @@ pub fn run() {
         crate::desktop_analytics::analytics_sync_properties,
         crate::desktop_analytics::analytics_is_enabled,
         crate::desktop_analytics::analytics_set_enabled,
+        crate::desktop_analytics::analytics_launch_source,
         crate::desktop_analytics::analytics_record_exception,
         commands::quit
     ]);
@@ -418,7 +425,11 @@ pub fn run() {
         .run(|_app, _event| {
             // Finder reopens an existing app without spawning a second process.
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { .. } = _event {
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows,
+                ..
+            } = _event
+            {
                 // 点通知的按钮同样会激活 App 并触发 Reopen。用户只是想在通知里
                 // 记一杯水，不该被设置窗口打断，所以这条路径要按掉：既不走下面
                 // 的 show_main_window，也要把 AppKit 已经带到前台（Accessory
@@ -431,6 +442,15 @@ pub fn run() {
                 }
                 if let Err(error) = startup::show_main_window(_app) {
                     eprintln!("重新打开设置窗口失败: {error}");
+                }
+                // 只有窗口原本不可见才算「打开」；点通知主体也会触发 Reopen，
+                // 那种情况已由 notification 路径记过，这里不重复计数。
+                if !has_visible_windows {
+                    crate::desktop_analytics::log_event(
+                        _app,
+                        "app_open",
+                        serde_json::json!({ "launch_source": "dock", "cold_start": false }),
+                    );
                 }
             }
         });
