@@ -10,11 +10,12 @@ import { useCallback, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Download, X } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { arch, platform } from "@tauri-apps/plugin-os";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import { isProEdition } from "@/lib/edition";
 import { isProUnlocked } from "@/lib/entitlement";
-import { PRO_DESKTOP_URL } from "@/lib/pro-links";
+import { PRO_DESKTOP_URL, resolveProDesktopUrl } from "@/lib/pro-links";
 import { track, trackFunnel, type ProSurface } from "@/lib/analytics";
 import { useEntitlement } from "@/hooks/use-entitlement";
 import { useCloudAccount } from "@/hooks/use-cloud-account";
@@ -24,7 +25,15 @@ const DISMISS_PREFIX = "shui:pro-desktop-nudge:";
 /** 统一入口：埋点 channel 固定 desktop，surface 区分展示位置。 */
 export function openProDesktop(surface: ProSurface) {
   trackFunnel("pro_cta_click", { surface, channel: "desktop" });
-  void openUrl(PRO_DESKTOP_URL).catch(() => {});
+  let url = PRO_DESKTOP_URL;
+  try {
+    // 桌面端可直接问到宿主 platform/arch；浏览器预览或未授权时回落落地页。
+    // 手机端走不到这里（同步卡片直接 openUrl），自然也不会拿手机架构去选桌面包。
+    url = resolveProDesktopUrl(platform(), arch());
+  } catch {
+    // 权限缺失或 web 预览：保持官网下载页，让用户自己选平台。
+  }
+  void openUrl(url).catch(() => {});
 }
 
 /**

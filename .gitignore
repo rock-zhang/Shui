@@ -40,7 +40,7 @@ __pycache__/
 *.jks
 *.keystore
 key.properties
-# 私有仓的签名/密钥目录（付费版只放 Gitee 私有仓）
+# 私有仓的签名/密钥目录（付费版只放 Shui-PRO 私有仓）
 /keystore/
 
 # 桌面端 GA4 Measurement Protocol 凭据（本地构建用，绝不入库）
@@ -71,4 +71,3 @@ key.properties
 *.njsproj
 *.sln
 *.sw?
-docs/play-store/
