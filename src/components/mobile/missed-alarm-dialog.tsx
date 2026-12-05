@@ -196,7 +196,7 @@ export function MissedAlarmDialog({
     >
       <section
         onClick={(event) => event.stopPropagation()}
-        className="w-full max-w-[420px] overflow-hidden rounded-[26px] border border-border/80 bg-card shadow-2xl shadow-slate-950/30 animate-in slide-in-from-bottom-6 duration-300"
+        className="max-h-[85dvh] w-full max-w-[420px] overflow-y-auto rounded-[26px] border border-border/80 bg-card shadow-2xl shadow-slate-950/30 animate-in slide-in-from-bottom-6 duration-300"
       >
         {/* ── 头部：琥珀色而非品牌蓝，这是告警不是推广 ── */}
         <header className="relative overflow-hidden px-5 pb-4 pt-5">
@@ -219,9 +219,6 @@ export function MissedAlarmDialog({
               >
                 {t("mobile.missed.title", { time: clockLabel(missedAt, locale) })}
               </h2>
-              <p className="mt-1 text-[12px] leading-[18px] text-muted-foreground">
-                {t(cleared ? "mobile.missed.cleared" : "mobile.missed.notShown")}
-              </p>
             </div>
             <button
               type="button"
@@ -232,12 +229,43 @@ export function MissedAlarmDialog({
               <X className="h-4 w-4" />
             </button>
           </div>
+          {/* 用户最想知道的是「为什么漏」，所以把原因做成整块重点，
+              而不是一行灰色小字；结论在前，机制解释在后。 */}
+          <div className="relative mt-3 flex gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2">
+            <span
+              aria-hidden="true"
+              className="w-[3px] shrink-0 rounded-full bg-amber-500"
+            />
+            <div className="min-w-0">
+              <p className="text-[12px] font-semibold leading-[17px] text-amber-900 dark:text-amber-200">
+                {t(cleared ? "mobile.missed.cleared" : "mobile.missed.notShown")}
+              </p>
+              <p className="mt-0.5 text-[11px] leading-4 text-amber-900/75 dark:text-amber-200/75">
+                {t(
+                  cleared
+                    ? "mobile.missed.whyCleared"
+                    : "mobile.missed.whyNotShown"
+                )}
+              </p>
+            </div>
+          </div>
         </header>
 
         <div className="px-5 pb-1">
-          <p className="mb-2 text-xs font-medium tracking-wide text-muted-foreground">
-            {t("mobile.missed.checkTwo")}
-          </p>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold tracking-wide text-foreground">
+              {rom.key === "native"
+                ? t("mobile.missed.checkNative")
+                : rom.name
+                  ? t("mobile.missed.checkTwoNamed", { system: rom.name })
+                  : t("mobile.missed.checkTwo")}
+            </p>
+            {rom.key !== "native" && (
+              <span className="shrink-0 text-[10px] text-muted-foreground">
+                {t("mobile.missed.checkHint")}
+              </span>
+            )}
+          </div>
           <BackgroundGuideCards rom={rom} source="missed_dialog" />
 
           <p className="mt-2.5 text-xs leading-[18px] text-muted-foreground">

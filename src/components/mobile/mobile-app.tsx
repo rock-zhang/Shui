@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Toaster } from "@/components/ui/sonner";
 import { usePlatform } from "@/hooks/use-platform";
+import { installBackToClose } from "@/hooks/use-back-to-close";
 import { useSystemBars } from "@/hooks/use-system-bars";
 import { useSafeAreaInset } from "@/hooks/use-safe-area";
 import { useDayChange } from "@/hooks/use-day-change";
@@ -199,6 +200,12 @@ export function MobileApp() {
   useEffect(() => {
     if (tab === "me" && latestVersion) markSeen();
   }, [tab, markSeen, latestVersion]);
+  // 冷启动就接管 Android 返回键，别等第一个浮层挂载：新人引导出现得很早，
+  // 那时再注册会留出一小段按返回直接退 App 的窗口。
+  const { isAndroid } = usePlatform();
+  useEffect(() => {
+    if (isAndroid) installBackToClose();
+  }, [isAndroid]);
   // 系统栏底色 / 图标明暗跟随 App 内主题，避免亮色系统下出现紫色状态栏。
   useSystemBars();
   // 补上 Android WebView 拿不到的状态栏高度，写进 --app-inset-top。

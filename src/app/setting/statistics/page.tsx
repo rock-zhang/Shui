@@ -31,6 +31,11 @@ import {
   summarizeDrinkDays,
 } from "@/lib/drink-history";
 import { useI18n, type Locale, type MessageKey } from "@/lib/i18n";
+import { normalizeDrinkDay, readRevokedRequestIds } from "@/lib/drink-day";
+import { mergeRemoteEntries } from "@/cross-device/aggregate";
+import { useRemoteToday } from "@/cross-device/use-today";
+import { useRouter } from "next/navigation";
+import { useEntitlement } from "@/hooks/use-entitlement";
 import { track } from "@/lib/analytics";
 import { getStreak, type StreakInfo } from "@/lib/streak";
 
@@ -284,6 +289,17 @@ function DrinkPatternCards({ analysis }: { analysis: DrinkPatternAnalysis }) {
 
 export default function StatisticsPage() {
   const { t } = useI18n();
+  const router = useRouter();
+  const {
+    hasFeature,
+    loading: entitlementLoading,
+    uncertain: entitlementUncertain,
+  } = useEntitlement();
+  // 免费版保留最近 30 天真实热力图，Pro 才展开全年并允许 CSV / PNG 导出。
+  const canHeatmap =
+    !entitlementLoading && !entitlementUncertain && hasFeature("stats.heatmap");
+  const canExport =
+    !entitlementLoading && !entitlementUncertain && hasFeature("stats.export");
   const [period, setPeriod] = useState<(typeof PERIODS)[number]>(7);
   const [revision, setRevision] = useState(0);
   const [goal, setGoal] = useState(0);
@@ -303,6 +319,9 @@ export default function StatisticsPage() {
   useEffect(() => onRefresh(() => setRevision(value => value + 1)), []);
   // 桌面窗口常开、跨过零点不会重新挂载，数字会停在昨天。
   useDayChange(() => setRevision(value => value + 1));
+  // 配对后「今日」数字与趋势柱也要含对端，只在展示层合并。
+  const todayKey = getLocalDateKey(new Date());
+  const remoteToday = useRemoteToday(todayKey);
 
   useEffect(() => {
     let cancelled = false;
@@ -338,6 +357,24 @@ export default function StatisticsPage() {
             historyStore.get<DrinkHistoryValue>(getLocalDateKey(date))
           )
         );
+        // 今天这一格补上对端记录：本地账本不动，只是统计展示按两端合计。
+        const todayIndex = dates.length - 1;
+        if (remoteToday?.length && getLocalDateKey(dates[todayIndex]) === todayKey) {
+          const day = normalizeDrinkDay(values[todayIndex], currentGoal, {
+            preferFallbackGoal: true,
+          });
+          const merged = mergeRemoteEntries(
+            day,
+            remoteToday,
+            readRevokedRequestIds(values[todayIndex])
+          );
+          values[todayIndex] = {
+            schemaVersion: 1,
+            total: merged.total,
+            goal: day.goal,
+            entries: merged.entries,
+          };
+        }
         const streakInfo = await getStreak();
 
         if (!cancelled) {
@@ -365,11 +402,24 @@ export default function StatisticsPage() {
     return () => {
       cancelled = true;
     };
-  }, [period, revision]);
+  }, [period, revision, remoteToday, todayKey]);
 
   const visibleDays = useMemo(
     () => days.slice(-period),
     [days, period]
+  );
+  // 免费版保留全年网格骨架，只把最近 30 天之前的数据清空，与移动端一致：
+  // 格子密度和 Pro 相同，只是没有权益时只亮最近 30 天。
+  const heatmapDays = useMemo(
+    () =>
+      canHeatmap
+        ? days
+        : days.map((day, index) =>
+            index >= days.length - 30
+              ? day
+              : { ...day, total: 0, completed: false }
+          ),
+    [days, canHeatmap]
   );
   const visibleEntries = useMemo(
     () => historyEntries.slice(-period),
@@ -450,18 +500,20 @@ export default function StatisticsPage() {
         </div>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="ghost" disabled={loading} onClick={() => setRevision(value => value + 1)}>{t("settings.statistics.refresh")}</Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 px-2.5 text-xs"
-            disabled={exporting}
-            onClick={handleExport}
-          >
-            <Download className="h-3.5 w-3.5" />
-            {exporting
-              ? t("settings.statistics.exporting")
-              : t("settings.statistics.export")}
-          </Button>
+          {canExport && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 px-2.5 text-xs"
+              disabled={exporting}
+              onClick={handleExport}
+            >
+              <Download className="h-3.5 w-3.5" />
+              {exporting
+                ? t("settings.statistics.exporting")
+                : t("settings.statistics.export")}
+            </Button>
+          )}
           <div className="flex rounded-md border p-0.5">
             {PERIODS.map((value) => {
               return (
@@ -557,7 +609,37 @@ export default function StatisticsPage() {
                 period={period}
                 goal={goal}
               />
-              <StatsPanel days={days} goal={goal} period={period} />
+              {entitlementLoading ? (
+                <div
+                  aria-hidden
+                  className="mt-4 h-40 animate-pulse rounded-lg border bg-muted/20"
+                />
+              ) : (
+                <>
+                  <StatsPanel
+                    days={heatmapDays}
+                    goal={goal}
+                    period={canHeatmap ? period : 30}
+                    showExport={canExport}
+                    fill
+                  />
+                  {!canHeatmap && (
+                    <div className="mt-3 flex flex-col gap-2 rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 sm:flex-row sm:items-center sm:justify-between">
+                      <p className="text-xs leading-5 text-muted-foreground">
+                        {t("settings.statistics.pro.freePreview")}
+                      </p>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 shrink-0"
+                        onClick={() => router.push("/setting/pro")}
+                      >
+                        {t("settings.statistics.pro.upgrade")}
+                      </Button>
+                    </div>
+                  )}
+                </>
+              )}
               <DrinkPatternCards analysis={patternAnalysis} />
               <section
                 className="mt-4 rounded-lg border p-4 shadow-xs"

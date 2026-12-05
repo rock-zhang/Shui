@@ -24,7 +24,12 @@ export interface CrossDeviceRoom {
   inviteCode: string;
   members: string[];
   timezone: string;
-  slots?: CrossDeviceSlots;
+  slots: CrossDeviceSlots;
+  /**
+   * 房间档位。免费创建为 free；买断用户的 Pro 层接管时把房间升为 pro，
+   * 免费层只透传不修改，保证落盘快照在两层之间可以互相复用。
+   */
+  tier: "free" | "pro";
 }
 
 /** 一台设备的只读展示态。 */
@@ -62,6 +67,8 @@ export interface CrossDeviceToday {
   goal: number;
   localAmount: number;
   remoteAmount: number;
+  /** 对端独有的记录（已与本地去重、已剔除撤销），供各端明细列表补行展示。 */
+  entries: CrossDeviceEntry[];
 }
 
 export interface CrossDeviceState {
@@ -69,8 +76,6 @@ export interface CrossDeviceState {
   room: CrossDeviceRoom | null;
   devices: CrossDeviceDevice[];
   today: CrossDeviceToday | null;
-  /** 对端承诺的下一次提醒时刻，仅用于展示；免费版不做接管。 */
-  peerNextReminderAt: number | null;
   syncing: boolean;
   lastSyncedAt: number | null;
   error: string | null;
@@ -81,7 +86,6 @@ export const INITIAL_CROSS_DEVICE_STATE: CrossDeviceState = {
   room: null,
   devices: [],
   today: null,
-  peerNextReminderAt: null,
   syncing: false,
   lastSyncedAt: null,
   error: null,

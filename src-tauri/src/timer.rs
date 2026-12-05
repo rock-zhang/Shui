@@ -81,15 +81,18 @@ pub fn remote_reminder_at() -> i64 {
     SYNC_REMOTE_REMINDER_AT.load(Ordering::SeqCst)
 }
 
-/// 桌面当前可用性：锁屏 / 手动暂停 / 同步抑制任一为真即不可用。
+/// 桌面当前可用性：锁屏 / 手动暂停任一为真即不可用。
+///
+/// 同步抑制（SYNC_SUPPRESSED）不算不可用：它是「让出主设备」的结果而不是原因，
+/// 上报成不可用会让 desiredPrimary 在手机接管到期后仍选手机（桌面既被认为
+/// 不可用，心跳又因非主设备停写而过期），「2 小时接管」就变成永久接管。
+/// 抑制只通过 refresh_gate 停本地计时，不影响 presence 上报的可用性。
 #[cfg(not(target_os = "android"))]
 pub fn desktop_availability() -> (bool, &'static str) {
     if SYSTEM_INACTIVE.load(Ordering::SeqCst) {
         (false, "locked")
     } else if MANUAL_PAUSED.load(Ordering::SeqCst) {
         (false, "manual_pause")
-    } else if SYNC_SUPPRESSED.load(Ordering::SeqCst) {
-        (false, "suppressed")
     } else {
         (true, "active")
     }
@@ -163,6 +166,11 @@ mod tests {
         assert!(!IS_RUNNING.load(Ordering::SeqCst), "非主设备必须停表");
         resume_manually();
         assert!(!IS_RUNNING.load(Ordering::SeqCst), "暂停恢复不能越过同步抑制");
+        // 抑制中的桌面必须上报「可用」：接管到期后 desiredPrimary 靠它把
+        // 提醒交回电脑；报成不可用会让手机永久占住提醒。
+        let (available, reason) = desktop_availability();
+        assert!(available, "同步抑制不能算设备不可用");
+        assert_eq!(reason, "active");
         set_sync_suppressed(false);
         assert!(IS_RUNNING.load(Ordering::SeqCst), "恢复主设备后放行");
     }

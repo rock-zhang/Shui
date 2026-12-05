@@ -23,8 +23,8 @@ import {
   type Firestore,
   type Unsubscribe,
 } from "firebase/firestore";
-import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { invoke } from "@tauri-apps/api/core";
 import {
   cloudAuth,
   cloudFirestore,
@@ -39,6 +39,7 @@ import {
 } from "./state";
 import { readLocalToday } from "./store";
 import { combineToday } from "./aggregate";
+import { clearTodayCache, writeTodayCache } from "./cache";
 import {
   CROSS_DEVICE_STALE_MS,
   type CrossDeviceDevice,
@@ -64,7 +65,6 @@ interface PresenceSnapshot {
   role: CrossDeviceRole | null;
   platform: string;
   lastSeen: number;
-  nextReminderAt: number | null;
 }
 
 function errorCode(error: unknown): string {
@@ -90,6 +90,16 @@ function asStringArray(value: unknown): string[] {
     : [];
 }
 
+/** Android 桌面小组件读的是原生文件，缓存变化后叫醒原生化重画。 */
+function refreshNativeWidget(): void {
+  if (typeof navigator === "undefined" || !/Android/i.test(navigator.userAgent)) {
+    return;
+  }
+  void invoke("refresh_widget").catch(() => {
+    // 桌面端没有这个命令；刷新失败也不影响同步本身。
+  });
+}
+
 class CrossDeviceSession {
   private db: Firestore | null = null;
   private initPromise: Promise<void> | null = null;
@@ -106,6 +116,8 @@ class CrossDeviceSession {
   private uploadTimer: ReturnType<typeof setTimeout> | null = null;
   private uploading = false;
   private eventsBound = false;
+  /** restore 进行中标记：App 启动与卡片挂载会几乎同时触发恢复。 */
+  private restoring = false;
 
   nowMs(): number {
     return Date.now();
@@ -132,43 +144,53 @@ class CrossDeviceSession {
 
   async restore(role: CrossDeviceRole): Promise<void> {
     this.role = role;
-    const stored = await readPersistedRoom();
-    if (!stored) return;
-    setCrossDeviceState({ status: "offline", room: stored });
+    // 已挂着的房间不必重复恢复；监听被清空时仍允许重试接回。
+    if (this.restoring || (this.room && this.unsubs.length)) return;
+    this.restoring = true;
     try {
-      await this.init();
-    } catch (error) {
-      setCrossDeviceState({ status: "offline", error: errorCode(error) });
-      return;
-    }
+      const stored = await readPersistedRoom();
+      if (!stored) return;
+      setCrossDeviceState({ status: "offline", room: stored });
+      try {
+        await this.init();
+      } catch (error) {
+        setCrossDeviceState({ status: "offline", error: errorCode(error) });
+        return;
+      }
 
-    const roomRef = doc(this.db!, "rooms", stored.roomId);
-    let snapshot: DocumentSnapshot | null = null;
-    try {
-      snapshot = await getDocFromServer(roomRef);
-    } catch (error) {
-      if (errorCode(error) === "PERMISSION") {
+      const roomRef = doc(this.db!, "rooms", stored.roomId);
+      let snapshot: DocumentSnapshot | null = null;
+      try {
+        snapshot = await getDocFromServer(roomRef);
+      } catch (error) {
+        if (errorCode(error) === "PERMISSION") {
+          await this.forget();
+          return;
+        }
+        // 离线冷启动：先用本地快照挂起监听，联网后 onSnapshot 会校正。
+        await this.attach(stored);
+        return;
+      }
+
+      if (!snapshot.exists()) {
         await this.forget();
         return;
       }
-      // 离线冷启动：先用本地快照挂起监听，联网后 onSnapshot 会校正。
-      await this.attach(stored);
-      return;
+      const room = this.asRoom(stored.roomId, snapshot.data());
+      if (!room || !room.members.includes(this.uid)) {
+        await this.forget();
+        return;
+      }
+      await this.attach(room);
+    } finally {
+      this.restoring = false;
     }
-
-    if (!snapshot.exists()) {
-      await this.forget();
-      return;
-    }
-    const room = this.asRoom(stored.roomId, snapshot.data());
-    if (!room || !room.members.includes(this.uid)) {
-      await this.forget();
-      return;
-    }
-    await this.attach(room);
   }
 
-  async create(): Promise<void> {
+  async create(role: CrossDeviceRole): Promise<void> {
+    // 角色决定本机占哪个席位。这里必须由调用方传入：首次配对不会走 restore，
+    // 否则手机也会带着默认的 desktop 角色去抢已在使用的席位，被规则直接拒绝。
+    this.role = role;
     await this.init();
     const db = this.db!;
     const roomId = newRoomId();
@@ -203,10 +225,13 @@ class CrossDeviceSession {
       members: [this.uid],
       timezone,
       slots,
+      tier: "free",
     });
   }
 
-  async join(rawCode: string): Promise<void> {
+  async join(rawCode: string, role: CrossDeviceRole): Promise<void> {
+    // 同 create：加入方也要先声明自己是桌面还是手机，才能占到空的那个席位。
+    this.role = role;
     const inviteCode = normalizeInviteCode(rawCode);
     if (!isInviteCodeValid(inviteCode)) throw new Error("INVALID_CODE");
     await this.init();
@@ -269,8 +294,8 @@ class CrossDeviceSession {
     const patch: Record<string, unknown> = {
       members: arrayRemove(targetUid),
     };
-    if (room.slots?.desktop === targetUid) patch["slots.desktop"] = "";
-    if (room.slots?.mobile === targetUid) patch["slots.mobile"] = "";
+    if (room.slots.desktop === targetUid) patch["slots.desktop"] = "";
+    if (room.slots.mobile === targetUid) patch["slots.mobile"] = "";
     await updateDoc(doc(this.db, "rooms", room.roomId), patch);
   }
 
@@ -347,7 +372,24 @@ class CrossDeviceSession {
     resetCrossDeviceState();
   }
 
+  /**
+   * Pro 层接管房间时让位：停掉本会话的监听、心跳与状态，
+   * 但保留落盘房间——同一个房间由 Pro 层继续用，不需要重新配对。
+   * 与 forget() 的区别：forget 是「解除绑定」（连落盘一起清）。
+   */
+  standDown(): void {
+    this.stop();
+    this.room = null;
+    this.remoteDay = null;
+    this.presence.clear();
+    resetCrossDeviceState();
+  }
+
   private async attach(room: CrossDeviceRoom): Promise<void> {
+    // 换房间（重新配对 / 冷启动恢复）必须先停掉旧房间的监听：
+    // 否则 presence / drink 还挂在旧房间上，新房间既收不到对端数据，
+    // 旧房间被删除时还会把当前状态重置成「未配对」。
+    if (this.room?.roomId !== room.roomId) this.stop();
     this.room = room;
     await writePersistedRoom(room);
     setCrossDeviceState({
@@ -417,15 +459,10 @@ class CrossDeviceSession {
                   : null,
               platform: typeof data.platform === "string" ? data.platform : "",
               lastSeen: toMillis(data.lastSeen),
-              nextReminderAt:
-                typeof data.nextReminderAt === "number"
-                  ? data.nextReminderAt
-                  : null,
             });
           });
           setCrossDeviceState({
             devices: this.buildDevices(),
-            peerNextReminderAt: this.peerNextReminder(),
           });
         },
         (error) => this.handleListenerError(error)
@@ -472,10 +509,16 @@ class CrossDeviceSession {
     this.eventsBound = true;
     void listen<string>("store://change", (event) => {
       if (String(event.payload ?? "").endsWith("drink_history_store.json")) {
+        // 本地记水 / 撤销先就地重算：今日合计立刻变，上传云端仍走防抖，
+        // 连点不会把写云端刷成风暴。
+        void this.recompute();
         this.scheduleUpload();
       }
     });
-    void listen("shui:drink-recorded", () => this.scheduleUpload());
+    void listen("shui:drink-recorded", () => {
+      void this.recompute();
+      this.scheduleUpload();
+    });
     if (typeof window !== "undefined") {
       window.addEventListener("online", () => {
         void this.writePresence();
@@ -495,21 +538,12 @@ class CrossDeviceSession {
     this.uploadTimer = setTimeout(() => {
       this.uploadTimer = null;
       void this.uploadToday();
-    }, 2000);
+    }, 600);
   }
 
   private async writePresence(): Promise<void> {
     const room = this.room;
     if (!room || !this.db || !this.uid) return;
-    let nextReminderAt: number | null = null;
-    if (this.role === "mobile") {
-      try {
-        const value = await invoke<number | null>("get_next_reminder");
-        if (typeof value === "number" && value > 0) nextReminderAt = value;
-      } catch {
-        // 免费构建可能没有该命令，忽略即可。
-      }
-    }
     try {
       await setDoc(
         doc(this.db, "rooms", room.roomId, "presence", this.uid),
@@ -519,7 +553,6 @@ class CrossDeviceSession {
           available: true,
           reason: "active",
           lastSeen: serverTimestamp(),
-          nextReminderAt,
           writerUid: this.uid,
         }
       );
@@ -536,7 +569,12 @@ class CrossDeviceSession {
     this.uploading = true;
     try {
       const local = await readLocalToday(key, room.timezone);
-      if (!local.entries.length && !local.goal) {
+      // 只剩撤销墓碑时也必须上传：否则「删掉最后一笔」永远同步不到对端。
+      if (
+        !local.entries.length &&
+        !local.goal &&
+        !local.revokedRequestIds.length
+      ) {
         setCrossDeviceState({ syncing: false });
         return;
       }
@@ -599,7 +637,12 @@ class CrossDeviceSession {
         goal: combined.goal,
         localAmount: combined.localAmount,
         remoteAmount: combined.remoteAmount,
+        entries: combined.remoteEntries,
       },
+    });
+    // 桌面小窗、菜单栏进度环在独立 WebView 里没有会话，用落盘缓存共享对端水量。
+    void writeTodayCache(key, combined.remoteAmount).then((changed) => {
+      if (changed) refreshNativeWidget();
     });
   }
 
@@ -607,8 +650,8 @@ class CrossDeviceSession {
     const room = this.room;
     if (!room) return [];
     const slotRole = (uid: string): CrossDeviceRole | null => {
-      if (room.slots?.desktop === uid) return "desktop";
-      if (room.slots?.mobile === uid) return "mobile";
+      if (room.slots.desktop === uid) return "desktop";
+      if (room.slots.mobile === uid) return "mobile";
       return null;
     };
     return room.members
@@ -634,16 +677,6 @@ class CrossDeviceSession {
       );
   }
 
-  private peerNextReminder(): number | null {
-    for (const [uid, snapshot] of this.presence) {
-      if (uid === this.uid) continue;
-      if (snapshot.nextReminderAt && snapshot.nextReminderAt > 0) {
-        return snapshot.nextReminderAt;
-      }
-    }
-    return null;
-  }
-
   private todayKey(room: CrossDeviceRoom): string {
     return (
       dateKeyInZone(Date.now(), room.timezone) ??
@@ -663,6 +696,7 @@ class CrossDeviceSession {
       data.slots && typeof data.slots === "object"
         ? (data.slots as Record<string, unknown>)
         : null;
+    if (!rawSlots) return null;
     return {
       roomId,
       inviteCode: typeof data.inviteCode === "string" ? data.inviteCode : "",
@@ -671,13 +705,11 @@ class CrossDeviceSession {
         typeof data.timezone === "string" && data.timezone
           ? data.timezone
           : roomTimezone(),
-      slots: rawSlots
-        ? {
-            desktop:
-              typeof rawSlots.desktop === "string" ? rawSlots.desktop : "",
-            mobile: typeof rawSlots.mobile === "string" ? rawSlots.mobile : "",
-          }
-        : undefined,
+      slots: {
+        desktop: typeof rawSlots.desktop === "string" ? rawSlots.desktop : "",
+        mobile: typeof rawSlots.mobile === "string" ? rawSlots.mobile : "",
+      },
+      tier: data.tier === "pro" ? "pro" : "free",
     };
   }
 
@@ -765,6 +797,8 @@ class CrossDeviceSession {
     this.unsubToday?.();
     this.unsubToday = null;
     this.clearTimers();
+    // 解绑 / 换房间 / 交给 Pro 层时同步清掉小窗缓存，避免继续累加旧房间的水量。
+    void clearTodayCache();
   }
 }
 

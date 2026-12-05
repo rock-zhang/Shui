@@ -233,6 +233,34 @@ object ReminderScheduler {
     fun todayAmount(context: Context): Long =
         storedTodayAmount(context) + pendingTodayAmount(context)
 
+    /**
+     * 桌面小组件专用的今日已喝量：本机账本 + 跨端同步的对端水量。
+     *
+     * 只有小组件展示用它；通知进度、达标通知、提醒排期仍用 [todayAmount]，
+     * 避免「另一台设备喝的水」在这台手机上触发达标通知或改变提醒节奏。
+     */
+    fun todayAmountWithRemote(context: Context): Long =
+        todayAmount(context) + remoteTodayAmount(context)
+
+    /**
+     * 读 Web 层跨端会话写下的 `cross_device_today_store.json`。
+     *
+     * 未配对、缓存还没写、或缓存的日期不是今天（跨端按房间时区算）时都按 0，
+     * 宁可少算也不把昨天的水量加到今天的进度上。
+     */
+    private fun remoteTodayAmount(context: Context): Long {
+        return try {
+            val file = File(appDataDir(context), "cross_device_today_store.json")
+            if (!file.exists()) return 0
+            val today = JSONObject(file.readText()).optJSONObject("today") ?: return 0
+            val key = SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date())
+            if (today.optString("dateKey") != key) return 0
+            today.optLong("remoteAmount", 0).coerceAtLeast(0)
+        } catch (_: Exception) {
+            0
+        }
+    }
+
     /** 已回灌进 store 的今日总量。 */
     private fun storedTodayAmount(context: Context): Long {
         return try {

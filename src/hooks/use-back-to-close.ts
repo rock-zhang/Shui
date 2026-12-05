@@ -1,92 +1,77 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { exit, onBackButtonPress } from "@tauri-apps/api/app";
+import { invoke } from "@tauri-apps/api/core";
+import { PLATFORM_OS } from "@/lib/constants";
+import { detectPlatform } from "@/lib/mobile";
 import { usePlatform } from "./use-platform";
 
 /**
- * Android 系统返回键的浮层拦截。
+ * Android 系统返回键的统一接管。
  *
- * 原生侧（wry 的 WryActivity）对返回键的处理是：WebView 有历史记录就
- * goBack()（前端表现为 popstate），没有就直接结束 Activity 回桌面。
- * 本项目是 SPA，历史栈平时为空，所以弹窗开着时按返回键会直接退到桌面。
+ * Tauri 2 的 TauriActivity 关掉了 wry 自带的返回处理（handleBackNavigation=false），
+ * 返回键由 AppPlugin 接管：JS 没有注册 `back-button` 监听时，它按
+ * `webView.canGoBack()` 决定 goBack 还是结束 Activity；一旦注册，就把每次
+ * 返回交给 JS。
  *
- * 解法是「哨兵条目」：每个打开着的浮层往历史栈压一条同文档的
- * pushState 记录，并把当时的层号写进 history.state。返回键触发 popstate 时
- * 读当前条目的层号，把比它更深的浮层全部关掉。
+ * 旧实现往 WebView 历史栈压哨兵 + 监听 popstate，在冷启动的第一个浮层
+ * （新人引导）上不可靠：那时 Next.js App Router 还会改写 history.state，
+ * canGoBack() 可能是 false，返回键直接结束了 Activity。改用官方事件后
+ * 不再依赖 WebView 历史栈。
  *
- * 这里刻意不在 popstate 里重压哨兵：旧实现在关掉栈顶后立刻补一条，
- * 嵌套浮层（子页里再开语言抽屉）时补压与组件卸载的先后顺序会把栈弄乱，
- * 表现为「连按两次返回直接退桌面」。层号方案让每条历史记录与每个浮层
- * 一一对应，返回几次就关几层，不依赖压栈时机。
- *
- * 组件主动关闭浮层（点按钮、上层卸载）时，把它占用的哨兵回收掉，
- * 保证「没有浮层时返回键仍然退 App」。
- *
- * 只在 Android 注册（桌面/iOS 没有系统返回键，压哨兵只会污染历史栈）。
+ * 回调规则与系统一致：有浮层就关最上面那个；没有浮层才结束 App。
  */
 
 type CloseFn = () => void;
 
-type Entry = { close: CloseFn };
-
 /** 打开着的浮层，后进先出——返回键永远关最上面的那个。 */
-const stack: Entry[] = [];
-/** 当前条目的哨兵层数，与 history.state.__shuiBackGuard 保持同步。 */
-let guardDepth = 0;
-/** 已发出、还没等到 popstate 的 history.back() 次数（用于回收哨兵）。 */
-let pendingBacks = 0;
+const stack: CloseFn[] = [];
 
-function readGuardDepth(): number {
-  const state = history.state as { __shuiBackGuard?: unknown } | null;
-  const value = state?.__shuiBackGuard;
-  return typeof value === "number" && value > 0 ? value : 0;
-}
+let installed = false;
+let installing: Promise<void> | null = null;
 
-function registerBackClose(close: CloseFn): () => void {
-  const entry: Entry = { close };
-  stack.push(entry);
-  guardDepth = stack.length;
-  history.pushState({ __shuiBackGuard: guardDepth }, "");
-
-  let removed = false;
-  return () => {
-    if (removed) return;
-    removed = true;
-    const index = stack.indexOf(entry);
-    // -1：返回键那条路径已经把它弹掉了，对应的历史条目也已被消费。
-    if (index === -1) return;
-    stack.splice(index, 1);
-    // 组件主动关闭：把自己那条哨兵退掉。同一帧可能有多个浮层一起卸载，
-    // 按差量补齐，避免历史栈里留下没人认领的条目。
-    while (guardDepth > stack.length) {
-      guardDepth -= 1;
-      pendingBacks += 1;
-      history.back();
-    }
-  };
-}
-
-if (typeof window !== "undefined") {
-  // WebView 重建（改权限、极端情况下的 Activity 重启）会重新执行本模块，
-  // 但历史栈还在。把当前条目标记为「没有浮层」，避免旧层号让返回键失灵。
-  guardDepth = readGuardDepth();
-  if (guardDepth > 0) {
-    guardDepth = 0;
-    history.replaceState(null, "");
+function handleBack() {
+  // 先弹出再关：关闭是异步渲染，连按两次返回时第二次不应重复关同一个浮层。
+  const top = stack.pop();
+  if (top) {
+    top();
+    return;
   }
-
-  window.addEventListener("popstate", () => {
-    guardDepth = readGuardDepth();
-    // 自己回收哨兵触发的 popstate 不是用户按的返回键。
-    if (pendingBacks > 0) {
-      pendingBacks -= 1;
-      return;
-    }
-    // 用户返回：关掉比当前历史深度更深的浮层（正常一次只关一层）。
-    while (stack.length > guardDepth) {
-      stack.pop()?.close();
-    }
+  // 没有浮层：退出 App。
+  //
+  // Android 上不能用 exit()：它在 Tauri 2 里就是 Activity.finish()。用户按返回
+  // 回到桌面后立刻点图标时，singleTask 会把启动路由给这个正在结束的旧实例，
+  // 随后的 onDestroy 把刚拉起的界面一起关掉——表现为「启动一半被杀、要再点
+  // 一次」。改为 moveTaskToBack：Activity 留在栈里，图标点击走 onNewIntent
+  // 恢复，竞态消失；闹钟走 AlarmManager，退后台不影响提醒。
+  if (detectPlatform() === PLATFORM_OS.ANDROID) {
+    void invoke<boolean>("minimize_app")
+      .catch(() => {
+        // 原生桥不可用时退回 exit()，至少不把返回键吞掉。
+        return exit(0);
+      })
+      .catch(() => {
+        if (window.history.length > 1) window.history.back();
+      });
+    return;
+  }
+  void exit(0).catch(() => {
+    if (window.history.length > 1) window.history.back();
   });
+}
+
+/** 尽早安装。重复调用只注册一次，注册失败时允许下次重试。 */
+export function installBackToClose(): void {
+  if (installed || installing) return;
+  installing = onBackButtonPress(handleBack)
+    .then(() => {
+      installed = true;
+    })
+    .catch(() => {
+      // 旧版 Tauri 或不支持该事件的平台上保持原生行为。
+      installing = null;
+    });
 }
 
 /**
@@ -95,15 +80,21 @@ if (typeof window !== "undefined") {
  */
 export function useBackToClose(open: boolean, close: CloseFn) {
   const { isAndroid } = usePlatform();
-  // close 常是内联箭头函数，存 ref 保证它变化时不会反复注销/注册
-  //（那会让哨兵在历史栈里来回弹压）。
+  // close 常是内联箭头函数，存 ref 保证它变化时不会反复注销/注册。
   const closeRef = useRef(close);
   useEffect(() => {
     closeRef.current = close;
   }, [close]);
 
   useEffect(() => {
-    if (!isAndroid || !open) return;
-    return registerBackClose(() => closeRef.current());
+    if (!isAndroid) return;
+    installBackToClose();
+    if (!open) return;
+    const entry: CloseFn = () => closeRef.current();
+    stack.push(entry);
+    return () => {
+      const index = stack.indexOf(entry);
+      if (index !== -1) stack.splice(index, 1);
+    };
   }, [isAndroid, open]);
 }

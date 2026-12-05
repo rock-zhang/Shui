@@ -6,8 +6,10 @@ import { Button } from "@/components/ui/button";
 import { ManualDrink } from "@/components/manual-drink";
 import { DrinkDetails } from "@/components/drink-details";
 import { Progress } from "@/components/ui/progress";
-import { getLocalDateKey, getRecentDates, normalizeDrinkDay, type DrinkHistoryValue } from "@/lib/drink-day";
+import { getLocalDateKey, getRecentDates, normalizeDrinkDay, readRevokedRequestIds, type DrinkHistoryValue } from "@/lib/drink-day";
 import { STORE_NAME } from "@/lib/constants";
+import { mergeRemoteEntries } from "@/cross-device/aggregate";
+import { useRemoteToday } from "@/cross-device/use-today";
 import { onRefresh } from "@/lib/mobile";
 import { useDayChange } from "@/hooks/use-day-change";
 import { useI18n } from "@/lib/i18n";
@@ -54,14 +56,50 @@ export default function DrinkHistoryPage() {
   useEffect(() => onRefresh(refresh), []);
   // 同理：跨过零点后「今天」换了一天，不重读会一直停在昨天。
   useDayChange(refresh);
+  const todayKey = getLocalDateKey(new Date());
+  const remoteToday = useRemoteToday(todayKey);
+  // 配对后今日数字与明细都要含对端；只在展示层合并，本地账本与导出保持本机口径。
+  const mergedEntries = useMemo(() => {
+    if (!remoteToday?.length) return entries;
+    const index = entries.findIndex(([key]) => key === todayKey);
+    if (index < 0) return entries;
+    const day = normalizeDrinkDay(entries[index][1], goal, {
+      preferFallbackGoal: true,
+    });
+    const merged = mergeRemoteEntries(
+      day,
+      remoteToday,
+      readRevokedRequestIds(entries[index][1])
+    );
+    const next = [...entries];
+    next[index] = [
+      todayKey,
+      {
+        schemaVersion: 1,
+        total: merged.total,
+        goal: day.goal,
+        entries: merged.entries,
+      },
+    ];
+    return next;
+  }, [entries, goal, remoteToday, todayKey]);
   // 当天进度：entries 里最近一天就是今天，跨天后 revision 刷新会重读。
   const todayProgress = useMemo(() => {
-    const todayKey = getLocalDateKey(new Date());
-    const value = entries.find(([key]) => key === todayKey)?.[1];
+    const value = mergedEntries.find(([key]) => key === todayKey)?.[1];
     const day = normalizeDrinkDay(value, goal, { preferFallbackGoal: true });
     const ratio = day.goal > 0 ? Math.min(day.total / day.goal, 1) : 0;
-    return { total: day.total, goal: day.goal, ratio, reached: day.goal > 0 && day.total >= day.goal };
-  }, [entries, goal]);
+    const remoteAmount = day.entries.reduce(
+      (sum, entry) => (entry.remote ? sum + entry.amount : sum),
+      0
+    );
+    return {
+      total: day.total,
+      goal: day.goal,
+      ratio,
+      reached: day.goal > 0 && day.total >= day.goal,
+      remoteAmount,
+    };
+  }, [mergedEntries, goal, todayKey]);
   return <div>
     <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-lg font-medium">{t("settings.history.title")}</h3>
@@ -88,6 +126,11 @@ export default function DrinkHistoryPage() {
         </span>
       </div>
       <Progress value={todayProgress.ratio * 100} className="mt-3" />
+      {todayProgress.remoteAmount > 0 && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {t("mobile.today.remoteAmount", { amount: todayProgress.remoteAmount })}
+        </p>
+      )}
       {todayProgress.goal === 0 && (
         <p className="mt-2 text-xs text-muted-foreground">{t("settings.history.noGoal")}</p>
       )}
@@ -95,6 +138,6 @@ export default function DrinkHistoryPage() {
     <ManualDrink onRecorded={refresh} />
     {error ? <p role="alert" className="text-sm text-destructive">{t("settings.history.error")}</p>
       : loading ? <p className="text-sm text-muted-foreground">{t("settings.history.loading")}</p>
-        : <DrinkDetails entries={entries} goal={goal} onChanged={refresh} />}
+        : <DrinkDetails entries={mergedEntries} goal={goal} onChanged={refresh} />}
   </div>;
 }

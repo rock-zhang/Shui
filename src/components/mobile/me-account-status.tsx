@@ -13,5 +13,8 @@ export function MeAccountStatus() {
   const { t } = useI18n();
   const { ready, account } = useCloudAccount();
   if (!ready) return null;
-  return <>{account?.email ?? t("account.notSignedIn")}</>;
+  // 已登录时顶部身份卡已经展示过邮箱，这里不再重复：邮箱一长（尤其英文）
+  // 就会把左侧的「账号与同步」文案挤掉，只保留未登录时的提示。
+  if (account) return null;
+  return <>{t("account.notSignedIn")}</>;
 }

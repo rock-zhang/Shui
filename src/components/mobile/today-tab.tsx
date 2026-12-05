@@ -358,7 +358,7 @@ function NextReminderLine({
 
 export function TodayTab() {
   const { t, locale } = useI18n();
-  const { today, goal, error, streak } = useDrinkData(7);
+  const { today, goal, error, streak, remoteAmount } = useDrinkData(7);
   const lastStreak = useRef<number | null>(null);
   const [proOpen, setProOpen] = useState(false);
   const { entitlement, loading: entitlementLoading, uncertain } =
@@ -697,6 +697,11 @@ export function TodayTab() {
                 Math.ceil((goalValue - today.total) / (quickAmounts[0] || 200))
               ),
             })}
+          </p>
+        )}
+        {remoteAmount > 0 && (
+          <p className="mt-1 text-center text-[11px] text-muted-foreground">
+            {t("mobile.today.remoteAmount", { amount: remoteAmount })}
           </p>
         )}
         <p className="mt-4 text-center text-xs leading-5 text-muted-foreground">
@@ -1235,7 +1240,13 @@ function TodayDetailList({
             <span className="text-sm font-semibold tabular-nums text-primary">
               {entry.amount} ml
             </span>
-            {entry.requestId &&
+            {entry.remote ? (
+              // 对端记录只能看：撤销要回到记下它的那台设备，否则本地没有这笔可撤销。
+              <span className="w-full text-right text-[11px] text-muted-foreground">
+                {t("common.details.remoteOnly")}
+              </span>
+            ) : (
+              entry.requestId &&
               (confirmUndo === entry.requestId ? (
                 <span className="flex w-full items-center justify-end gap-1 pt-1">
                   <span className="mr-auto text-xs text-muted-foreground">
@@ -1263,7 +1274,8 @@ function TodayDetailList({
                 >
                   <Undo2 className="h-4 w-4" />
                 </Button>
-              ))}
+              ))
+            )}
           </li>
         );
       })}

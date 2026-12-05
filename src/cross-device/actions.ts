@@ -15,14 +15,17 @@ export async function restoreCrossDevice(
   await crossDeviceSession.restore(role);
 }
 
-export async function createCrossDevice(): Promise<void> {
+export async function createCrossDevice(role: CrossDeviceRole): Promise<void> {
   const { crossDeviceSession } = await import("./session");
-  await crossDeviceSession.create();
+  await crossDeviceSession.create(role);
 }
 
-export async function joinCrossDevice(code: string): Promise<void> {
+export async function joinCrossDevice(
+  code: string,
+  role: CrossDeviceRole
+): Promise<void> {
   const { crossDeviceSession } = await import("./session");
-  await crossDeviceSession.join(code);
+  await crossDeviceSession.join(code, role);
 }
 
 export async function refreshCrossDeviceCode(): Promise<string> {
@@ -40,4 +43,13 @@ export async function unbindCrossDevice(
 export async function removeCrossDeviceDevice(uid: string): Promise<void> {
   const { crossDeviceSession } = await import("./session");
   await crossDeviceSession.removeDevice(uid);
+}
+
+/**
+ * Pro 层接管房间时调用：停掉免费会话的监听与状态。
+ * 落盘房间保留，Pro 层原地升级同一房间，用户无需重新配对。
+ */
+export async function standDownCrossDevice(): Promise<void> {
+  const { crossDeviceSession } = await import("./session");
+  crossDeviceSession.standDown();
 }

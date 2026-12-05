@@ -6,6 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import { load as loadStore } from "@tauri-apps/plugin-store";
 import "./index.css";
 import { STORE_NAME } from "@/lib/constants";
+import { readTodayCache } from "@/cross-device/cache";
 import { useI18n } from "@/lib/i18n";
 import { useTheme } from "next-themes";
 import { useDayChange } from "@/hooks/use-day-change";
@@ -88,6 +89,8 @@ export default function WidgetPage() {
   const [ready, setReady] = useState(false);
   const [goal, setGoal] = useState(0);
   const [total, setTotal] = useState(0);
+  // 小窗没有同步会话：对端今天的合计从主窗口写下的缓存里读。
+  const [remoteAmount, setRemoteAmount] = useState(0);
   const [quickAmounts, setQuickAmounts] = useState<number[]>([
     ...DEFAULT_QUICK_AMOUNTS,
   ]);
@@ -126,8 +129,12 @@ export default function WidgetPage() {
       ]);
 
       const nextGoal = Number(alert?.gold) || 0;
+      // 跨端配对后小窗也显示两端合计：本地总量 + 缓存里的对端水量。
+      const remote = await readTodayCache(getTodayDate());
+      const localTotal = normalizeDrinkDay(todayValue, nextGoal).total;
       setGoal(nextGoal);
-      setTotal(normalizeDrinkDay(todayValue, nextGoal).total);
+      setTotal(localTotal);
+      setRemoteAmount(remote);
       setQuickAmounts((previous) => {
         const amounts = normalizeQuickAmounts(alert?.quickAmounts).slice(0, 3);
         return previous.length === amounts.length &&
@@ -148,7 +155,7 @@ export default function WidgetPage() {
           pausedUntil: general?.pausedUntil,
         }),
         goal: nextGoal,
-        todayTotal: normalizeDrinkDay(todayValue, nextGoal).total,
+        todayTotal: localTotal + remote,
       });
       setReady(true);
     } catch (error) {
@@ -206,7 +213,8 @@ export default function WidgetPage() {
       if (typeof path !== "string") return;
       if (
         path.endsWith(STORE_NAME.config) ||
-        path.endsWith(STORE_NAME.drink_history)
+        path.endsWith(STORE_NAME.drink_history) ||
+        path.endsWith(STORE_NAME.crossDevice)
       ) {
         void loadData();
       }
@@ -223,8 +231,9 @@ export default function WidgetPage() {
   }, [loadData]);
 
   const colors = resolvedTheme === "dark" ? DARK : LIGHT;
+  const combinedTotal = total + remoteAmount;
   const percent =
-    goal > 0 ? Math.min(100, Math.round((total / goal) * 100)) : 0;
+    goal > 0 ? Math.min(100, Math.round((combinedTotal / goal) * 100)) : 0;
   const nextText = remote.suppressed
     ? widgetRemoteText(remote.at, t, locale)
     : schedule
@@ -302,7 +311,7 @@ export default function WidgetPage() {
           }}
           data-tauri-drag-region
         >
-          {total}
+          {combinedTotal}
           <span style={{ fontSize: 14, fontWeight: 400, marginLeft: 3 }}>
             ml
           </span>

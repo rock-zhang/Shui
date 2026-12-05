@@ -2,21 +2,26 @@
 
 import { useState } from "react";
 import { Download } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
+import { load } from "@tauri-apps/plugin-store";
 import { toast } from "sonner";
 import { useDrinkData } from "@/hooks/use-drink-data";
 import { useYearHeatmap } from "@/hooks/use-year-heatmap";
 import { useEntitlement } from "@/hooks/use-entitlement";
 import { useBillingPrice } from "@/hooks/use-billing-price";
-import { proModule } from "@/pro";
+import { StatsPanel } from "@/components/stats-panel";
 import { exportDrinkBackup } from "@/lib/data-backup";
+import { STORE_NAME } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import { ProUncertainHint } from "@/components/pro-uncertain";
 import {
+  exportDrinkHistoryCsv,
   type DrinkDaySummary,
   type DrinkPatternAnalysis,
   type DrinkTimeBucket,
   type DrinkTypeBucket,
 } from "@/lib/drink-history";
+import type { DrinkHistoryValue } from "@/lib/drink-day";
 import type { ReminderSummary } from "@/lib/reminder-history";
 import {
   MobileEmpty,
@@ -315,6 +320,24 @@ function ReminderStats({
   );
 }
 
+/** 权益还在读取 / 无法确认时的灰格占位，形状与真实热力图一致。 */
+function HeatmapPlaceholder() {
+  return (
+    <div
+      aria-hidden
+      className="grid grid-cols-[repeat(26,minmax(0,1fr))] gap-1"
+    >
+      {Array.from({ length: 52 }, (_, index) => (
+        <span
+          key={index}
+          className="aspect-square rounded-[2px] bg-muted"
+          style={{ opacity: 0.35 + ((index * 7) % 10) / 20 }}
+        />
+      ))}
+    </div>
+  );
+}
+
 export function DataTab() {
   const { t } = useI18n();
   const price = useBillingPrice();
@@ -325,16 +348,21 @@ export function DataTab() {
   const period = periodValue === "7" ? 7 : 30;
   const [proOpen, setProOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
 
-  // 热力图是 Pro 能力：免费包 StatsPanel 直接是 null，不必再问权益。
-  const StatsPanel = proModule.StatsPanel;
-  const { hasFeature, loading: entitlementLoading, uncertain, refresh } =
-    useEntitlement();
   // 权益落定前（含超时确认不了）不能当成未解锁：否则已购用户每次进「数据」页
   // 都会先看到灰格 + 解锁按钮，再翻成热力图。
+  const { hasFeature, loading: entitlementLoading, uncertain, refresh } =
+    useEntitlement();
   const canHeatmap =
-    !entitlementLoading && !uncertain && Boolean(StatsPanel) && hasFeature("stats.heatmap");
-  const { days: yearDays, goal: yearGoal } = useYearHeatmap(canHeatmap);
+    !entitlementLoading && !uncertain && hasFeature("stats.heatmap");
+  const canExportCsv =
+    !entitlementLoading && !uncertain && hasFeature("stats.export");
+  // 免费版只读最近 30 天做真实预览，Pro 才读满一年，避免白读 365 次 store。
+  const { days: yearDays, goal: yearGoal } = useYearHeatmap(
+    !uncertain,
+    canHeatmap ? 365 : 30
+  );
 
   const {
     days,
@@ -366,6 +394,41 @@ export function DataTab() {
       toast.error(t("settings.data.error"));
     } finally {
       setExporting(false);
+    }
+  }
+
+  /** Pro 的 CSV 导出：与桌面端同一套字段，手机端走系统分享面板。 */
+  async function handleExportCsv() {
+    setExportingCsv(true);
+    try {
+      const [configStore, historyStore] = await Promise.all([
+        load(STORE_NAME.config, { autoSave: false }),
+        load(STORE_NAME.drink_history, { autoSave: false }),
+      ]);
+      const [alertConfig, entries] = await Promise.all([
+        configStore.get<{ gold?: string | number }>("alert"),
+        historyStore.entries<DrinkHistoryValue>(),
+      ]);
+      const historyEntries = entries.filter(([key]) => /^\d{8}$/.test(key));
+
+      if (historyEntries.length === 0) {
+        toast.info(t("settings.statistics.export.empty"));
+        return;
+      }
+
+      const csv = exportDrinkHistoryCsv(
+        historyEntries,
+        Number(alertConfig?.gold) || 0,
+        (key) => t(key)
+      );
+      const saved = await invoke<string | null>("save_drink_history_csv", {
+        content: csv,
+      });
+      if (saved) toast.success(t("settings.statistics.export.success"));
+    } catch {
+      toast.error(t("settings.statistics.export.failed"));
+    } finally {
+      setExportingCsv(false);
     }
   }
 
@@ -421,37 +484,48 @@ export function DataTab() {
           <ReminderStats reminders={reminders} error={reminderError} />
 
           {/*
-            热力图原本只挂在桌面 /setting/statistics，手机上买了 Pro 的用户
-            在自己花钱的那个设备上根本看不到这项能力——销售页把它列成卖点，
-            这里却连入口都没有。现在移动端也渲染同一块面板，未解锁时给灰格
-            占位（形状与真实热力图一致，不换版式），点击直接打开 Pro 介绍。
+            免费版给最近 30 天真实预览，Pro 才展开全年；未解锁时预览下方
+            直接给解锁入口。权益还在读时只留灰格形状，避免已购用户冷启动
+            时被自己的付费能力拒之门外。
           */}
           <MobileSection
             title={t("mobile.data.pro.title")}
             description={t("mobile.data.pro.desc")}
           >
-            {canHeatmap && StatsPanel ? (
-              <StatsPanel days={yearDays} goal={yearGoal} period={365} />
+            {entitlementLoading ? (
+              <HeatmapPlaceholder />
+            ) : uncertain ? (
+              <>
+                <HeatmapPlaceholder />
+                <ProUncertainHint onRetry={refresh} className="mt-3" />
+              </>
             ) : (
               <>
-                <div
-                  aria-hidden
-                  className="grid grid-cols-[repeat(26,minmax(0,1fr))] gap-1"
-                >
-                  {Array.from({ length: 52 }, (_, index) => (
-                    <span
-                      key={index}
-                      className="aspect-square rounded-[2px] bg-muted"
-                      style={{ opacity: 0.35 + ((index * 7) % 10) / 20 }}
-                    />
-                  ))}
-                </div>
-                {/* 权益还在读：只留形状，不说「未解锁」。已购用户不该在
-                    每次冷启动时被自己的付费能力拒之门外。 */}
-                {!entitlementLoading && uncertain && (
-                  <ProUncertainHint onRetry={refresh} className="mt-3" />
-                )}
-                {!entitlementLoading && !uncertain && (
+                <StatsPanel
+                  days={yearDays}
+                  goal={yearGoal}
+                  period={canHeatmap ? 365 : 30}
+                  showExport={false}
+                  // 免费版与 Pro 用同一套全年网格铺满屏宽；免费版只是最近 30 天有数据。
+                  fill
+                />
+                {canHeatmap ? (
+                  canExportCsv && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="mt-3 h-8"
+                      disabled={exportingCsv}
+                      onClick={() => void handleExportCsv()}
+                    >
+                      <Download
+                        className="mr-1 h-3.5 w-3.5"
+                        aria-hidden
+                      />
+                      {t("settings.statistics.export")}
+                    </Button>
+                  )
+                ) : (
                   <>
                     <p className="mt-3 text-xs leading-5 text-muted-foreground">
                       {t("mobile.data.pro.locked")}

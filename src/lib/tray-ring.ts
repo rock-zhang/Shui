@@ -12,6 +12,7 @@ import { TrayIcon } from "@tauri-apps/api/tray";
 import { load } from "@tauri-apps/plugin-store";
 import { STORE_NAME } from "@/lib/constants";
 import { normalizeDrinkDay, type DrinkHistoryValue } from "@/lib/drink-day";
+import { readTodayCache } from "@/cross-device/cache";
 import { onRefresh } from "@/lib/mobile";
 
 const TRAY_ID = "main-tray";
@@ -53,8 +54,10 @@ async function readProgress(): Promise<{
       historyStore.get<DrinkHistoryValue>(todayKey()),
     ]);
     const goal = Number(alert?.gold) || 0;
+    // 跨端配对后进度环也按两端合计：对端水量来自主窗口写下的缓存。
+    const remote = await readTodayCache(todayKey());
     return {
-      total: normalizeDrinkDay(today, goal).total,
+      total: normalizeDrinkDay(today, goal).total + remote,
       goal,
       enabled: general?.isTrayProgress !== false,
     };
@@ -200,7 +203,8 @@ export function startTrayRing(): () => void {
         if (typeof path !== "string") return;
         if (
           path.endsWith(STORE_NAME.config) ||
-          path.endsWith(STORE_NAME.drink_history)
+          path.endsWith(STORE_NAME.drink_history) ||
+          path.endsWith(STORE_NAME.crossDevice)
         ) {
           void draw();
         }

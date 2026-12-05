@@ -70,10 +70,26 @@ function average(days: StatsPanelProps["days"]): number {
   return Math.round(days.reduce((sum, day) => sum + day.total, 0) / days.length);
 }
 
-export function StatsPanel({ days, goal, period }: StatsPanelProps) {
+export function StatsPanel({
+  days,
+  goal,
+  period,
+  showExport = true,
+  fill = false,
+}: StatsPanelProps & {
+  showExport?: boolean;
+  /**
+   * 按容器宽度均分格子，让全年网格在一屏内铺满（不横向滚动）。
+   * 免费版与 Pro 的格子密度一致，区别只在免费版没读到的日子留空灰格。
+   */
+  fill?: boolean;
+}) {
   const { t, locale } = useI18n();
   const [exporting, setExporting] = useState(false);
-  const weeks = useMemo(() => buildWeeks(days), [days]);
+  // 左新右旧：最近的一周在最左边，往右依次变旧。免费版只读到最近 30 天，
+  // 有数据的部分自然从左侧开始，右边留空。
+  const weeks = useMemo(() => buildWeeks(days).reverse(), [days]);
+  const fillCells = fill && weeks.length > 0;
 
   const stats = useMemo(() => {
     const completed = days.filter((day) => day.completed).length;
@@ -172,18 +188,20 @@ export function StatsPanel({ days, goal, period }: StatsPanelProps) {
             {t("settings.statistics.heatmap.description")}
           </p>
         </div>
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-8 px-2.5 text-xs"
-          disabled={exporting}
-          onClick={() => void handleExportPng()}
-        >
-          <ImageDown className="h-3.5 w-3.5" />
-          {exporting
-            ? t("settings.statistics.exporting")
-            : t("settings.statistics.exportPng")}
-        </Button>
+        {showExport && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-8 px-2.5 text-xs"
+            disabled={exporting}
+            onClick={() => void handleExportPng()}
+          >
+            <ImageDown className="h-3.5 w-3.5" />
+            {exporting
+              ? t("settings.statistics.exporting")
+              : t("settings.statistics.exportPng")}
+          </Button>
+        )}
       </div>
 
       <div className="mt-4 grid grid-cols-3 gap-2">
@@ -223,41 +241,48 @@ export function StatsPanel({ days, goal, period }: StatsPanelProps) {
         </div>
       </div>
 
-      <div className="mt-4 overflow-x-auto">
-        <div className="flex gap-[3px] pb-1">
-          {weeks.map((week, weekIndex) => (
-            <div key={weekIndex} className="flex flex-col gap-[3px]">
-              {week.map((slot, dayIndex) => {
-                const day = slot.day;
-                const level = day ? levelFor(day.total, day.goal || goal) : 0;
-                return (
-                  <span
-                    key={dayIndex}
-                    title={
-                      day
-                        ? t("settings.statistics.chart.tooltip", {
-                            date: day.date.toLocaleDateString(locale, {
-                              month: "numeric",
-                              day: "numeric",
-                            }),
-                            total: day.total,
-                            goal: day.goal || goal,
-                          })
-                        : undefined
-                    }
-                    className={`h-[10px] w-[10px] shrink-0 rounded-[2px] ${
-                      level === 0 ? "bg-muted" : ""
-                    }`}
-                    style={
-                      level > 0
-                        ? { backgroundColor: LEVELS[level] }
-                        : undefined
-                    }
-                  />
-                );
-              })}
-            </div>
-          ))}
+      <div className={fillCells ? "mt-4" : "mt-4 overflow-x-auto"}>
+        {/* 按行渲染（每行是同一个星期几），列数由周数决定：
+            铺满时列宽均分容器，否则固定 10px 让外层横向滚动。 */}
+        <div
+          className={`grid pb-1 ${fillCells ? "gap-[1px]" : "gap-[3px]"}`}
+          style={{
+            gridTemplateColumns: `repeat(${weeks.length}, ${
+              fillCells ? "minmax(0, 1fr)" : "10px"
+            })`,
+          }}
+        >
+          {Array.from({ length: DAYS_IN_WEEK }, (_, dayIndex) =>
+            weeks.map((week, weekIndex) => {
+              const day = week[dayIndex]?.day ?? null;
+              const level = day ? levelFor(day.total, day.goal || goal) : 0;
+              return (
+                <span
+                  key={`${weekIndex}-${dayIndex}`}
+                  title={
+                    day
+                      ? t("settings.statistics.chart.tooltip", {
+                          date: day.date.toLocaleDateString(locale, {
+                            month: "numeric",
+                            day: "numeric",
+                          }),
+                          total: day.total,
+                          goal: day.goal || goal,
+                        })
+                      : undefined
+                  }
+                  className={`shrink-0 ${
+                    fillCells
+                      ? "aspect-square w-full rounded-[1px]"
+                      : "h-[10px] w-[10px] rounded-[2px]"
+                  } ${level === 0 ? "bg-muted" : ""}`}
+                  style={
+                    level > 0 ? { backgroundColor: LEVELS[level] } : undefined
+                  }
+                />
+              );
+            })
+          )}
         </div>
         <div className="mt-1 flex items-center justify-end gap-1 text-[10px] text-muted-foreground">
           <span>{t("settings.statistics.heatmap.less")}</span>

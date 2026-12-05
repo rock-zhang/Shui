@@ -1,15 +1,18 @@
 /**
  * 免费同步的配对快照落盘。
- * 只保存房间摘要；真正的网络会话在 session.ts 里按需加载。
+ *
+ * key 与 Pro 同步层共用同一个 "room"：用户从免费升到 Pro 时，Pro 层直接
+ * 接管这份落盘房间原地升级（tier free → pro），不需要重新配对。
+ * 真正的网络会话在 session.ts 里按需加载。
  */
 import { load } from "@tauri-apps/plugin-store";
 import { STORE_NAME } from "@/lib/constants";
 import type { CrossDeviceRoom, CrossDeviceSlots } from "./types";
 
-const ROOM_KEY = "crossDeviceRoom";
+const ROOM_KEY = "room";
 
-function asSlots(value: unknown): CrossDeviceSlots | undefined {
-  if (!value || typeof value !== "object") return undefined;
+function asSlots(value: unknown): CrossDeviceSlots | null {
+  if (!value || typeof value !== "object") return null;
   const slots = value as Record<string, unknown>;
   return {
     desktop: typeof slots.desktop === "string" ? slots.desktop : "",
@@ -23,6 +26,8 @@ function asRoom(value: unknown): CrossDeviceRoom | null {
   if (typeof room.roomId !== "string" || typeof room.inviteCode !== "string") {
     return null;
   }
+  const slots = asSlots(room.slots);
+  if (!slots) return null;
   return {
     roomId: room.roomId,
     inviteCode: room.inviteCode,
@@ -30,7 +35,9 @@ function asRoom(value: unknown): CrossDeviceRoom | null {
       ? room.members.filter((member): member is string => typeof member === "string")
       : [],
     timezone: typeof room.timezone === "string" ? room.timezone : "Asia/Shanghai",
-    slots: asSlots(room.slots),
+    slots,
+    // Pro 层写入的快照带 tier；免费层读原样保留，保证接管链路能识别档位。
+    tier: room.tier === "pro" ? "pro" : "free",
   };
 }
 
