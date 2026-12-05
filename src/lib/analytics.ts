@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { detectPlatform } from "./mobile";
+import { EDITION } from "./edition";
 
 /**
  * Firebase 埋点的 JS 封装。
@@ -46,8 +47,12 @@ const APP_BUILD =
 /**
  * 当前权益状态：由 useEntitlement 在权益解析后写入。
  * 事件级参数，便于后续按「构建 × 是否已购」拆开分析。
+ *
+ * 免费包永远不可能有付费权益，直接初始化为 free；否则 ProTeaser /
+ * 购买卡这类没挂 useEntitlement 的入口会把 pro_status 永远报成 unknown。
  */
-let proStatus: "unknown" | "free" | "pro" = "unknown";
+let proStatus: "unknown" | "free" | "pro" =
+  EDITION === "free" ? "free" : "unknown";
 
 export function setAnalyticsProStatus(pro: boolean): void {
   proStatus = pro ? "pro" : "free";
@@ -122,6 +127,7 @@ export function trackDrinkRecorded(
     progress_bucket: progressBucket(receipt.total, receipt.goal),
     goal_reached: receipt.goalReached,
     deferred: false,
+    is_first_today: receipt.total - amount <= 0,
   });
   if (justReached) {
     track("drink_goal_reached", {
@@ -170,8 +176,8 @@ export function installDaysBucket(days: number): string {
  * Pro 转化漏斗统一埋点入口。
  *
  * surface 标记事件发生在哪个入口（侧栏/统计锁定/同步teaser/购买页），
- * 便于按入口算转化率；platform 与 install_days 由原生侧自动补齐，
- * 这里显式带 install_days_bucket 以免依赖原生 user property 的时序。
+ * 便于按入口算转化率；platform 由原生侧自动补齐，install_days 以
+ * user property 形式随事件附带（原生实现负责），这里不重复计算。
  */
 export function trackFunnel(
   name: ProFunnelEvent,
@@ -184,6 +190,24 @@ export function trackFunnel(
   track(name, clean);
 }
 
+/**
+ * Pro 能力首次使用：每个功能每台设备只上报一次。
+ *
+ * 用 localStorage 落标记而不是原生计数，是因为「首次」只需要去重、不需要
+ * 跨端同步；写入失败（隐私模式）时宁可不报，也不重复污染漏斗。
+ */
+export function trackProFirstUse(feature: "sync"): void {
+  if (typeof window === "undefined" || !canTrack()) return;
+  const key = `shui.pro_first_use.${feature}`;
+  try {
+    if (window.localStorage.getItem(key)) return;
+    window.localStorage.setItem(key, "1");
+  } catch {
+    return;
+  }
+  trackFunnel("pro_first_use", { feature });
+}
+
 export type ProFunnelEvent =
   | "pro_need_signal"
   | "pro_view"
@@ -191,6 +215,9 @@ export type ProFunnelEvent =
   | "pro_cta_click"
   | "purchase_start"
   | "purchase_success"
+  | "purchase_cancelled"
+  | "purchase_pending"
+  | "purchase_failed"
   | "purchase_restore"
   | "pro_first_use";
 

@@ -150,8 +150,14 @@ export function MeLocalBackup() {
             disabled={busy}
             onClick={() =>
               run(async () => {
-                const path = await exportDrinkBackup();
-                track("backup_export", { result: path ? "success" : "cancel" });
+                let path: string | null = null;
+                try {
+                  path = await exportDrinkBackup();
+                } catch (failure) {
+                  track("backup_export", { result: "failed" });
+                  throw failure;
+                }
+                track("backup_export", { result: path ? "success" : "canceled" });
                 setNotice({
                   key: path
                     ? "settings.data.backup.saved"

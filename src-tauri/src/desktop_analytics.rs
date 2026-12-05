@@ -297,9 +297,9 @@ fn apply_side_effects(state: &mut State, name: &str, params: &Map<String, Value>
         "fullscreen_reminder_shown" => bump(state, "fullscreen_shown_count", 1),
         "fullscreen_drink_click" => bump(state, "fullscreen_drink_count", 1),
         "drink_recorded" => {
-            let amount = number_param(params, "amount").max(0);
+            // 精确毫升数只留在本机，事件里只有 amount_bucket，因此这里
+            // 只按次数计数（与 Android AnalyticsTracker 的口径一致）。
             bump(state, "drink_record_count", 1);
-            bump(state, "drink_ml_total", amount);
             if string_param(params, "source") == "manual_today" {
                 bump(state, "manual_drink_count", 1);
             }
@@ -460,7 +460,41 @@ pub fn log_event(app: &AppHandle, name: &str, params: Value) {
     send(config, payload);
 }
 
+/// 水量分桶：与 Android `AnalyticsTracker.amountBucket`、JS `amountBucket` 对齐。
+pub fn amount_bucket(amount: i64) -> &'static str {
+    if amount <= 100 {
+        "le_100"
+    } else if amount <= 200 {
+        "le_200"
+    } else if amount <= 300 {
+        "le_300"
+    } else {
+        "gt_300"
+    }
+}
+
+/// 进度分桶：与 Android `AnalyticsTracker.progressBucket`、JS `progressBucket` 对齐。
+pub fn progress_bucket(total: i64, goal: i64) -> &'static str {
+    if goal <= 0 {
+        return "no_goal";
+    }
+    let ratio = total as f64 / goal as f64;
+    if ratio < 0.25 {
+        "lt_25"
+    } else if ratio < 0.5 {
+        "25_50"
+    } else if ratio < 0.75 {
+        "50_75"
+    } else if ratio < 1.0 {
+        "75_100"
+    } else {
+        "100"
+    }
+}
+
 /// 记水统一入口：与 Android `AnalyticsTracker.logDrink` 对齐。
+///
+/// 只上报分桶结果，精确毫升数与今日总量留在本机计数器里，不进 GA4。
 pub fn log_drink(
     app: &AppHandle,
     source: &str,
@@ -475,11 +509,12 @@ pub fn log_drink(
         app,
         "drink_recorded",
         json!({
-            "amount": amount,
+            "amount_bucket": amount_bucket(amount),
             "source": source,
-            "today_total_after": today_total_after,
+            "progress_bucket": progress_bucket(today_total_after, goal),
             "goal_reached": goal_reached,
-            "deferred": deferred
+            "deferred": deferred,
+            "is_first_today": before == 0 && amount > 0
         }),
     );
     if goal_reached && goal > 0 && before < goal {
@@ -487,8 +522,7 @@ pub fn log_drink(
             app,
             "drink_goal_reached",
             json!({
-                "total_ml": today_total_after,
-                "goal_ml": goal,
+                "progress_bucket": progress_bucket(today_total_after, goal),
                 "source": source
             }),
         );
@@ -519,6 +553,16 @@ pub async fn analytics_set_enabled(app: AppHandle, enabled: bool) {
     let mut state = state(&app);
     state.enabled = enabled;
     persist(&app, &state);
+}
+
+/// 桌面进程启动来源：自启动（由登录项带 `--silent`）或用户手动启动。
+#[tauri::command]
+pub fn analytics_launch_source() -> String {
+    if crate::startup::is_silent_launch(std::env::args_os()) {
+        "autostart".into()
+    } else {
+        "icon".into()
+    }
 }
 
 #[tauri::command]

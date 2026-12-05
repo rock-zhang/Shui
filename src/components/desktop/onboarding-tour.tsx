@@ -6,6 +6,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { clampBubbleLeft, computeBubbleLayout } from "@/lib/onboarding";
+import { track } from "@/lib/analytics";
 import {
   DESKTOP_ONBOARDING_STEPS,
   markDesktopOnboardingSeen,
@@ -58,6 +59,7 @@ export function DesktopOnboardingTour({
   const [index, setIndex] = useState(0);
   const [layout, setLayout] = useState<Layout | null>(null);
   const bubbleRef = useRef<HTMLDivElement | null>(null);
+  const shownAt = useRef(0);
 
   const step = DESKTOP_ONBOARDING_STEPS[index];
   const text = STEP_TEXT[step];
@@ -147,11 +149,49 @@ export function DesktopOnboardingTour({
     };
   }, [open, place]);
 
-  const finish = useCallback(() => {
-    markDesktopOnboardingSeen();
-    toast.success(t("desktop.onboarding.completedToast"));
-    onDone();
-  }, [onDone, t]);
+  const finish = useCallback(
+    (outcome: "completed" | "dismissed") => {
+      markDesktopOnboardingSeen();
+      if (outcome === "completed") {
+        track("onboarding_completed", {
+          steps_total: DESKTOP_ONBOARDING_STEPS.length,
+          duration_ms: Math.max(0, Date.now() - shownAt.current),
+        });
+      } else {
+        track("onboarding_dismissed", {
+          step: index,
+          steps_total: DESKTOP_ONBOARDING_STEPS.length,
+        });
+      }
+      toast.success(t("desktop.onboarding.completedToast"));
+      onDone();
+    },
+    [index, onDone, t]
+  );
+
+  // 曝光与步骤曝光：与移动端 onboarding_* 的事件名、参数保持一致。
+  useEffect(() => {
+    if (!open) return;
+    shownAt.current = Date.now();
+    track("onboarding_shown", {
+      trigger: "desktop_first_launch",
+      entry_source: "startup",
+    });
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    track("onboarding_step_view", { step: index, step_name: step });
+  }, [open, index, step]);
+
+  const next = useCallback(() => {
+    track("onboarding_step_nav", {
+      from_step: index,
+      to_step: index + 1,
+      direction: "next",
+    });
+    setIndex(index + 1);
+  }, [index]);
 
   if (!open || !layout) return null;
 
@@ -211,7 +251,7 @@ export function DesktopOnboardingTour({
       >
         <button
           type="button"
-          onClick={finish}
+          onClick={() => finish("dismissed")}
           aria-label={t("desktop.onboarding.skip")}
           className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
@@ -249,7 +289,7 @@ export function DesktopOnboardingTour({
         <div className="mt-3 flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={finish}
+            onClick={() => finish("dismissed")}
             className="text-xs text-muted-foreground transition-colors hover:text-foreground"
           >
             {t("desktop.onboarding.skip")}
@@ -258,9 +298,9 @@ export function DesktopOnboardingTour({
             type="button"
             onClick={() => {
               if (last) {
-                finish();
+                finish("completed");
               } else {
-                setIndex((current) => current + 1);
+                next();
               }
             }}
             className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"

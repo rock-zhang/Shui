@@ -32,7 +32,7 @@ import {
 } from "./ui";
 import { ProIntroSheet } from "./pro-intro-sheet";
 import { cn } from "@/lib/utils";
-import { track } from "@/lib/analytics";
+import { track, trackFunnel } from "@/lib/analytics";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { DRINK_TYPE_LABEL_KEYS } from "@/lib/drink-types";
 import { drinkTypeBarClass, drinkTypeIcon } from "@/components/drink-type-picker";
@@ -386,11 +386,12 @@ export function DataTab() {
     try {
       const path = await exportDrinkBackup();
       track("backup_export", {
-        result: path ? "success" : "cancel",
+        result: path ? "success" : "canceled",
         surface: "data_tab",
       });
       if (path) toast.success(t("settings.data.backup.saved"));
     } catch {
+      track("backup_export", { result: "failed", surface: "data_tab" });
       toast.error(t("settings.data.error"));
     } finally {
       setExporting(false);
@@ -533,7 +534,13 @@ export function DataTab() {
                     <Button
                       size="sm"
                       className="mt-2 h-8"
-                      onClick={() => setProOpen(true)}
+                      onClick={() => {
+                        trackFunnel("pro_need_signal", {
+                          surface: "stats_lock",
+                          reason: "heatmap_locked",
+                        });
+                        setProOpen(true);
+                      }}
                     >
                       {unlockLabel}
                     </Button>

@@ -130,6 +130,10 @@ export default function ReminderPage() {
     const countdownListener = listen("countdown", (event) => {
       setCountdown(event.payload as number);
     });
+    // 复用窗口：会话结束后重置，下一次 show() 才能重新上报曝光。
+    const closedListener = listen("reminder-session-closed", () => {
+      shownLogged.current = false;
+    });
 
     currentMonitor().then((mo) => {
       setMonitorName(mo?.name || "");
@@ -137,6 +141,7 @@ export default function ReminderPage() {
 
     return () => {
       countdownListener.then(unlisten => unlisten());
+      closedListener.then(unlisten => unlisten());
     };
   }, []);
 
@@ -201,6 +206,11 @@ export default function ReminderPage() {
         drink: normalizeDrinkDay(drink, Number(goldSetting?.gold) || 0).total,
       });
       if (!shownLogged.current) {
+        // 窗口是预创建/复用的：只有真正可见时才算一次曝光，避免启动预热时多报。
+        const visible = await getCurrentWindow()
+          .isVisible()
+          .catch(() => false);
+        if (!visible) return;
         shownLogged.current = true;
         const goal = Number(goldSetting?.gold) || 0;
         const total = normalizeDrinkDay(drink, goal).total;

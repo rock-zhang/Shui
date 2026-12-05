@@ -152,6 +152,7 @@ export function useTray() {
     const menu = await Menu.new();
     const openSettings = async () => {
       track("tray_action", { action: "open_settings" });
+      track("app_open", { launch_source: "tray", cold_start: false });
       const mainWindow = await WebviewWindow.getByLabel("main");
       if (mainWindow) {
         if (await mainWindow.isMinimized()) await mainWindow.unminimize();

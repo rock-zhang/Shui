@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { trackFunnel } from "@/lib/analytics";
 
 /**
@@ -57,13 +57,18 @@ const COMPARE_GROUPS: Array<{
 
 export default function ProPage() {
   const { t } = useI18n();
-  const { entitlement } = useEntitlement();
+  const { entitlement, loading: entitlementLoading } = useEntitlement();
   // 已购但装的是免费包：CTA 改成「下载 Pro 桌面版」，避免引导重复购买。
   const unlocked = isProUnlocked(entitlement);
 
+  const viewLogged = useRef(false);
   useEffect(() => {
+    // 等权益落定再报：否则 pro_status 永远是 unknown，无法按是否已购拆转化。
+    if (entitlementLoading || viewLogged.current) return;
+    viewLogged.current = true;
     trackFunnel("pro_view", { surface: "pro_page" });
-  }, []);
+    trackFunnel("pro_compare_view", { surface: "pro_page" });
+  }, [entitlementLoading]);
 
   const openStore = () => {
     trackFunnel("pro_cta_click", { surface: "pro_page", channel: "play" });
