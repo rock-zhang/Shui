@@ -12,6 +12,7 @@
   "permissions": [
     "core:default",
     "core:event:default",
+    "core:app:allow-exit",
     "store:default",
     "notification:default",
     "notification:allow-register-action-types",
