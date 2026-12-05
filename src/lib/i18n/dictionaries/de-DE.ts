@@ -66,7 +66,7 @@ export const deDE = {
   "common.details.confirm": "Bestätigen",
   "common.details.undo": "Rückgängig",
   "common.details.legacy": "Alter Eintrag · nur Ansicht",
-  "common.details.remoteOnly": "Anderes Gerät · nur Ansicht",
+  "common.details.remoteDevice": "Anderes Gerät",
 
   "language.title": "Sprache",
   "language.system": "Systemstandard",
@@ -143,7 +143,7 @@ export const deDE = {
   "settings.nav.reminder": "Erinnerungen",
   "settings.nav.history": "Trinkverlauf",
   "settings.nav.shortcut": "Tastenkürzel",
-  "settings.nav.data": "Daten & Sicherung",
+  "settings.nav.data": "Backup",
   "settings.nav.statistics": "Statistiken",
   "settings.nav.about": "Über",
 
@@ -186,11 +186,9 @@ export const deDE = {
   "settings.about.privacy": "Datenschutzerklärung",
   "settings.about.privacyAction": "Ansehen",
 
-  "settings.data.title": "Daten & Sicherung",
-  "settings.data.description":
-    "Zwei Blöcke nach Speicherort: oben, was dem Konto folgt; unten, was Sie als Datei mitnehmen können.",
+  "settings.data.title": "Backup",
   "settings.data.account.syncGroup": "Geräteübergreifende Sync (Pro)",
-  "settings.data.account.backupGroup": "Cloud-Backup (kostenlos)",
+  "settings.data.account.backupGroup": "Cloud-Backup",
   "settings.data.account.todayGroup": "Heutige Sync (kostenlos)",
   "settings.data.account.title": "Konto & Synchronisierung",
   "settings.data.account.description":
@@ -322,8 +320,6 @@ export const deDE = {
     "Heute keine Erinnerung mehr · nächste morgen um {time}",
   "mobile.today.next.weekday":
     "Heute keine Erinnerung mehr · nächste am {weekday} um {time}",
-  "mobile.today.tip":
-    "Ziel: 1500–1700 ml pro Tag, in kleinen Portionen von höchstens 200 ml.",
   "mobile.today.record.aria":
     "{amount} ml Wasser erfassen. Zum Anpassen gedrückt halten.",
   "mobile.today.record.done": "+{amount} ml erfasst",
@@ -421,6 +417,7 @@ export const deDE = {
 
   "autoBackup.title": "Verschlüsselte automatische Sicherung",
   "autoBackup.description": "Wenn aktiviert, wird dein Trinkprotokoll täglich verschlüsselt in dem von dir gewählten Ordner gespeichert – auch auf einem neuen Gerät wiederherstellbar.",
+  "autoBackup.limitedFree": "Zeitlich kostenlos",
   "autoBackup.enable": "Automatische Sicherung aktivieren",
   "autoBackup.disable": "Automatische Sicherung deaktivieren",
   "autoBackup.disableConfirm": "Beim Deaktivieren wird die auf diesem Gerät gespeicherte Wiederherstellungs-Passphrase gelöscht. Vorhandene Sicherungsdateien bleiben im Ordner, es werden aber keine neuen mehr erstellt. Deaktivieren?",
@@ -446,9 +443,9 @@ export const deDE = {
   "autoBackup.restore.wrongPassphrase": "Falsche Passphrase oder die Sicherungsdatei ist beschädigt.",
   "autoBackup.enabled": "Aktiv",
   "autoBackup.folderUnavailable": "Der Sicherungsordner ist nicht verfügbar. Bitte erneut wählen.",
-  "mobile.me.data.title": "Lokales Backup",
+  "mobile.me.data.title": "Daten-Backup",
   "mobile.me.data.description":
-    "Ohne Anmeldung. Das Backup enthält tägliche Gesamtmengen, einzelne Einträge und historische Ziele; Thema und Einstellungen sind nicht enthalten",
+    "Cloud-Backup folgt dem Konto, lokale Dateien bleiben bei dir. Import ergänzt nur fehlende Tage.",
   "mobile.me.export.title": "Backup exportieren",
   "mobile.me.export.description":
     "Erzeugt JSON und teilt es über das System, um es zu speichern oder an sich selbst zu senden",
@@ -477,7 +474,7 @@ export const deDE = {
   "account.notSignedIn": "Nicht angemeldet",
   "account.googleAccount": "Google-Konto",
   "mobile.me.entry.account": "Konto & Sync",
-  "mobile.me.entry.backup": "Lokales Backup",
+  "mobile.me.entry.backup": "Daten-Backup",
   "mobile.me.entry.appearance": "Darstellung & Sprache",
   "mobile.me.entry.privacy": "Privatsphäre & Statistik",
   "mobile.me.entry.about": "Info & Updates",
@@ -652,7 +649,6 @@ export const deDE = {
   "settings.statistics.title": "Trinkstatistiken",
   "settings.statistics.description":
     "Fortschritt sehen macht gesundes Trinken leichter durchzuhalten.",
-  "settings.statistics.refresh": "Aktualisieren",
   "settings.statistics.period": "{days} Tage",
   "settings.statistics.export": "CSV exportieren",
   "settings.statistics.exporting": "Wird exportiert",
@@ -1052,6 +1048,7 @@ export const deDE = {
   "sync.connected": "Verbunden mit {device}",
   "sync.nextReminder": "Nächste Erinnerung {time}",
   "sync.desktopDownload": "Auch am Computer synchronisieren? Desktop-Pro herunterladen",
+  "sync.desktopDownloadHint": "Am Computer kostenlos – nach der Installation mit dem Code verbinden",
   "sync.error.invalidCode": "Falscher Code. Bitte prüfen.",
   "sync.error.roomNotFound": "Dieser Kopplungscode ist abgelaufen. Lass das andere Gerät den Code neu erzeugen und versuche es erneut.",
   "sync.error.roomFull": "Gerät dieses Typs bereits verbunden",
@@ -1075,6 +1072,7 @@ export const deDE = {
   "crossDevice.relayHint": "Nach dem Koppeln auch Erinnerungsübergabe: Beim Verlassen des Rechners klingelt das Handy.",
   "crossDevice.installMobile": "Auf dem Handy installieren",
   "crossDevice.installDesktop": "Auf dem Computer installieren",
+  "crossDevice.installMobileHint": "Kostenlos bei Google Play – nach der Installation mit dem Code verbinden",
   "crossDevice.confirmUnbind": "Trennen bestätigen",
   "crossDevice.desktop": "Computer",
   "crossDevice.mobile": "Handy",
@@ -1094,6 +1092,11 @@ export const deDE = {
   "pro.account.switch": "Anderes Konto verwenden",
   "pro.account.noPurchase": "Kein Pro-Kauf gefunden",
   "pro.account.desktopHint": "Pro lässt sich nur über Google Play am Handy kaufen. Melde dich danach hier mit demselben Google-Konto an, dann wird es automatisch freigeschaltet.",
+  "pro.account.installMobile": "Am Handy installieren (Google Play)",
+  "pro.desktopBuild.title": "Pro ist freigeschaltet – dies ist die kostenlose Desktop-Version",
+  "pro.desktopBuild.desc": "Mit der Pro-Desktop-Version nutzt du Mehrgeräte-Synchronisierung, Erinnerungsübernahme und die Jahres-Heatmap. Beim Überschreiben bleiben deine Daten erhalten.",
+  "pro.desktopBuild.cta": "Pro für Desktop herunterladen",
+  "pro.desktopBuild.dismiss": "Später",
   "pro.title": "Shui Pro",
   "pro.status.locked": "Pro gesperrt · Einmalkauf",
   "pro.status.unlock": "Jetzt freischalten",
@@ -1257,9 +1260,11 @@ export const deDE = {
   "sync.state.syncing": "Wird synchronisiert",
   "sync.merge.abortedOnLeave": "Vorschau verlassen – es wurde nichts geändert",
   "mobile.config.remoteApplied": "Erinnerungseinstellungen wurden vom anderen Gerät übernommen",
-  "settings.data.cloud.title": "Cloud-Backup & Konto",
-  "settings.data.cloud.description": "Erstelle ein Konto, um Trinkverlauf, Erinnerungsstatistik und Erinnerungseinstellungen auf einem neuen Gerät wiederherzustellen.",
-  "settings.data.cloud.anonymous": "Du nutzt derzeit eine anonyme Identität. Erstelle ein Konto oder melde dich an, um Cloud-Backup zu nutzen. Lokale Aufzeichnungen funktionieren auch ohne Anmeldung.",
+  "settings.data.cloud.group": "Cloud-Backup",
+  "settings.data.cloud.title": "In die Cloud sichern",
+  "settings.data.cloud.limitedFree": "Zeitlich kostenlos",
+  "settings.data.cloud.description": "Melde dich mit demselben Konto an, um Trinkverlauf, Erinnerungsstatistik und Einstellungen auf einem neuen Gerät wiederherzustellen.",
+  "settings.data.cloud.anonymous": "Nicht angemeldet: Daten bleiben nur auf diesem Gerät. Nach dem Anmelden lassen sie sich sichern.",
   "settings.data.cloud.continueWithGoogle": "Mit Google anmelden",
   "settings.data.cloud.orEmail": "oder E-Mail und Passwort verwenden",
   "settings.data.cloud.emailLinkSend": "Passwortlosen Anmeldelink senden",
@@ -1310,11 +1315,4 @@ export const deDE = {
   "settings.data.cloud.error.invalidEmail": "Ungültige E-Mail-Adresse.",
   "settings.data.cloud.error.network": "Netzwerk nicht verfügbar. Bitte später erneut versuchen.",
   "settings.data.cloud.error.recentLogin": "Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.",
-  "common.details.remoteDevice": "Anderes Gerät",
-  "sync.desktopDownloadHint": "Am Computer kostenlos – nach der Installation mit dem Code verbinden",
-  "crossDevice.installMobileHint": "Kostenlos bei Google Play – nach der Installation mit dem Code verbinden",
-  "pro.desktopBuild.title": "Pro ist freigeschaltet – dies ist die kostenlose Desktop-Version",
-  "pro.desktopBuild.desc": "Mit der Pro-Desktop-Version nutzt du Mehrgeräte-Synchronisierung, Erinnerungsübernahme und die Jahres-Heatmap. Beim Überschreiben bleiben deine Daten erhalten.",
-  "pro.desktopBuild.cta": "Pro für Desktop herunterladen",
-  "pro.desktopBuild.dismiss": "Später",
 } satisfies Record<MessageKey, string>;
