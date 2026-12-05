@@ -25,6 +25,7 @@
     "dialog:allow-message",
     "opener:default",
     "clipboard-manager:allow-write-text",
-    "os:allow-platform"
+    "os:allow-platform",
+    "os:allow-arch"
   ]
 }
