@@ -168,7 +168,8 @@ export function ProIntroSheet({
 
         {/* 只有免费包需要「去商店」：Pro 包里上方 PurchaseCard 已是完整购买
             链路（含「已拥有」与恢复购买），再放一个商店按钮会跳回同一个页。
-            免费包与 Pro 版同名，装 Pro 会覆盖当前版本，数据自动保留。 */}
+            免费包与 Play 版是两个独立安装包，可同时保留；数据不会自动迁移，
+            需要先在「我的 → 数据备份」导出，安装 Play 版后再导入。 */}
         {!hasProCode && (
           <div className="mb-3 rounded-xl border bg-card p-3">
             <p className="text-xs leading-5">{t("pro.migrate.desc")}</p>
