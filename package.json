@@ -1,6 +1,6 @@
 {
   "name": "shui-web",
-  "version": "0.6.1",
+  "version": "0.6.6",
   "private": true,
   "engines": {
     "node": ">=22"
