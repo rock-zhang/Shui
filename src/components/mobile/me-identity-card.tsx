@@ -40,14 +40,35 @@ export function MeIdentityCard({
     signIn,
   } = useCloudAccount();
 
-  // 没配 Firebase 就没有账号体系（FOSS 版），这块不该占版面。
+  // 没配 Firebase 时没有账号体系（自建 FOSS 包）；不要整块隐藏，下面给出说明。
   // Pro 包仍保留独立的解锁入口，避免配置异常时把入口一起吞掉。
   const proRow = isProEdition ? (
     <ProStatusLine variant="inline" onUnlock={onUnlockPro} />
   ) : null;
 
   if (!configured) {
-    return proRow ? <div className="mb-3 px-1">{proRow}</div> : null;
+    // 自建 FOSS 包可能没有 Firebase 配置。不要整块消失：
+    // 至少说明账号服务未接入，本地记录与提醒不受影响；Pro 包仍保留解锁入口。
+    return (
+      <>
+        <section className="mb-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+              <UserRound className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium leading-5">
+                {t("account.notConfigured.title")}
+              </p>
+              <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+                {t("account.notConfigured.desc")}
+              </p>
+            </div>
+          </div>
+        </section>
+        {proRow && <div className="mb-3 px-1">{proRow}</div>}
+      </>
+    );
   }
   // 身份还在恢复：给一句「处理中」而不是一块纯空白；断网时 3 秒后会降级成
   // 「网络不可用」，不会永远卡在这个占位。

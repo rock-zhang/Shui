@@ -49,6 +49,15 @@ jobs:
       SHUI_APPLICATION_ID: com.shui.app.foss
       ANDROID_TARGETS: ${{ github.event_name == 'push' && 'aarch64' || inputs.targets }}
       ANDROID_SIGNED: ${{ github.event_name == 'push' || inputs.signed }}
+      # Firebase 客户端配置本来就是公开值（会内联进前端产物，google-services.json
+      # 里也有同一项目的 API key）。给出兜底值，避免 Secrets 漏配时打出一个
+      # 「云端同步未配置、云备份空白、没有 Google 登录」的包；仍可用仓库
+      # Variables 或 Secrets 覆盖。
+      NEXT_PUBLIC_FIREBASE_API_KEY: ${{ vars.NEXT_PUBLIC_FIREBASE_API_KEY || secrets.NEXT_PUBLIC_FIREBASE_API_KEY || '<firebase-web-api-key>' }}
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || secrets.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || '<projectId>.firebaseapp.com' }}
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_PROJECT_ID || secrets.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'shui-6d906' }}
+      NEXT_PUBLIC_FIREBASE_APP_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_APP_ID || secrets.NEXT_PUBLIC_FIREBASE_APP_ID || '<firebase-web-app-id>' }}
+      NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID: ${{ vars.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID || secrets.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID || '<google-web-client-id>' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -114,15 +123,11 @@ jobs:
 
       # 前端只构建一次：tauri.conf.json 的 beforeBuildCommand 是 yarn build，
       # 这里用内联 config 关掉它，直接复用本步生成的 dist。
+      - name: Verify Firebase build config
+        run: node scripts/check-firebase-env.mjs
+      - name: Verify Google sign-in config
+        run: node -e "const v=process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID||''; if(!v.endsWith('.apps.googleusercontent.com')){console.error('::error::NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID 缺失或格式不对'); process.exit(1)}"
       - name: Build frontend once
-        env:
-          NEXT_PUBLIC_FIREBASE_API_KEY: ${{ secrets.NEXT_PUBLIC_FIREBASE_API_KEY }}
-          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ secrets.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN }}
-          NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_PROJECT_ID }}
-          NEXT_PUBLIC_FIREBASE_APP_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_APP_ID }}
-          # Android 的 Credential Manager 登录要静态内联这个 Web client id；
-          # 缺失时前端会把 Google 登录入口整体隐藏。它是公开值（会内联进产物）。
-          NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID: <google-web-client-id>
         run: corepack yarn build
 
       - name: Build Android APK
