@@ -1,170 +1,138 @@
-# Shui - 喝水提醒助手
-
-**简体中文** | [English](README.en.md)
+**English** | [简体中文](README.zh-CN.md)
 
 <p align="center">
-  <img src="public/screenshot-0.png" alt="Shui Screenshot" width="350"/>
-  <br/>
+  <img src="public/app-icon.png" width="96" alt="Shui" />
 </p>
 
-一个专注喝水提醒的跨端应用（macOS / Windows / Linux / Android）：全屏饮水提醒、桌面托盘倒计时、手机通知快捷记水，饮水记录与统计跨端同步，帮你在工作间隙保持规律饮水。💧
-
-> Cross-platform hydration reminder for desktop and Android — fullscreen water breaks, tray countdown, one-tap logging from notifications, and synced hydration stats.
-
-## ✨ 主要特性
-
-- 🎯 每日饮水目标设定
-- 🖥️ 全屏提醒 - 优雅且不可忽视的休息提示
-- ⏰ 智能时间管理
-  - 自定义提醒间隔
-  - 工作日智能提醒
-  - 自定义时间范围
-- 🔔 多样化提醒方式
-  - 全屏通知页面
-  - 系统原生通知
-  - 托盘实时倒计时
-  - 目标完成音效提醒
-- 💡 智能且人性化
-  - 静默开机自启：登录后后台计时，可从托盘打开设置（[使用说明](docs/silent-autostart.md)）
-  - 自动识别工作日
-  - 息屏、锁屏自动暂停
-  - 托盘快捷操作
-  - 应用白名单（默认：腾讯会议, Zoom, Google Meet, Microsoft Teams）
-- 📝 饮水记录（[使用说明](docs/drink-records.md)）
-  - 手动记录 50/100/200/300 ml，系统通知模式下也可补记
-  - 查看近 7 天或 30 天的每日总量与逐笔明细
-  - 二次确认后撤销新记录，多屏操作和失败重试不重复记水
-- 🎨 外观主题（[使用说明](docs/themes.md)）
-  - 浅色、深色和跟随系统，保存选择并同步同源窗口
-- 📊 饮水统计与分析（[使用说明](docs/hydration-statistics.md)）
-  - 近 7 天或 30 天饮水趋势、日均饮水量与达标天数
-  - 饮水时间分布及同一天内的饮水间隔分析
-  - 全屏提醒次数、确认/跳过/超时结果及展示时长统计
-  - CSV 导出全部日期的饮水总量与逐笔明细
-- 💾 饮水记录备份与导入（[使用说明](docs/data-backup.md)）
-  - JSON 备份保留每日总量、历史目标、逐笔明细及撤销标识
-  - 导入前预览，确认后只补充缺失日期，不覆盖已有日期
-  - 重复导入不累加，保存失败可重试
-- 🔄 多端同步（可选，免费版只同步今日进度）
-  - 1 台电脑 + 1 台手机，用 8 位配对码连接，无需注册账号
-  - 配对后可看到「今日合计」与设备在线状态；历史记录、提醒设置与主题的同步属于 Pro 能力
-  - 默认关闭；不开同步时数据只留在本机，断网照常记录，恢复后自动补同步
-
-## 🖥 应用界面
+<h1 align="center">Shui</h1>
 
 <p align="center">
-  <img src="public/screenshot-2.png" alt="Settings"/>
-  <br/>
-  <img src="public/screenshot-3.png" alt="Notification"/>
+  Desktop-first water reminders · no ads, no subscriptions, no sign-up<br/>
+  <sub>macOS / Windows / Linux / Android</sub>
 </p>
 
-## 🚀 开始使用
+<p align="center">
+  <img alt="license" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" />
+  <img alt="release" src="https://img.shields.io/github/v/release/rock-zhang/Shui?style=flat-square&color=orange" />
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-000000?style=flat-square&logo=apple&logoColor=white" />
+  <img alt="Windows" src="https://img.shields.io/badge/Windows-0078D6?style=flat-square&logo=windows&logoColor=white" />
+  <img alt="Linux" src="https://img.shields.io/badge/Linux-FCC624?style=flat-square&logo=linux&logoColor=black" />
+  <img alt="Android" src="https://img.shields.io/badge/Android-3DDC84?style=flat-square&logo=android&logoColor=white" />
+</p>
 
-### Platform Support
+<p align="center">
+  <a href="https://github.com/rock-zhang/Shui/releases/latest"><img alt="Download for desktop" src="https://img.shields.io/badge/Download_for_desktop-1f2328?style=flat-square" /></a>
+  <a href="https://play.google.com/store/apps/details?id=com.shui.app"><img alt="Google Play" src="https://img.shields.io/badge/Google_Play-Download-3DDC84?style=flat-square&logo=googleplay&logoColor=white" /></a>
+  <a href="https://getshui.com/"><img alt="Website" src="https://img.shields.io/badge/Website-getshui.com-0969da?style=flat-square" /></a>
+</p>
 
-- ✅ macOS
-- ✅ Windows
-- ✅ Linux
-- ✅ Android
+<p align="center">
+  <img src="public/sync-desktop-en.png" alt="Shui desktop" width="820"/>
+  <br/>
+  <sub>Desktop first: tray countdown, menu-bar progress ring and fullscreen water breaks; the phone logs a drink with an 8-digit pairing code.</sub>
+</p>
 
-### 下载安装
+A cross-platform water reminder app for macOS / Windows / Linux / Android — fullscreen water breaks, tray countdown on desktop, one-tap logging from phone notifications, and synced intake history and stats to help you build a steady drinking habit during work. 💧
 
-- [官网下载](https://getshui.com/)
-- 从 [Releases](https://github.com/rock-zhang/Shui/releases/) 页面下载最新版本。
+## Why another water reminder?
+
+Most water apps are phone-first: the desktop side is either missing or just a system notification. Shui flips that. The desktop app is the full experience — tray countdown, menu-bar progress ring, fullscreen water breaks — while the phone is there to log a drink when you step away.
+
+| | Most water apps | Shui |
+| --- | --- | --- |
+| Ads | Yes | No |
+| Account | Required | Not required |
+| Desktop experience | Phone app / web | Native desktop + tray / menu bar |
+| Phone ↔ desktop | Not supported | 8-digit pairing sync |
+| Open source | No | Apache-2.0 |
+
+## Core Features
+
+### Desktop is the full experience
+
+- Live countdown in the tray, visible at a glance
+- Menu-bar progress ring and a draggable desktop widget
+- Fullscreen water breaks that are elegant and hard to ignore
+
+### Reminders that don't interrupt you
+
+- Custom interval, start/end time and repeat days
+- Smart workday reminders with automatic workday detection
+- Meeting whitelist (default: Tencent Meeting, Zoom, Google Meet, Microsoft Teams)
+- Auto-pause on screen lock and sleep
+
+### The phone is for quick logging
+
+- Log a drink right from the notification, without opening the app
+- Log a cup when you step away from your desk
+- 8-digit pairing sync; only one device owns reminders at a time, so you never get double alerts
+
+### Your data stays with you
+
+- Local-first: logging works offline
+- JSON backup and import that only fills missing dates
+- Light, dark and system appearance
+- 9 languages, following the system language by default
+
+## 📱 Android
+
+The Android build ships as a standalone app. It shares the same drink data with the desktop build, while reminders, notifications, system bars and other native capabilities are reimplemented. The phone keeps notification quick-logging, a home-screen widget and fullscreen reminders, so you can log a drink when you step away from your desk.
+
+<p align="center">
+  <img src="public/android-notification-en.png" alt="Android notification quick-log" width="300"/>
+</p>
+
+## 🚀 Getting Started
+
+### Download and Installation
+
+- Download the latest version from the [Releases](https://github.com/rock-zhang/Shui/releases/) page.
+- [Official website](https://getshui.com/)
 
 #### macOS
 
-- Apple Silicon：下载 `Shui_x.x.x_aarch64.dmg`
-- Intel Chip：下载 `Shui_x.x.x_x64.dmg`
+- Apple Silicon: Download `Shui_x.x.x_aarch64.dmg`
+- Intel Chip: Download `Shui_x.x.x_x64.dmg`
 
 #### Windows
 
-- 包管理器（推荐）：`winget install rock-zhang.Shui`
-- 64 位系统：下载 `Shui_x.x.x_x64-setup.exe`
-- 32 位系统：下载 `Shui_x.x.x_x86-setup.exe`
-- ARM64 架构：下载 `Shui_x.x.x_arm64-setup.exe`
+- Package manager (recommended): `winget install rock-zhang.Shui`
+- 64-bit System: Download `Shui_x.x.x_x64-setup.exe`
+- 32-bit System: Download `Shui_x.x.x_x86-setup.exe`
+- ARM64 Architecture: Download `Shui_x.x.x_arm64-setup.exe`
 
 #### Linux
 
-- x86_64 架构：下载 `Shui_x.x.x_amd64.deb`
-- ARM64 架构：下载 `Shui_x.x.x_arm64.deb`
+- x86_64 Architecture: Download `Shui_x.x.x_amd64.deb`
+- ARM64 Architecture: Download `Shui_x.x.x_arm64.deb`
 
 #### Android
 
-Android 端与桌面端同批发布，产物位于同一个 Release 页面（目前仅提供 arm64 通用包）：
+The Android build is released together with the desktop builds, and its artifacts live on the same Release page (arm64 universal package only for now):
 
-- 侧载安装：下载 `app-universal-release.apk`，在手机上允许「安装未知来源应用」后直接安装
+- Sideload: download `app-universal-release.apk`, allow "Install unknown apps" on your phone, then install
 
-#### 注意
+#### Note
 
 <img src="public/install_error.png" />
 
-`macOS`下如果遇到`"Shui"已损坏，无法打开`的提示，请在终端运行
+If you encounter the "Shui is damaged and can't be opened" message on `macOS`, please run the following command in Terminal:
 
 ```shell
 sudo xattr -r -d com.apple.quarantine /Applications/Shui.app
 ```
 
-## 📱 Android 端
+## 🛠 Tech Stack
 
-Android 版作为独立 App 发布，与桌面端共用同一套饮水数据，但提醒、通知、系统栏等原生能力全部重写。
+- [Tauri](https://tauri.app/) - Cross-platform Desktop App Framework
+- [Next.js](https://nextjs.org/) - React Application Framework
+- [React](https://reactjs.org/) - User Interface Framework
+- [Rust](https://www.rust-lang.org/) - Backend Logic Implementation
+- [shadcn/ui](https://ui.shadcn.com/) - UI Component Library
 
-功能映射、系统栏样式与后台提醒链路的差异见源码实现；侧载 APK 的构建与发布流程见 [docs/release.md](docs/release.md)。
+## ☕ Support
 
-## 🛣 开发路线
-
-### 已实现功能
-
-- [x] 基础提醒功能
-- [x] 自定义提醒间隔
-- [x] 工作日智能提醒
-- [x] 系统托盘支持
-- [x] 全局快捷键
-- [x] 应用白名单管理
-- [x] 息屏、锁屏自动暂停
-- [x] 托盘快捷操作
-- [x] 桌面小组件（可拖动小窗，快捷记水）
-- [x] 自定义时间范围
-- [x] 系统原生通知
-- [x] 托盘实时倒计时
-- [x] 手动饮水记录（50/100/200/300 ml）
-- [x] 饮水明细查看（近 7 天或 30 天）
-- [x] 饮水记录安全撤销与请求去重
-- [x] 多端同步（Pro 版：1 电脑 + 1 手机，开源版不含）
-
-### 开发计划
-
-- [x] Windows 适配
-- [x] Linux 适配
-- [x] 提醒音效
-- [x] 多语言支持（9 种：简体中文 / 繁體中文 / English / Deutsch / Español / Français / 日本語 / 한국어 / Português (BR)，默认跟随系统，可手动固定）
-- [x] 数据统计与分析
-  - [x] 饮水量趋势图表（近 7 天或 30 天）
-  - [x] 休息提醒统计（次数与展示时长）
-  - [x] 饮水记录导出（CSV）
-  - [x] 饮水时间分布
-  - [x] 饮水时间间隔分析
-- [x] 外观主题切换（浅色、深色、跟随系统）
-- [x] 饮水记录备份与导入（JSON，详见 [说明](docs/data-backup.md)）
-
-提醒展示时长不代表实际休息时长。CSV 用于查看和分析；JSON 用于备份和导入饮水记录，保留明细、历史目标及撤销信息。导入只补充缺失日期，不支持 CSV 导入。
-
-## 🛠 技术栈
-
-- [Tauri](https://tauri.app/) - 跨平台桌面应用框架
-- [Next.js](https://nextjs.org/) - React 应用框架
-- [React](https://reactjs.org/) - 用户界面框架
-- [Rust](https://www.rust-lang.org/) - 后端逻辑实现
-- [shadcn/ui](https://ui.shadcn.com/) - UI 组件库
-
-## 社区交流
-
-欢迎 PR 和 Issue，一起探讨和改进 Shui！
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/rock-zhang/Shui)
-
-## ☕ 支持
-
-如果你觉得本项目帮助到了你，请给作者一个免费的 Star，感谢你的支持！
+If you find this project helpful, please give the author a free Star. Thank you for your support!
 
 ## Star History
 
