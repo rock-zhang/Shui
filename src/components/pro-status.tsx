@@ -3,7 +3,8 @@
 /**
  * Pro 包专属的权益状态行。
  *
- * 免费包不进这里——它的 Pro 引导是 ProTeaser 整卡，语义是「去商店买」。
+ * 免费包不进这里——它的 Pro 引导在同步子页与 ProIntroSheet 里，语义是
+ * 「去商店买」，不在「我的」首屏占位。
  * Pro 包的用户手里已经是这个包，任何「去 Google Play 获取」都指向他自己
  * 所在的商店页，所以未解锁时只能给应用内购买入口；这里只把它摆到首屏，
  * 不再重复一张和免费版一模一样的广告卡。
@@ -31,7 +32,7 @@ export function ProStatusLine(props: {
   /** 移动端没有 /setting/pro 路由，传回调打开 Pro 介绍与内购。 */
   onUnlock?: () => void;
 }) {
-  // 免费包不展示，也不订阅权益：那套引导由 ProTeaser 负责。
+  // 免费包不展示，也不订阅权益：那套引导在同步子页与 ProIntroSheet 里。
   // 判断放在外层，避免免费包白白跑一次 useEntitlement。
   if (!isProEdition) return null;
   return <ProStatus {...props} />;

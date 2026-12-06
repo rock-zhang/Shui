@@ -12,7 +12,7 @@
  *
  * Pro 包：已登录时把 Pro 权益并进同一张卡（身份在上、权益在下），
  * 未登录时权益行仍单独放在登录卡下方，保持「先登录才能解锁」的路径。
- * 免费包不进这一段——它没有 Pro 代码，引导由下方 ProTeaser 整卡负责。
+ * 免费包不进这一段——它没有 Pro 代码，升级引导在同步子页里按需展开。
  */
 import { UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
