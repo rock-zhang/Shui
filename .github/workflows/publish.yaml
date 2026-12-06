@@ -239,6 +239,21 @@ jobs:
           if(!measurement_id||!api_secret){console.log('::warning::SHUI_GA4_MEASUREMENT_ID / SHUI_GA4_API_SECRET 未配置，桌面端统计将跳过')}
           fs.writeFileSync('src-tauri/ga4.local.json',JSON.stringify({measurement_id,api_secret},null,2)+'\n')"
 
+      # 桌面 Google 登录与 Pro 仓共用同一组 Secrets（SHUI_GOOGLE_OAUTH_*）。
+      # build.rs 读取本文件并在编译期注入 client_id；缺失时
+      # google_oauth_available() 返回 false，侧边栏会显示「这台设备暂不支持账号登录」。
+      # 账号登录是免费能力，这里硬性拦截，避免又发出一个登录不可用的安装包。
+      - name: Write desktop Google OAuth credentials
+        env:
+          OAUTH_CLIENT_ID: ${{ secrets.SHUI_GOOGLE_OAUTH_CLIENT_ID }}
+          OAUTH_CLIENT_SECRET: ${{ secrets.SHUI_GOOGLE_OAUTH_CLIENT_SECRET }}
+        run: >
+          node -e "const fs=require('fs');
+          const client_id=process.env.OAUTH_CLIENT_ID||'';
+          const client_secret=process.env.OAUTH_CLIENT_SECRET||'';
+          if(!client_id||!client_secret){console.error('::error::SHUI_GOOGLE_OAUTH_CLIENT_ID / SHUI_GOOGLE_OAUTH_CLIENT_SECRET 未配置，免费桌面将无法 Google 登录');process.exit(1)}
+          fs.writeFileSync('src-tauri/google-oauth.local.json',JSON.stringify({client_id,client_secret},null,2)+'\n')"
+
       # 使用tauri actions
       - name: Build the app
         id: build
