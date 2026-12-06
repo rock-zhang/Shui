@@ -23,12 +23,11 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { proModule } from "@/pro";
-import { isProEdition } from "@/lib/edition";
 import { LOCALE_DISPLAY_NAMES } from "@/lib/i18n/locales";
 import { useI18n } from "@/lib/i18n";
 import { isAnalyticsEnabled } from "@/lib/analytics";
+import { isProEdition } from "@/lib/edition";
 import { getAutoBackupStatus, isAutoBackupSupported } from "@/lib/auto-backup";
-import { ProTeaser } from "@/components/pro-teaser";
 import { ProIntroSheet } from "./pro-intro-sheet";
 import { MeLocalBackup } from "./me-local-backup";
 import { MeAbout, MeAppearance, MePrivacy } from "./me-preferences";
@@ -117,18 +116,16 @@ export function MeTab({
           aria-hidden 在子页展开时挂上，避免读屏器读到被盖住的内容。 */}
       <div style={parallaxStyle} aria-hidden={subpageOpen}>
         {/* Pro 包：已登录时身份卡把 Pro 权益并进同一张卡；未登录时权益行仍
-            挂在登录卡下方。免费包没有 Pro 代码，继续用 ProTeaser 整卡引导。 */}
+            挂在登录卡下方。免费包不放整卡广告：升级引导跟着「多设备同步」
+            入口走，在同步子页里按需展开（SyncCard 的 onUpgrade）。 */}
         <MeIdentityCard onUnlockPro={() => setProIntroOpen(true)} />
-
-        {!isProEdition && (
-          <ProTeaser variant="mobile" onOpenDetails={() => setProIntroOpen(true)} />
-        )}
 
         <section className="mt-1 rounded-2xl border border-border/70 bg-card px-3 shadow-sm">
           {SyncCard && (
             <MobileEntryRow
               icon={<MonitorSmartphone className="h-4 w-4" />}
               title={t("sync.title")}
+              status={!isProEdition ? "Pro" : undefined}
               onClick={() => setPage("account")}
             />
           )}

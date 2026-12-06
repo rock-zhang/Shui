@@ -11,15 +11,13 @@ on:
 # NEXT_PUBLIC_* 在 next build 时内联进静态产物，必须在 workflow 级注入才能传给
 # tauri-action 的 beforeBuildCommand 子进程；放 step 级会漏，打出来的包里
 # Firebase 配置是空的，免费桌面的「今日同步」会永远显示未配置。
-# 这些是公开的客户端配置（google-services.json 里也有同一项目的 API key）；
-# 优先读 Variables，缺失时回落到公开默认值，格式不对仍由门禁拦住。
-# workflow 级 env 不能引用 secrets，所以这里只用 vars + 默认值。
+# workflow 级 env 不能引用 secrets，所以这里只读 vars；缺失时构建门禁直接失败。
 env:
-  NEXT_PUBLIC_FIREBASE_API_KEY: ${{ vars.NEXT_PUBLIC_FIREBASE_API_KEY || '<firebase-web-api-key>' }}
-  NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || '<projectId>.firebaseapp.com' }}
-  NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'shui-6d906' }}
-  NEXT_PUBLIC_FIREBASE_APP_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_APP_ID || '<firebase-web-app-id>' }}
-  NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID: ${{ vars.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID || '<google-web-client-id>' }}
+  NEXT_PUBLIC_FIREBASE_API_KEY: ${{ vars.NEXT_PUBLIC_FIREBASE_API_KEY }}
+  NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+  NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_PROJECT_ID }}
+  NEXT_PUBLIC_FIREBASE_APP_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_APP_ID }}
+  NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID: ${{ vars.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID }}
 
 jobs:
   create-release:
