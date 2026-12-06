@@ -4,18 +4,20 @@
 
 ## 前置：`.env.local`
 
-`NEXT_PUBLIC_*` 在 `next build` 时内联进产物，改完必须重新打包。根目录 `.env.local`（`*.local` 已忽略）填下面这组公开值，与 `src-tauri/gen/android/app/google-services.json` 一致：
+`NEXT_PUBLIC_*` 在 `next build` 时内联进产物，改完必须重新打包。根目录 `.env.local`（`*.local` 已忽略）从 `.env.example` 复制后填写：
 
 ```dotenv
 NEXT_PUBLIC_EDITION=free
-NEXT_PUBLIC_FIREBASE_API_KEY=AIzaSyA2WibxP7diQhLMi94mLlGVSwAxfA_gxHU
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=shui-6d906.firebaseapp.com
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=shui-6d906
-NEXT_PUBLIC_FIREBASE_APP_ID=1:273847953759:web:82a236b01c54e19ebcaeea
-NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID=273847953759-m4egigbmnl2okufhmmpvmj7j13oagogn.apps.googleusercontent.com
+NEXT_PUBLIC_FIREBASE_API_KEY=<Web API Key>
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=<projectId>.firebaseapp.com
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=<projectId>
+NEXT_PUBLIC_FIREBASE_APP_ID=<Web App ID，形如 1:...:web:...>
+NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID=<Web OAuth Client ID>
 ```
 
-缺 Firebase 四项 → 同步入口提示未配置；缺 Google client id → 登录入口隐藏。CI 不读 `.env.local`，同名值配在仓库 Variables。
+值是 Firebase 项目的客户端配置，不是密钥（会内联进产物）。维护者可从仓库 Settings → Variables 的同名 5 项取；也可以用自己的 Firebase 项目。缺 Firebase 四项 → 同步入口提示未配置；缺 Google client id → 登录入口隐藏。
+
+CI 不读 `.env.local`，只用仓库 Variables；缺失时构建门禁直接失败。
 
 ## macOS
 
