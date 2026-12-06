@@ -244,7 +244,36 @@ export function CloudBackupCard({  variant = "desktop",
     else if (pending === "signOut") void signOut();
   };
 
-  if (!accountApi.configured || !accountApi.ready) return null;
+  const sectionClass = isMobile
+    ? "mb-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm"
+    : "rounded-lg border p-4";
+
+  // 没配 Firebase 的构建（自建 FOSS 包）不该把整块内容吞掉：
+  // 用户至少要知道「云端备份为什么不可用」，本地备份仍可继续使用。
+  if (!accountApi.configured) {
+    return (
+      <section className={sectionClass}>
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-sm font-medium">
+          <Cloud className="h-4 w-4" />
+          {t("settings.data.cloud.title")}
+        </div>
+        <p className="text-xs leading-5 text-muted-foreground">
+          {t("settings.data.cloud.unavailable")}
+        </p>
+      </section>
+    );
+  }
+
+  // 身份恢复中先给一个占位，避免整块内容突然出现/消失。
+  if (!accountApi.ready) {
+    return (
+      <section className={sectionClass}>
+        <p className="text-xs leading-5 text-muted-foreground">
+          {t("settings.data.cloud.working")}
+        </p>
+      </section>
+    );
+  }
 
   // 登录失败的错误来自共享 store（侧边栏登录失败也会在这里显示），
   // 卡片自己的云端操作错误优先级更高。
@@ -252,13 +281,7 @@ export function CloudBackupCard({  variant = "desktop",
     errorKey ?? (accountApi.failed ? "settings.data.cloud.error.google" : null);
 
   return (
-    <section
-      className={
-        isMobile
-          ? "mb-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm"
-          : "rounded-lg border p-4"
-      }
-    >
+    <section className={sectionClass}>
       <div className="mb-2 flex flex-wrap items-center gap-2 text-sm font-medium">
         <Cloud className="h-4 w-4" />
         {t("settings.data.cloud.title")}

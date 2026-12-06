@@ -3,9 +3,9 @@
 /**
  * 免费构建里的「Shui Pro」引导卡。
  *
- * 免费包与 Pro 版共用 identifier 和安装名（Shui），装 Pro 是覆盖安装：
- * 旧版本被替换，数据目录不变，记录和设置自动保留。所以这里不再要求
- * 「先导出、装完再导入」，导出只作为可选的备份手段保留。
+ * 免费包（com.shui.app.foss）与 Google Play 版（com.shui.app）是两个独立
+ * 安装包，可以同时保留，互不覆盖；数据也不会自动迁移。升级前先在免费版
+ * 导出备份，安装 Play 版后再导入；或登录同一 Google 账号使用云端备份。
  *
  * 同时保留「看看差别」入口，让还没决定的人先看能力对比，而不是被直接
  * 推去装包。
@@ -73,6 +73,16 @@ export function ProTeaser({
             <Button
               size="sm"
               className="min-h-9"
+              disabled={exporting}
+              onClick={() => void handleExport()}
+            >
+              <Download className="mr-1 h-3.5 w-3.5" aria-hidden />
+              {exporting ? t("settings.data.busy") : t("pro.migrate.export")}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="min-h-9"
               onClick={() => {
                 trackFunnel("pro_cta_click", {
                   surface: "sync_teaser",
@@ -82,16 +92,6 @@ export function ProTeaser({
               }}
             >
               {t("pro.cta")}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="min-h-9"
-              disabled={exporting}
-              onClick={() => void handleExport()}
-            >
-              <Download className="mr-1 h-3.5 w-3.5" aria-hidden />
-              {exporting ? t("settings.data.busy") : t("pro.migrate.export")}
             </Button>
           </div>
 
