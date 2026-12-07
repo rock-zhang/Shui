@@ -21,6 +21,7 @@ import {
   type ImportPreview,
 } from "@/lib/data-backup";
 import { track } from "@/lib/analytics";
+import { haptic } from "@/lib/haptics";
 import { emitRefresh } from "@/lib/mobile";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { AutoBackupCard } from "./auto-backup-card";
@@ -129,6 +130,7 @@ export function MeLocalBackup() {
         },
       });
       // Tabs stay mounted; broadcast so Today / Data pick up the imported days.
+      haptic("success");
       emitRefresh();
     });
 
@@ -158,6 +160,8 @@ export function MeLocalBackup() {
                   throw failure;
                 }
                 track("backup_export", { result: path ? "success" : "canceled" });
+                // 导出走到分享面板就算成功；用户最终存到哪我们不可知，不提示失败。
+                if (path) haptic("success");
                 setNotice({
                   key: path
                     ? "settings.data.backup.saved"

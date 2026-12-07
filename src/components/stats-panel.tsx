@@ -76,6 +76,7 @@ export function StatsPanel({
   period,
   showExport = true,
   fill = false,
+  embedded = false,
 }: StatsPanelProps & {
   showExport?: boolean;
   /**
@@ -83,6 +84,11 @@ export function StatsPanel({
    * 免费版与 Pro 的格子密度一致，区别只在免费版没读到的日子留空灰格。
    */
   fill?: boolean;
+  /**
+   * 嵌入到外层卡片（如移动端 MobileSection）时：不再渲染自带的卡片
+   * 边框与标题/描述，避免与外层容器的标题、边框重复。
+   */
+  embedded?: boolean;
 }) {
   const { t, locale } = useI18n();
   const [exporting, setExporting] = useState(false);
@@ -177,33 +183,36 @@ export function StatsPanel({
     }
   };
 
-  return (
-    <section className="mt-4 rounded-lg border p-4 shadow-xs">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h4 className="text-sm font-medium">
-            {t("settings.statistics.pro.title")}
-          </h4>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t("settings.statistics.heatmap.description")}
-          </p>
-        </div>
-        {showExport && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 px-2.5 text-xs"
-            disabled={exporting}
-            onClick={() => void handleExportPng()}
-          >
-            <ImageDown className="h-3.5 w-3.5" />
-            {exporting
-              ? t("settings.statistics.exporting")
-              : t("settings.statistics.exportPng")}
-          </Button>
-        )}
+  const header = (
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div>
+        <h4 className="text-sm font-medium">
+          {t("settings.statistics.pro.title")}
+        </h4>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {t("settings.statistics.heatmap.description")}
+        </p>
       </div>
+      {showExport && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 px-2.5 text-xs"
+          disabled={exporting}
+          onClick={() => void handleExportPng()}
+        >
+          <ImageDown className="h-3.5 w-3.5" />
+          {exporting
+            ? t("settings.statistics.exporting")
+            : t("settings.statistics.exportPng")}
+        </Button>
+      )}
+    </div>
+  );
 
+  const body = (
+    <>
+      {!embedded && header}
       <div className="mt-4 grid grid-cols-3 gap-2">
         <div className="rounded-md bg-muted/40 p-2.5">
           <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
@@ -296,6 +305,14 @@ export function StatsPanel({
           <span>{t("settings.statistics.heatmap.more")}</span>
         </div>
       </div>
+    </>
+  );
+
+  return embedded ? (
+    <div>{body}</div>
+  ) : (
+    <section className="mt-4 rounded-lg border p-4 shadow-xs">
+      {body}
     </section>
   );
 }

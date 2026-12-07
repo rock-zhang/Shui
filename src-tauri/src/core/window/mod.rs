@@ -16,19 +16,19 @@ pub use windows::*;
 #[cfg(target_os = "linux")]
 pub use linux::*;
 
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 use tauri::Manager;
 
-// Android 只有一个 Activity / 一个 WebView，没有多显示器全屏提醒窗口。
+// 移动端只有一个 Activity / 一个 WebView，没有多显示器全屏提醒窗口。
 // 提醒改为「原生通知 + App 内全屏 overlay」，这三个入口保留空实现，
 // 让共享的 reminder_session / commands 代码无需平台分支。
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 pub fn show_reminder(_app_handle: &tauri::AppHandle) {}
 
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 pub fn hide_reminder(_app_handle: &tauri::AppHandle) {}
 
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 pub fn hide_reminder_single(_app_handle: &tauri::AppHandle, _label: &str) {}
 
 /// 本次提醒该铺哪些显示器，返回值对应 `reminder_{index}` 窗口标签里的下标。
@@ -36,7 +36,7 @@ pub fn hide_reminder_single(_app_handle: &tauri::AppHandle, _label: &str) {}
 /// 历史行为是「所有屏都铺」，设置项只让用户把范围收窄到主屏，因此默认值
 /// 必须继续返回全部下标。主屏用 `primary_monitor()` 判定，再按位置在
 /// `available_monitors()` 里找回下标——两者不是同一个列表。
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 pub(crate) fn reminder_target_indexes(
     app_handle: &tauri::AppHandle,
     monitors: &[tauri::Monitor],
@@ -59,7 +59,7 @@ pub(crate) fn reminder_target_indexes(
 
 /// `reminder_target_indexes` 的纯逻辑部分：给定各显示器位置与主屏位置，
 /// 算出本次要铺的下标。拆出来是为了能单测主屏下标、回退等分支。
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 pub(crate) fn resolve_target_indexes(
     scope: crate::core::store::settings::ReminderScope,
     monitor_positions: &[(i32, i32)],
@@ -84,7 +84,7 @@ pub(crate) fn resolve_target_indexes(
 }
 
 /// 窗口标签是否属于本次要铺的目标集合。
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 pub(crate) fn is_reminder_target(label: &str, targets: &[usize]) -> bool {
     targets
         .iter()
@@ -96,7 +96,7 @@ pub(crate) fn is_reminder_target(label: &str, targets: &[usize]) -> bool {
 /// 关闭提醒时不按 `available_monitors()` 的下标遍历：提醒显示期间拔掉一块屏
 /// 后，显示器数量会变短，而窗口标签还停在旧下标上，按数量遍历会漏关，
 /// 残留窗口会一直盖在屏幕上。
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 pub(crate) fn reminder_window_labels(app_handle: &tauri::AppHandle) -> Vec<String> {
     app_handle
         .webview_windows()
@@ -118,7 +118,8 @@ pub fn prewarm_reminder_windows(app_handle: &tauri::AppHandle) {
     prewarm_reminder(app_handle);
 }
 
-/// Windows / Linux / Android 仍按需创建提醒窗口，这里保持空实现。
+/// Windows / Linux 仍按需创建提醒窗口，但创建后先隐藏，页面加载完成再上屏；
+/// Android 使用应用内 overlay，这里同样保持空实现。
 #[cfg(not(target_os = "macos"))]
 pub fn prewarm_reminder_windows(_app_handle: &tauri::AppHandle) {}
 
@@ -130,7 +131,7 @@ pub fn hide_reminder_window(app_handle: &tauri::AppHandle, label: &str) {
     hide_reminder_single(app_handle, label);
 }
 
-#[cfg(all(test, not(target_os = "android")))]
+#[cfg(all(test, desktop))]
 mod tests {
     use super::resolve_target_indexes;
     use crate::core::store::settings::ReminderScope;

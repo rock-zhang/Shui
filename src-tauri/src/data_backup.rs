@@ -132,7 +132,7 @@ pub fn is_encrypted_backup(bytes: &[u8]) -> bool {
 }
 
 /// 记下待解密的加密备份，等前端把口令送进来。
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 pub fn remember_encrypted_pending(file_name: String, path: PathBuf) {
     if let Ok(mut slot) = PENDING_ENCRYPTED.lock() {
         *slot = Some((file_name, path));
@@ -143,7 +143,7 @@ pub fn remember_encrypted_pending(file_name: String, path: PathBuf) {
 ///
 /// 用「读」而不是「取」：口令输错要能原地重试，不能逼用户重新挑一次文件。
 /// 真正清空在预览成功之后（[`clear_encrypted_pending`]）。
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 pub fn peek_encrypted_pending() -> Option<(String, PathBuf)> {
     PENDING_ENCRYPTED.lock().ok().and_then(|slot| slot.clone())
 }
@@ -462,8 +462,8 @@ pub fn history_fingerprint(app_handle: &AppHandle) -> Result<Option<String>, Str
     Ok(Some(format!("{:016x}", hasher.finish())))
 }
 
-// Android 同名命令在 mobile.rs：写缓存文件 + 系统分享，不走桌面保存对话框。
-#[cfg(not(target_os = "android"))]
+// 桌面走系统保存对话框；移动端同名命令在 `mobile` 里（Android 走 SAF 分享）。
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn export_drink_backup(app_handle: AppHandle) -> Result<Option<String>, String> {
     let bytes = build_backup_bytes(&app_handle)?;
@@ -492,7 +492,7 @@ pub async fn export_drink_backup(app_handle: AppHandle) -> Result<Option<String>
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn preview_drink_import(app_handle: AppHandle) -> Result<Option<ImportPreview>, String> {
     *PENDING.lock().map_err(|_| t("err.import_state_unavailable"))? = None;

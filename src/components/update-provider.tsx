@@ -91,9 +91,19 @@ function writeCache(next: CachedState) {
   }
 }
 
-/** 当前包是否具备自更新能力：桌面恒 true，Android 仅侧载包。 */
+/**
+ * 当前包是否具备自更新能力。
+ *
+ * - 桌面端：恒 true，沿用 tauri-plugin-updater。
+ * - Android 侧载包：Rust 在页面脚本前注入 `__SHUI_SIDELOAD__ = true`。
+ * - Android Play 包：注入 false，且原生产物里没有安装权限与更新代码。
+ * - iOS：一律 false。App Store 包不允许应用内自更新，`plugin-updater` 在
+ *   iOS 上也没有实现，检查会直接抛错，只能引导用户去商店。
+ */
 function canSelfUpdate(): boolean {
-  if (detectPlatform() !== "android") return true;
+  const host = detectPlatform();
+  if (host === "ios") return false;
+  if (host !== "android") return true;
   return isSideloadBuild();
 }
 
@@ -142,6 +152,8 @@ export type UpdateContextValue = {
   /** 是否有可用更新。 */
   available: boolean;
   latestVersion: string | null;
+  /** 当前包能否自己下载安装（桌面 / Android 侧载）；false 时只能去商店。 */
+  selfUpdate: boolean;
   /** 用户是否已经在「我」/关于页看过，用于决定 tab 红点是否显示。 */
   seen: boolean;
   checking: boolean;
@@ -405,6 +417,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
   const value: UpdateContextValue = {
     available: latestVersion !== null,
     latestVersion,
+    selfUpdate: enabled,
     seen,
     checking,
     installing,
@@ -431,6 +444,7 @@ export function useUpdate(): UpdateContextValue {
   return {
     available: false,
     latestVersion: null,
+    selfUpdate: false,
     seen: true,
     checking: false,
     installing: false,

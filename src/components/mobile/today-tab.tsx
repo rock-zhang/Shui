@@ -7,12 +7,15 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Check,
   ChevronDown,
+  ChevronRight,
   Clock3,
   CupSoda,
   Droplet,
@@ -33,15 +36,17 @@ import { useEntitlement } from "@/hooks/use-entitlement";
 import { usePlatform } from "@/hooks/use-platform";
 import { useBackToClose } from "@/hooks/use-back-to-close";
 import { track, trackDrinkRecorded } from "@/lib/analytics";
+import { haptic } from "@/lib/haptics";
 import { getLocalDateKey } from "@/lib/drink-history";
-import { platformLabel, PRO_STALE_AFTER_MS } from "@/lib/pro-contract";
-import { usePeerDevice } from "@/cross-device/use-peer-device";
+import { PRO_STALE_AFTER_MS } from "@/lib/pro-contract";
+import { useRemoteDeviceLabel } from "@/cross-device/use-peer-device";
 import { proModule } from "@/pro";
 import { ackStreak, getStreak } from "@/lib/streak";
 import { GoalCelebration } from "@/components/goal-celebration";
 import type { DrinkEntry, DrinkReceipt } from "@/lib/drink-day";
 import {
   emitNextReminder,
+  emitOpenSync,
   emitRefresh,
   formatTimeLabel,
   MAX_QUICK_AMOUNT,
@@ -357,6 +362,7 @@ function NextReminderLine({
 
 export function TodayTab() {
   const { t, locale } = useI18n();
+  const remoteDeviceLabel = useRemoteDeviceLabel();
   const { today, goal, error, streak, remoteAmount } = useDrinkData(7);
   const lastStreak = useRef<number | null>(null);
   const [proOpen, setProOpen] = useState(false);
@@ -454,7 +460,7 @@ export function TodayTab() {
    */
   function celebrateGoal(total: number, wasReached: boolean, added: boolean) {
     if (!added || wasReached) return;
-    navigator.vibrate?.([12, 40, 12]);
+    haptic("success", [12, 40, 12]);
     void getStreak().then((info) => {
       setGoalCelebration({
         total,
@@ -499,7 +505,7 @@ export function TodayTab() {
       holdTimer.current = null;
       longPressFired.current = true;
       setHoldingIdx(null);
-      navigator.vibrate?.(10);
+      haptic("medium", 10);
       setDraftAmount(quickAmounts[idx]);
       setEditIdx(idx);
       track("drink_dialog_open");
@@ -689,9 +695,27 @@ export function TodayTab() {
       <MobileSection className="pt-5">
         <ProgressRing total={today.total} goal={goal || today.goal} />
         {remoteAmount > 0 && (
-          <p className="mt-1 text-center text-[11px] text-muted-foreground">
-            {t("mobile.today.remoteAmount", { amount: remoteAmount })}
-          </p>
+          // 对端水量标签兼作同步入口：点一下去「我的 · 多端同步」，
+          // 设备名与同步卡列表同一套口径，不再显示笼统的「另一台设备」。
+          <div className="mt-1 text-center">
+            <button
+              type="button"
+              onClick={emitOpenSync}
+              aria-label={t("mobile.today.remoteAmount", {
+                amount: remoteAmount,
+                device: remoteDeviceLabel,
+              })}
+              className="inline-flex max-w-full items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground active:scale-[0.98]"
+            >
+              <span className="truncate">
+                {t("mobile.today.remoteAmount", {
+                  amount: remoteAmount,
+                  device: remoteDeviceLabel,
+                })}
+              </span>
+              <ChevronRight className="h-3 w-3 shrink-0 opacity-60" aria-hidden />
+            </button>
+          </div>
         )}
       </MobileSection>
 
@@ -886,7 +910,7 @@ export function TodayTab() {
 
       <Sheet open={detailsOpen} onOpenChange={setDetailsOpen}>
         <SheetContent side="bottom" className="mx-auto max-h-[80dvh] rounded-t-2xl">
-          <div aria-hidden className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-muted-foreground/40" />
+          <div data-sheet-drag aria-hidden className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-muted-foreground/40" />
           <SheetHeader className="pr-10">
             <SheetTitle>{t("mobile.today.details.title")}</SheetTitle>
             <SheetDescription>{t("mobile.today.details.description")}</SheetDescription>
@@ -907,7 +931,7 @@ export function TodayTab() {
 
       <Sheet open={otherOpen} onOpenChange={setOtherOpen}>
         <SheetContent side="bottom" className="mx-auto max-h-[85dvh] rounded-t-2xl">
-          <div aria-hidden className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-muted-foreground/40" />
+          <div data-sheet-drag aria-hidden className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-muted-foreground/40" />
           <SheetHeader className="pr-10">
             <SheetTitle>{t("mobile.today.otherDrink.title")}</SheetTitle>
             <SheetDescription>{t("mobile.today.otherDrink.description")}</SheetDescription>
@@ -945,7 +969,7 @@ export function TodayTab() {
         }}
       >
         <SheetContent side="bottom" className="mx-auto rounded-t-2xl">
-          <div aria-hidden className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-muted-foreground/40" />
+          <div data-sheet-drag aria-hidden className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-muted-foreground/40" />
           <SheetHeader className="pr-10">
             <SheetTitle>{t("mobile.today.cup.editTitle")}</SheetTitle>
             <SheetDescription>{t("mobile.today.cup.range")}</SheetDescription>
@@ -1092,7 +1116,7 @@ function CupAmountEditor({
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     animateTo((current) => Math.round(current));
-    navigator.vibrate?.(8);
+    haptic("light", 8);
   }
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
@@ -1185,6 +1209,151 @@ function amountIcon(amount: number): LucideIcon {
   return AMOUNT_ICONS.find((item) => amount <= item.max)!.Icon;
 }
 
+/** 左滑露出的操作区宽度。 */
+const SWIPE_ACTION_WIDTH = 88;
+
+/**
+ * iOS 明细行的左滑撤销。
+ *
+ * 系统列表的左滑是「整行跟手左移、右侧露出一个破坏性操作」。撤销一条记录在
+ * Android 上走二次确认，这里不改 Android 的流程，只在 iOS 上换成左滑直接撤销：
+ * 撤销失败会 toast，记录本身也能重新补记。
+ */
+function SwipeUndoRow({
+  children,
+  label,
+  actionLabel,
+  onUndo,
+}: {
+  children: ReactNode;
+  /** 读屏器用的完整描述。 */
+  label: string;
+  /** 露出的按钮文案。 */
+  actionLabel: string;
+  onUndo: () => void;
+}) {
+  const [offset, setOffset] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  /** 本次手势是否发生过拖动：拖动结束会补发一次 click，必须吞掉。 */
+  const moved = useRef(false);
+  const gesture = useRef<{
+    startX: number;
+    startY: number;
+    base: number;
+    /** 最近一次跟手位移，松手判定用它而不是渲染时的 state。 */
+    latest: number;
+  } | null>(null);
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    moved.current = false;
+    gesture.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      base: offset,
+      latest: offset,
+    };
+  };
+
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const state = gesture.current;
+    if (!state) return;
+    const dx = event.clientX - state.startX;
+    const dy = event.clientY - state.startY;
+    if (!dragging) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      // 竖向意图更强：交还给页面滚动。
+      if (Math.abs(dy) > Math.abs(dx)) {
+        gesture.current = null;
+        return;
+      }
+      event.currentTarget.setPointerCapture(event.pointerId);
+      moved.current = true;
+      setDragging(true);
+    }
+    // 只允许向左拉开，范围限死在操作区宽度内。
+    const next = Math.max(-SWIPE_ACTION_WIDTH, Math.min(0, state.base + dx));
+    state.latest = next;
+    setOffset(next);
+  };
+
+  const onPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const state = gesture.current;
+    if (!state) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    gesture.current = null;
+    setDragging(false);
+    // 越过一半就停在展开位，否则回弹。
+    const open = state.latest < -SWIPE_ACTION_WIDTH / 2;
+    setOffset(open ? -SWIPE_ACTION_WIDTH : 0);
+    if (open && state.base !== -SWIPE_ACTION_WIDTH) haptic("light");
+    // 拖动后的 click 会在本次任务里补发，等它过去再解除标记，
+    // 否则用户下次点行内想收起时会被误吞一次。
+    window.setTimeout(() => {
+      moved.current = false;
+    }, 0);
+  };
+
+  /** 展开状态下点行内任何位置先收起来，避免误触行内控件。 */
+  const onClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
+    // 拖动收尾时浏览器会补发一次 click：它不是点击，直接吞掉。
+    if (moved.current) {
+      moved.current = false;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (offset === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setOffset(0);
+  };
+
+  return (
+    <div className="relative overflow-hidden rounded-xl">
+      <button
+        type="button"
+        aria-label={label}
+        onClick={() => {
+          setOffset(0);
+          onUndo();
+        }}
+        className="absolute inset-y-0 right-0 flex w-[88px] items-center justify-center bg-destructive text-xs font-medium text-destructive-foreground"
+      >
+        {actionLabel}
+      </button>
+      <div
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerEnd}
+        onPointerCancel={() => {
+          if (!gesture.current) return;
+          gesture.current = null;
+          setDragging(false);
+          setOffset(0);
+          window.setTimeout(() => {
+            moved.current = false;
+          }, 0);
+        }}
+        onClickCapture={onClickCapture}
+        style={{
+          transform: offset ? `translateX(${offset}px)` : undefined,
+          transition: dragging
+            ? "none"
+            : "transform 240ms cubic-bezier(0.32, 0.72, 0, 1)",
+          // 只接管横向手势，纵向仍交给列表滚动。
+          touchAction: "pan-y",
+        }}
+        className="relative flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-border/60 bg-card px-3 py-2.5 shadow-sm"
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
 /** 明细条目列表（新→旧顺序），主页内联与抽屉共用。 */
 function TodayDetailList({
   entries,
@@ -1203,20 +1372,18 @@ function TodayDetailList({
   t: Translate;
   locale: ReturnType<typeof useI18n>["locale"];
 }) {
-  const peer = usePeerDevice();
-  // 明细里标注对端来源：优先用系统名（macOS / Windows / Android…），
-  // 对端还没上报 presence 时退回「另一台设备」。
-  const remoteLabel =
-    (peer && platformLabel(peer.platform)) || t("common.details.remoteDevice");
+  const { isIOS } = usePlatform();
+  // 明细里标注对端来源：与同步卡设备列表同一套设备名，
+  // 对端还没上报 presence 时共享 hook 会退回「另一台设备」。
+  const remoteLabel = useRemoteDeviceLabel();
   return (
     <ul className="space-y-2">
       {entries.map((entry, index) => {
         const Icon = drinkTypeIcon(entry.type);
-        return (
-          <li
-            key={entry.requestId ?? `${entry.timestamp}-${index}`}
-            className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-border/60 bg-card px-3 py-2.5 shadow-sm"
-          >
+        // 对端记录只能看：撤销要回到记下它的那台设备。
+        const undoable = !entry.remote && Boolean(entry.requestId);
+        const body = (
+          <>
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10">
               <Icon className="h-4 w-4 text-primary" aria-hidden />
             </span>
@@ -1231,7 +1398,6 @@ function TodayDetailList({
                 {entry.remote && (
                   <>
                     <span aria-hidden className="shrink-0 opacity-60">·</span>
-                    {/* 对端记录只能看：撤销要回到记下它的那台设备，这里只标来源。 */}
                     <span className="truncate">{remoteLabel}</span>
                   </>
                 )}
@@ -1240,8 +1406,10 @@ function TodayDetailList({
             <span className="text-sm font-semibold tabular-nums text-primary">
               {entry.amount} ml
             </span>
-            {!entry.remote &&
-              entry.requestId &&
+            {/* iOS 用左滑撤销替代行内按钮：按钮会占掉一行宽度，也和系统列表
+                的操作方式不一致。Android / 桌面保持原来的二次确认按钮。 */}
+            {!isIOS &&
+              undoable &&
               (confirmUndo === entry.requestId ? (
                 <span className="flex w-full items-center justify-end gap-1 pt-1">
                   <span className="mr-auto text-xs text-muted-foreground">
@@ -1270,6 +1438,23 @@ function TodayDetailList({
                   <Undo2 className="h-4 w-4" />
                 </Button>
               ))}
+          </>
+        );
+        return (
+          <li key={entry.requestId ?? `${entry.timestamp}-${index}`}>
+            {isIOS && undoable ? (
+              <SwipeUndoRow
+                label={t("mobile.today.details.undoAria")}
+                actionLabel={t("common.details.undo")}
+                onUndo={() => onUndo(entry.requestId!)}
+              >
+                {body}
+              </SwipeUndoRow>
+            ) : (
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-border/60 bg-card px-3 py-2.5 shadow-sm">
+                {body}
+              </div>
+            )}
           </li>
         );
       })}

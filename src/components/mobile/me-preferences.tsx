@@ -24,9 +24,9 @@ import {
   track,
   trackNow,
 } from "@/lib/analytics";
-import { isSideloadBuild } from "@/lib/mobile";
+import { detectPlatform, isSideloadBuild } from "@/lib/mobile";
 import { useI18n } from "@/lib/i18n";
-import { PLAY_STORE_URL } from "@/lib/pro-links";
+import { APP_STORE_URL, PLAY_STORE_URL } from "@/lib/pro-links";
 import { MobileRow, MobileSegmented } from "./ui";
 
 
@@ -151,11 +151,18 @@ export function MeAbout() {
     installing,
     progress,
     checking,
+    selfUpdate,
     checkNow,
     install,
   } = useUpdate();
-  // 侧载包能自己装；Play 包原生产物里没有安装权限，只能引导去商店。
-  const canSelfUpdate = isSideloadBuild();
+  // 侧载包能自己装；Play 包与 iOS 包原生产物里没有自更新能力，只能引导去商店。
+  const canSelfUpdate = selfUpdate && isSideloadBuild();
+  // 商店地址按平台取：Android 走 Google Play，iOS 走 App Store。
+  // 平台只能在客户端判定（服务端渲染拿不到），放 effect 里避免首帧不一致。
+  const [storeUrl, setStoreUrl] = useState(PLAY_STORE_URL);
+  useEffect(() => {
+    if (detectPlatform() === "ios") setStoreUrl(APP_STORE_URL);
+  }, []);
 
   useEffect(() => {
     import("@tauri-apps/api/app")
@@ -247,8 +254,9 @@ export function MeAbout() {
             ) : undefined
           }
         />
-        {/* 只有 Play 包才引导去商店；侧载包跳过去只会装到另一个签名的包。 */}
-        {!canSelfUpdate && (
+        {/* 不能自更新的包才引导去商店；侧载包跳过去只会装到另一个签名的包。
+            App Store 还没上架时 storeUrl 为空，整行不展示。 */}
+        {!canSelfUpdate && storeUrl && (
           <MobileRow
             title={t("mobile.me.about.updateTitle")}
             description={t("mobile.me.about.updateDescription")}
@@ -257,7 +265,7 @@ export function MeAbout() {
                 variant="outline"
                 size="sm"
                 className="min-h-10"
-                onClick={() => void openExternal(PLAY_STORE_URL)}
+                onClick={() => void openExternal(storeUrl)}
               >
                 <ExternalLink className="mr-1 h-3.5 w-3.5" />
                 {t("mobile.me.about.store")}

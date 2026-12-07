@@ -15,11 +15,13 @@
 import { useSyncExternalStore } from "react";
 import {
   isCloudConfigured,
+  signInWithAppleIdToken,
   signInWithGoogleIdToken,
   signOutCloudAccount,
   watchCloudIdentity,
   type CloudIdentity,
 } from "@/lib/firebase/identity";
+import { appleSignInAvailable, requestAppleIdToken } from "@/lib/firebase/apple";
 import {
   googleLastAudience,
   googleSignInAvailable,
@@ -27,14 +29,18 @@ import {
   requestGoogleIdToken,
 } from "@/lib/firebase/google";
 
+/** 登录方式由平台决定：iOS 走 Apple（审核 4.8），其余走 Google。 */
+export type SignInProvider = "google" | "apple";
+
 interface Snapshot {
   identity: CloudIdentity | null;
   ready: boolean;
   /** 身份迟迟没落定（通常是断网时 Firebase 初始化卡住），已按「不可用」降级渲染。 */
   slow: boolean;
-  googleAvailable: boolean;
-  /** `googleAvailable` 是否已有结论。未确定时不能当成 false 渲染「不支持登录」。 */
-  googleChecked: boolean;
+  /** 本机可用的第三方登录方式；null 表示没有任何可用入口。 */
+  provider: SignInProvider | null;
+  /** `provider` 是否已有结论。未确定时不能当成 null 渲染「不支持登录」。 */
+  signInChecked: boolean;
   busy: boolean;
   failed: boolean;
   /** 失败原因（Firebase error code + id_token aud），供界面上给出可诊断的提示。 */
@@ -45,8 +51,8 @@ const INITIAL: Snapshot = {
   identity: null,
   ready: false,
   slow: false,
-  googleAvailable: false,
-  googleChecked: false,
+  provider: null,
+  signInChecked: false,
   busy: false,
   failed: false,
   errorDetail: null,
@@ -143,13 +149,17 @@ function start() {
     publish({ identity, ready: true, slow: false });
   });
   let cancelled = false;
-  void googleSignInAvailable()
-    .then((available) => {
-      if (!cancelled) publish({ googleAvailable: available, googleChecked: true });
-    })
-    .catch(() => {
-      if (!cancelled) publish({ googleChecked: true });
-    });
+  // iOS 优先 Apple：审核 4.8 要求有第三方登录就必须提供，且转化率更高。
+  void (async () => {
+    const provider: SignInProvider | null = (await appleSignInAvailable())
+      ? "apple"
+      : (await googleSignInAvailable())
+        ? "google"
+        : null;
+    if (!cancelled) publish({ provider, signInChecked: true });
+  })().catch(() => {
+    if (!cancelled) publish({ signInChecked: true });
+  });
   teardown = () => {
     cancelled = true;
     clearReadyTimer();
@@ -172,10 +182,10 @@ function subscribe(listener: () => void) {
 const getSnapshot = () => current;
 const getServerSnapshot = () => INITIAL;
 
-/** 用户关掉账号选择器不是错误，不该在任何界面上红一行字。 */
+/** 用户关掉授权面板不是错误，不该在任何界面上红一行字。 */
 function isCancellation(error: unknown) {
-  return (error instanceof Error ? error.message : String(error)) ===
-    "google_cancelled";
+  const message = error instanceof Error ? error.message : String(error);
+  return message === "google_cancelled" || message === "apple_cancelled";
 }
 
 /**
@@ -189,8 +199,13 @@ export async function ensureSignedIn(): Promise<void> {
   const task = (async () => {
     publish({ busy: true, failed: false, errorDetail: null });
     try {
-      const idToken = await requestGoogleIdToken();
-      await signInWithGoogleIdToken(idToken);
+      if (current.provider === "apple") {
+        const credential = await requestAppleIdToken();
+        await signInWithAppleIdToken(credential.idToken, credential.rawNonce);
+      } else {
+        const idToken = await requestGoogleIdToken();
+        await signInWithGoogleIdToken(idToken);
+      }
     } catch (error) {
       if (!isCancellation(error)) {
         const code =
@@ -198,7 +213,10 @@ export async function ensureSignedIn(): Promise<void> {
           (error instanceof Error ? error.message : String(error));
         publish({
           failed: true,
-          errorDetail: `${code} | aud=${googleLastAudience() || "-"} | cid=${googleWebClientId() || "-"}`,
+          errorDetail:
+            current.provider === "apple"
+              ? `${code} | apple`
+              : `${code} | aud=${googleLastAudience() || "-"} | cid=${googleWebClientId() || "-"}`,
         });
       }
       throw error;
@@ -213,7 +231,7 @@ export async function ensureSignedIn(): Promise<void> {
 }
 
 /** UI 用的登录：错误落到 store 的 `failed` 上，不往调用方抛。 */
-export async function signInWithGoogle(): Promise<void> {
+export async function signInWithProvider(): Promise<void> {
   try {
     await ensureSignedIn();
   } catch {
@@ -225,7 +243,7 @@ export async function signInWithGoogle(): Promise<void> {
  * 退出登录。失败向上抛，由调用方决定文案——卡片自己有错误映射表，
  * 侧边栏不展示退出错误，两者对同一个错误的处理并不相同。
  */
-export async function signOutOfGoogle(): Promise<void> {
+export async function signOutOfProvider(): Promise<void> {
   if (signingOut) return;
   signingOut = true;
   publish({ busy: true });
@@ -249,14 +267,16 @@ export interface CloudAccountState {
   ready: boolean;
   /** 等身份超时降级（断网）：UI 应提示网络不可用，而不是一直占位。 */
   slow: boolean;
-  /** 本机是否具备 Google 登录能力（桌面走系统浏览器 + 127.0.0.1 回环）。 */
-  googleAvailable: boolean;
-  /** 上面那个结论是否已得出。false 时才该显示「当前平台不支持登录」。 */
-  googleChecked: boolean;
+  /** 本机可用的第三方登录方式（iOS=apple，其余=google）；null 表示不支持。 */
+  provider: SignInProvider | null;
+  /** 是否具备任一第三方登录能力。 */
+  signInAvailable: boolean;
+  /** `provider` 是否已有结论。false 时才该显示「当前平台不支持登录」。 */
+  signInChecked: boolean;
   /** Firebase 是否配置齐全；没配就完全没有账号体系，UI 不该出现入口。 */
   configured: boolean;
   busy: boolean;
-  /** Google 登录失败。用户主动取消账号选择器不算失败。 */
+  /** 第三方登录失败。用户主动取消授权不算失败。 */
   failed: boolean;
   /** 失败时的可诊断信息（Firebase error code + aud + client id）。 */
   errorDetail: string | null;
@@ -273,13 +293,14 @@ export function useCloudAccount(): CloudAccountState {
     account: identity && !identity.anonymous ? identity : null,
     ready: snapshot.ready,
     slow: snapshot.slow,
-    googleAvailable: snapshot.googleAvailable,
-    googleChecked: snapshot.googleChecked,
+    provider: snapshot.provider,
+    signInAvailable: snapshot.provider !== null,
+    signInChecked: snapshot.signInChecked,
     configured: isCloudConfigured(),
     busy: snapshot.busy,
     failed: snapshot.failed,
     errorDetail: snapshot.errorDetail,
-    signIn: signInWithGoogle,
-    signOut: signOutOfGoogle,
+    signIn: signInWithProvider,
+    signOut: signOutOfProvider,
   };
 }

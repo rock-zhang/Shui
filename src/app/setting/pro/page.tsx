@@ -236,7 +236,8 @@ function ProAccountStatus() {
   const {
     account,
     configured,
-    googleAvailable,
+    provider,
+    signInAvailable,
     busy,
     failed,
     signIn,
@@ -297,11 +298,15 @@ function ProAccountStatus() {
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {/* 未登录：唯一的动作是登录，登录后同一张卡会自动变成已解锁。 */}
-          {!account && configured && googleAvailable && (
+          {!account && configured && signInAvailable && (
             <Button size="sm" disabled={busy} onClick={() => void signIn()}>
               {busy
                 ? t("settings.data.cloud.working")
-                : t("settings.data.cloud.continueWithGoogle")}
+                : t(
+                    provider === "apple"
+                      ? "settings.data.cloud.continueWithApple"
+                      : "settings.data.cloud.continueWithGoogle"
+                  )}
             </Button>
           )}
           {/* 已登录但没有权益：给「重新检查」和「换账号」两条路。 */}

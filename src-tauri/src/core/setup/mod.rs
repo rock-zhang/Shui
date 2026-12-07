@@ -1,6 +1,6 @@
 // 桌面专属：托盘倒计时 + 锁屏/前台应用监听 + 主窗口关闭拦截。
-// Android 由 Kotlin AlarmManager 驱动，整个模块不参与编译。
-#![cfg(not(target_os = "android"))]
+// 移动端由原生通知驱动，整个模块不参与编译。
+#![cfg(desktop)]
 
 use crate::timer::IS_RUNNING;
 use tauri::Manager;
@@ -105,19 +105,21 @@ fn run_timer(app_handle: &tauri::AppHandle, is_running: &std::sync::atomic::Atom
 
     while is_running.load(Ordering::SeqCst) {
         let app_settings = AppSettings::load_from_store::<tauri::Wry>(&app_handle);
+        // 达标判定与今日页、通知进度同一口径：本机账本 + 跨端对端水量。
+        let today_total = crate::drink_store::today_amount_with_remote(app_handle);
 
         // 检查非工作状态
-        if !app_settings.should_run_timer() {
+        if !app_settings.should_run_timer_after(today_total) {
             // 暂停 / 达标 / 非工作日不该继续累加：恢复时要等满一个间隔，而不是立刻补弹。
             // 仅「不在提醒时段」保留累加——进入时段就先提醒一次，符合久坐一小时的预期。
             if app_settings.is_paused
                 || !app_settings.is_work_day
-                || app_settings.today_drink_amount >= app_settings.gold
+                || (app_settings.gold > 0 && today_total >= app_settings.gold)
             {
                 elapsed_total = 0;
                 timer = Instant::now();
             }
-            let (status, tooltip) = app_settings.get_status_message();
+            let (status, tooltip) = app_settings.get_status_message(today_total);
             update_tray_status(&mut tray, &status, &tooltip);
             thread::sleep(Duration::from_secs(1));
             continue;
@@ -165,7 +167,7 @@ fn run_timer(app_handle: &tauri::AppHandle, is_running: &std::sync::atomic::Atom
             update_tray_status(&mut tray, "", "");
         }
 
-        if rest == 0 && app_settings.should_run_timer() {
+        if rest == 0 && app_settings.should_run_timer_after(today_total) {
             // 最后一道防线：即使 presence 同步延迟，此刻也不是主设备就不弹。
             if crate::timer::is_sync_suppressed() {
                 update_tray_status(&mut tray, "", "");

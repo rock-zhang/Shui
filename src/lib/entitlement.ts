@@ -4,14 +4,14 @@
  * 两仓共享的类型与纯函数：公开仓只依赖这里判断「该不该显示 Pro 能力」，
  * 真正的购买/校验实现放在私有仓 `src/pro/`。
  *
- * 硬性约束：权益只有「免费」和「Play 买断」两种。买断跟着 Google 账号
- * 走，桌面端通过同一个 uid 读取，`isProEdition` 只表示包内置了 Pro 代码，
- * 绝不作为权益来源。服务端写入 Firestore 是唯一授权路径。
+ * 硬性约束：权益只有「免费」和「应用商店买断」两种来源——Android 是 Play、
+ * iOS 是 App Store，桌面端通过同一个 uid 读取。`isProEdition` 只表示包内置了
+ * Pro 代码，绝不作为权益来源。服务端写入 Firestore 是唯一授权路径。
  */
 
 export type ProFeature = "sync.full" | "stats.heatmap" | "stats.export";
 
-export type EntitlementSource = "free" | "play";
+export type EntitlementSource = "free" | "play" | "apple";
 
 export interface Entitlement {
   pro: boolean;
@@ -68,11 +68,16 @@ export function normalizeEntitlement(raw: unknown): Entitlement {
     typeof data.verifiedAt === "number" && Number.isFinite(data.verifiedAt)
       ? data.verifiedAt
       : 0;
-  // 只有服务端写入的 play 来源才算买断；未知来源一律降级为免费。
-  const source: EntitlementSource = data.source === "play" ? "play" : "free";
+  // 只有服务端写入的商店来源才算买断；未知来源一律降级为免费。
+  const source: EntitlementSource =
+    data.source === "play"
+      ? "play"
+      : data.source === "apple"
+        ? "apple"
+        : "free";
 
   return {
-    pro: source === "play" && features.length > 0,
+    pro: source !== "free" && features.length > 0,
     source,
     features,
     expiresAt,

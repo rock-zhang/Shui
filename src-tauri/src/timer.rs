@@ -36,15 +36,15 @@ pub fn notify_sync_state() {
 /// 用户在托盘里主动点的「暂停计时」。和锁屏是两条独立的暂停来源：
 /// 锁屏只该临时停表，解锁要恢复；手动暂停必须一直保持到用户重新计时。
 /// Android 的计时由原生闹钟驱动，用不上这套闸门。
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 static MANUAL_PAUSED: AtomicBool = AtomicBool::new(false);
 
 /// 系统层面不可用（锁屏、显示器关闭、会话锁定）。
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 static SYSTEM_INACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// 根据两个独立来源重算最终闸门。
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 pub fn refresh_gate() {
     let paused = MANUAL_PAUSED.load(Ordering::SeqCst);
     let inactive = SYSTEM_INACTIVE.load(Ordering::SeqCst);
@@ -55,7 +55,7 @@ pub fn refresh_gate() {
 /// 同步层设置/解除桌面提醒抑制。解锁与临时接管到期由前端调用。
 pub fn set_sync_suppressed(suppressed: bool) {
     SYNC_SUPPRESSED.store(suppressed, Ordering::SeqCst);
-    #[cfg(not(target_os = "android"))]
+    #[cfg(desktop)]
     refresh_gate();
     notify_sync_state();
 }
@@ -87,7 +87,7 @@ pub fn remote_reminder_at() -> i64 {
 /// 上报成不可用会让 desiredPrimary 在手机接管到期后仍选手机（桌面既被认为
 /// 不可用，心跳又因非主设备停写而过期），「2 小时接管」就变成永久接管。
 /// 抑制只通过 refresh_gate 停本地计时，不影响 presence 上报的可用性。
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 pub fn desktop_availability() -> (bool, &'static str) {
     if SYSTEM_INACTIVE.load(Ordering::SeqCst) {
         (false, "locked")
@@ -99,7 +99,7 @@ pub fn desktop_availability() -> (bool, &'static str) {
 }
 
 /// 托盘「暂停计时」：手动暂停，直到用户点「重新计时」。
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 pub fn pause_manually() {
     MANUAL_PAUSED.store(true, Ordering::SeqCst);
     refresh_gate();
@@ -107,7 +107,7 @@ pub fn pause_manually() {
 }
 
 /// 托盘「重新计时」：解除手动暂停（锁屏期间仍然不跑）。
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 pub fn resume_manually() {
     MANUAL_PAUSED.store(false, Ordering::SeqCst);
     refresh_gate();
@@ -115,7 +115,7 @@ pub fn resume_manually() {
 }
 
 /// 锁屏 / 显示器关闭等系统状态变化。
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 pub fn set_system_inactive(inactive: bool) {
     SYSTEM_INACTIVE.store(inactive, Ordering::SeqCst);
     refresh_gate();
@@ -123,19 +123,19 @@ pub fn set_system_inactive(inactive: bool) {
 }
 
 /// 供桌面小组件巡检线程读取：锁屏/息屏时小窗也要跟着隐藏。
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 pub fn is_system_inactive() -> bool {
     SYSTEM_INACTIVE.load(Ordering::SeqCst)
 }
 
 /// 到点弹提醒时停表。这不是用户意图的暂停，所以不写 `MANUAL_PAUSED`；
 /// 提醒结束后的 `reset_timer` 会按两个来源重新放行。
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 pub fn suspend_for_reminder() {
     IS_RUNNING.store(false, Ordering::SeqCst);
 }
 
-#[cfg(all(test, not(target_os = "android")))]
+#[cfg(all(test, desktop))]
 mod tests {
     use super::*;
 

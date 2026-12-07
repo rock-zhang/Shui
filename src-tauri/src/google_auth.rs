@@ -6,10 +6,17 @@
 //! 两端最终都交给 WebView 的 Firebase Auth，用同一个 uid 关联买断权益与云备份。
 //! 桌面 OAuth 配置在编译期注入；缺失时 `google_oauth_available` 为 false，
 //! 前端隐藏入口，邮箱密码登录不受影响。
+//!
+//! iOS 暂不支持：`ASWebAuthenticationSession` 本身可用，但 Google 只接受在
+//! Cloud Console 里登记过的重定向地址，而本项目没有 iOS OAuth client（也没有
+//! `CFBundleURLTypes` 里的回环 scheme），用现有 Web client 发起必被 Google 拒绝。
+//! 因此这里不注册命令，前端 `googleSignInAvailable()` 在 iOS 上自然返回 false，
+//! 只保留邮箱密码 / 魔法链接登录。补齐需要：iOS OAuth client + URL scheme +
+//! 真机验证，不是纯代码改动。
 
 #[cfg(target_os = "android")]
 use serde_json::{json, Value};
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 use serde_json::Value;
 
 #[cfg(target_os = "android")]
@@ -56,26 +63,26 @@ pub async fn consume_pending_auth_link(app: tauri::AppHandle) -> Result<Option<S
         .map(str::to_string))
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 const OAUTH_CLIENT_ID: &str = match option_env!("SHUI_GOOGLE_OAUTH_CLIENT_ID") {
     Some(value) => value,
     None => "",
 };
 
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 const OAUTH_CLIENT_SECRET: &str = match option_env!("SHUI_GOOGLE_OAUTH_CLIENT_SECRET") {
     Some(value) => value,
     None => "",
 };
 
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 #[tauri::command]
 pub fn google_oauth_available() -> bool {
     !OAUTH_CLIENT_ID.is_empty()
 }
 
 /// 桌面回环 OAuth：打开系统浏览器，等 Google 回调到 127.0.0.1 后换 id_token。
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn google_oauth_sign_in(app: tauri::AppHandle) -> Result<String, String> {
     use base64::Engine as _;
@@ -155,7 +162,7 @@ pub async fn google_oauth_sign_in(app: tauri::AppHandle) -> Result<String, Strin
         .ok_or_else(|| "google_failed".to_string())
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 fn wait_for_callback(
     listener: std::net::TcpListener,
     expected_state: &str,
@@ -210,7 +217,7 @@ fn wait_for_callback(
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 fn parse_callback(target: &str, expected_state: &str) -> Result<String, String> {
     let query = target.split_once('?').map(|(_, query)| query).unwrap_or("");
     let mut code = None;

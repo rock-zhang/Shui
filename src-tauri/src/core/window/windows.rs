@@ -105,6 +105,15 @@ fn create_reminder_window(
         .resizable(false)
         .minimizable(false)
         .position(position.x as f64, position.y as f64)
+        // 先不上屏，等页面加载完成后再显示，避免透明全屏窗口先于首帧出现。
+        .visible(false)
+        .on_page_load(|window, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Finished
+                && crate::reminder_session::current_id().is_some()
+            {
+                let _ = window.show();
+            }
+        })
         .build()
         .expect(&format!("failed to create reminder window {}", label));
 }

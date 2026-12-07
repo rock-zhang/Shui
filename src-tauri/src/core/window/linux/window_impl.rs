@@ -127,7 +127,24 @@ fn create_reminder_window(
             .always_on_top(true) // 确保窗口总是在顶层
             .skip_taskbar(true) // 在任务栏中隐藏
             .inner_size(width, height)
-            .position(position.x as f64, position.y as f64);
+            .position(position.x as f64, position.y as f64)
+            // 先不上屏，等页面加载完成后再显示，避免透明全屏窗口先于首帧出现。
+            .visible(false)
+            .on_page_load(|window, payload| {
+                if payload.event() == tauri::webview::PageLoadEvent::Finished
+                    && crate::reminder_session::current_id().is_some()
+                {
+                    if let Ok(gtk_window) = window.gtk_window() {
+                        gtk_window.set_keep_above(true);
+                        gtk_window.stick();
+                    }
+                    let _ = window.show();
+                    // 映射后再确认全屏，避免映射前的 fullscreen 请求被窗口管理器忽略。
+                    if let Ok(gtk_window) = window.gtk_window() {
+                        gtk_window.fullscreen();
+                    }
+                }
+            });
 
     let window = builder
         .build()

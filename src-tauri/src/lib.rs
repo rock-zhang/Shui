@@ -2,7 +2,7 @@ mod commands;
 mod core;
 mod data_backup;
 mod google_auth;
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 mod desktop_notification;
 mod localization;
 mod drink_recording;
@@ -18,19 +18,27 @@ mod review;
 mod streak;
 mod timer;
 
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 mod desktop_widget;
 
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 mod autostart;
-#[cfg(not(target_os = "android"))]
+#[cfg(any(desktop, target_os = "ios"))]
 mod desktop_analytics;
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 mod startup;
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 mod statistics_export;
-#[cfg(target_os = "android")]
+/// 移动端桥接层（Android / iOS）。平台分支收在子模块里，
+/// 上层（commands / reminder_session / pro）只看 `crate::mobile`。
+#[cfg(mobile)]
 mod mobile;
+// iOS 原生插件的 C 入口，由 `ios-plugin/` 的 Swift 包导出
+// （`@_cdecl("init_plugin_shui_ios")`），build.rs 负责编译并链接。
+#[cfg(target_os = "ios")]
+tauri::ios_plugin_binding!(init_plugin_shui_ios);
+/// 加密自动备份：SAF 目录 + Keystore 密钥 + AES-GCM 全在 Kotlin 侧，
+/// iOS 没有对应实现，因此只在 Android 编译。
 #[cfg(target_os = "android")]
 mod auto_backup;
 #[cfg(all(target_os = "android", feature = "sideload"))]
@@ -67,18 +75,18 @@ fn debug_build_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .build()
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 use crate::core::setup;
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 use tauri_plugin_autostart::MacosLauncher;
 use tauri::Manager;
 
 /// `mobile_entry_point` is required by the Tauri Android/iOS runtime: the
 /// native Activity loads the cdylib and calls this symbol instead of `main`.
-#[cfg_attr(target_os = "android", tauri::mobile_entry_point)]
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Register first so a second launch cannot start another timer or webview.
-    #[cfg(not(target_os = "android"))]
+    #[cfg(desktop)]
     let mut builder = tauri::Builder::default().plugin(
         tauri_plugin_single_instance::init(|app, args, _cwd| {
             if !startup::is_silent_launch(args) {
@@ -95,7 +103,7 @@ pub fn run() {
         }),
     );
 
-    #[cfg(target_os = "android")]
+    #[cfg(mobile)]
     let mut builder = tauri::Builder::default();
 
     // 桌面与移动端共用：数据存储、通知、对话框、外部打开、剪贴板、系统信息。
@@ -109,7 +117,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_store::Builder::new().build());
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(desktop)]
     {
         builder = builder
             .plugin(tauri_plugin_process::init())
@@ -205,6 +213,21 @@ pub fn run() {
         }
     }
 
+    #[cfg(target_os = "ios")]
+    {
+        // iOS 原生桥：本地通知排期、通知权限、系统设置跳转。
+        // 与 Android 的 `shui-mobile` 同名，上层 `crate::mobile` 只按平台选实现。
+        builder = builder.plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("shui-mobile")
+                .setup(|app, api| {
+                    let handle = api.register_ios_plugin(init_plugin_shui_ios)?;
+                    app.manage(mobile::MobileBridge(handle));
+                    Ok(())
+                })
+                .build(),
+        );
+    }
+
     #[cfg(target_os = "macos")]
     {
         builder = builder.plugin(tauri_nspanel::init())
@@ -222,7 +245,7 @@ pub fn run() {
             data_backup::init(&app_handle)?;
             reminder_history::init(&app_handle);
 
-            #[cfg(not(target_os = "android"))]
+            #[cfg(desktop)]
             {
                 setup::default(&app_handle);
 
@@ -256,13 +279,13 @@ pub fn run() {
                 }
             }
 
-            #[cfg(target_os = "android")]
+            #[cfg(mobile)]
             mobile::setup(&app_handle)?;
 
             Ok(())
         });
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(desktop)]
     let builder = builder.invoke_handler(tauri::generate_handler![
         crate::autostart::enable_silent_autostart,
         crate::drink_recording::record_drink,
@@ -341,6 +364,9 @@ pub fn run() {
         mobile::sync_reminder_schedule,
         mobile::sync_reminder_config,
         mobile::get_next_reminder,
+        mobile::get_reminder_slots,
+        mobile::set_remote_push_only,
+        mobile::push_register,
         mobile::send_mobile_notification,
         mobile::show_goal_notification,
         mobile::open_battery_settings,
@@ -417,6 +443,83 @@ pub fn run() {
         sideload_update::sideload_open_install_settings,
         #[cfg(feature = "sideload")]
         sideload_update::sideload_install_apk
+    ]);
+
+    // iOS 只暴露当前已落地的命令：前台计时、提醒会话、饮水记录与云备份复用
+    // 同一套 Rust 业务代码；原生通知/分享/内购按后续步骤逐个补进来。
+    #[cfg(target_os = "ios")]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        crate::drink_recording::record_drink,
+        crate::drink_recording::undo_drink,
+        mobile::call_reminder,
+        mobile::begin_mobile_reminder,
+        mobile::finalize_mobile_reminder,
+        commands::hide_reminder_windows,
+        commands::hide_reminder_window,
+        crate::reminder_session::get_reminder_session,
+        crate::reminder_session::record_reminder_drink,
+        crate::streak::get_streak,
+        crate::streak::ack_streak,
+        crate::streak::ack_makeup,
+        crate::review::get_review_decision,
+        crate::review::request_in_app_review,
+        mobile::reset_timer,
+        mobile::pause_timer,
+        mobile::start_timer,
+        mobile::sync_reminder_schedule,
+        mobile::sync_reminder_config,
+        mobile::get_next_reminder,
+        mobile::get_reminder_slots,
+        mobile::set_remote_push_only,
+        mobile::push_register,
+        mobile::get_reminder_copy,
+        mobile::send_mobile_notification,
+        mobile::show_goal_notification,
+        mobile::notification_permission_state,
+        mobile::request_notification_permission,
+        mobile::open_notification_settings,
+        mobile::open_app_settings,
+        mobile::set_system_bar_theme,
+        mobile::haptic,
+        mobile::text_scale,
+        mobile::get_status_bar_inset,
+        mobile::consume_pending_reminder,
+        mobile::minimize_app,
+        mobile::apple_sign_in,
+        mobile::apple_sign_in_available,
+        mobile::get_widget_status,
+        mobile::refresh_widget,
+        #[cfg(feature = "pro")]
+        mobile::billing_status,
+        #[cfg(feature = "pro")]
+        mobile::billing_product,
+        #[cfg(feature = "pro")]
+        mobile::billing_query,
+        #[cfg(feature = "pro")]
+        mobile::billing_purchase,
+        #[cfg(feature = "pro")]
+        mobile::billing_ack,
+        mobile::analytics_log,
+        mobile::analytics_sync_properties,
+        mobile::analytics_is_enabled,
+        mobile::analytics_set_enabled,
+        mobile::analytics_record_exception,
+        mobile::export_drink_backup,
+        mobile::save_drink_history_csv,
+        mobile::preview_drink_import,
+        mobile::auto_backup_import_encrypted,
+        crate::data_backup::confirm_drink_import,
+        crate::data_backup::export_cloud_snapshot,
+        crate::data_backup::restore_cloud_snapshot,
+        #[cfg(feature = "pro")]
+        crate::pro::sync_merge_remote_days,
+        #[cfg(feature = "pro")]
+        crate::pro::sync_export_local_days,
+        #[cfg(feature = "pro")]
+        crate::pro::sync_set_suppressed,
+        #[cfg(feature = "pro")]
+        crate::pro::sync_set_remote_reminder,
+        commands::get_app_runtime_info
     ]);
 
     builder

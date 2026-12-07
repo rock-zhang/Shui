@@ -6,21 +6,18 @@ import { useTheme } from "next-themes";
 import { usePlatform } from "./use-platform";
 
 /**
- * Android 的状态栏 / 手势导航条与页面用同一底色。
+ * 系统状态栏 / 手势导航条与页面用同一底色。
  *
- * XML 主题（values / values-night）只能跟随系统深浅色，而 App 内的
- * next-themes 可以独立选择「浅色 / 深色 / 跟随系统」。用户在亮色系统里
- * 手动选深色时，若不做这一层同步，状态栏会留成白色、图标也是深色。
- *
- * resolvedTheme 是 next-themes 解析后的实际主题（system 会自动展开），
- * 且会随系统 matchMedia 变化更新，所以覆盖手动切换与跟随系统两种情况。
+ * Android 由 XML 主题 + WindowInsets 控制，JSON 主题（values / values-night）
+ * 只能跟随系统深浅色，而 App 内的 next-themes 可以独立选择，所以必须显式同步；
+ * iOS 走窗口的 `overrideUserInterfaceStyle`，效果一样：状态栏图标与页面同明暗。
  */
 export function useSystemBars() {
   const { resolvedTheme } = useTheme();
-  const { isAndroid } = usePlatform();
+  const { isMobile } = usePlatform();
 
   useEffect(() => {
-    if (!isAndroid || !resolvedTheme) return;
+    if (!isMobile || !resolvedTheme) return;
 
     const dark = resolvedTheme === "dark";
     const apply = () => {
@@ -36,5 +33,5 @@ export function useSystemBars() {
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [isAndroid, resolvedTheme]);
+  }, [isMobile, resolvedTheme]);
 }

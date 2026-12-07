@@ -45,6 +45,20 @@
 
 :root {
   --radius: 0.625rem;
+  /* 界面动效的唯一来源：与 useSlideIn / 底部 sheet 手势用同一条 iOS 曲线，
+     时长 300ms——比系统推入略快一档，又比 Web 惯用的 150ms 更有实体感。
+     定义在 :root 而非 .mobile-root：sheet / dialog 走 Portal 渲染到 body 下。
+     新增动效一律引用这两个变量，不要再各写一个 cubic-bezier。 */
+  --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-ui: 300ms;
+  /* 移动端进度环的渐变起止色；深色下的提亮在 html[data-os="ios"].dark 覆盖。 */
+  --ring-from: #38bdf8;
+  --ring-to: #6366f1;
+  /* 桌面端饮水进度条：本机走蓝紫，另一台设备走青绿，同屏可区分来源占比。 */
+  --water-local-from: #38bdf8;
+  --water-local-to: #6366f1;
+  --water-remote-from: #14b8a6;
+  --water-remote-to: #22d3ee;
   --background: oklch(1 0 0);
   --foreground: oklch(0.129 0.042 264.695);
   --card: oklch(1 0 0);
@@ -110,11 +124,24 @@
   --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.551 0.027 264.364);
+  /* 深色下提亮一档，青绿尾端才不会和背景糊在一起。 */
+  --water-local-from: #4cc4fb;
+  --water-local-to: #8b93ff;
+  --water-remote-from: #2dd4bf;
+  --water-remote-to: #22d3ee;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
+  }
+  /* 深色下先让 WebView 的默认画布就是深色：CSS 文件加载完成前的那一帧
+     不会闪白（iOS 冷启动最明显）。表单控件的原生外观也一起跟随。 */
+  :root {
+    color-scheme: light;
+  }
+  .dark {
+    color-scheme: dark;
   }
   body {
     @apply bg-background text-foreground;
@@ -145,6 +172,54 @@ button:focus {
   padding-right: env(safe-area-inset-right, 0px);
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
+  /* 系统字体优先：iOS 落 SF Pro，Android 落 Roboto / 思源黑体，中英文混排的
+     字重与字宽才和系统一致。Geist 只作为兜底，桌面端不受影响。 */
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    "PingFang SC", "Noto Sans CJK SC", var(--font-geist-sans), sans-serif;
+}
+
+/* ---- 关键文案跟随系统字号（Dynamic Type，仅 iOS） ----
+   `--text-scale` 由 useTextScale 通过原生 UIFontMetrics 写入（默认 1，上限 1.35）。
+   只缩放承载主要信息的几类排版：大标题、行标题、说明文字、tab 标签、进度数字。
+   字号与行高一起缩放——只放大字号会让多行说明挤在一起。
+   Android 没有 data-os="ios"，这些类不会命中，观感保持原样。 */
+html[data-os="ios"] .m-text-title {
+  font-size: calc(34px * var(--text-scale, 1));
+  line-height: calc(41px * var(--text-scale, 1));
+}
+
+html[data-os="ios"] .m-text-body {
+  font-size: calc(16px * var(--text-scale, 1));
+  line-height: calc(24px * var(--text-scale, 1));
+}
+
+html[data-os="ios"] .m-text-caption {
+  font-size: calc(13px * var(--text-scale, 1));
+  line-height: calc(18px * var(--text-scale, 1));
+}
+
+html[data-os="ios"] .m-text-display {
+  font-size: calc(36px * var(--text-scale, 1));
+}
+
+/* tab 标签保持单行、不换行：只给字号，行高仍由 leading-none 决定。 */
+html[data-os="ios"] .m-text-tab {
+  font-size: calc(10px * var(--text-scale, 1));
+}
+
+/* 浮层进出场沿用同一条曲线（--ease-ios / --dur-ui）：tw-animate 默认的
+   200ms ease-out 在真机上偏生硬，和整屏推入、下拉关闭的手感对不上。 */
+html[data-os="ios"] [data-slot="sheet-content"],
+html[data-os="ios"] [data-slot="sheet-overlay"] {
+  animation-duration: var(--dur-ui);
+  animation-timing-function: var(--ease-ios);
+}
+
+/* Toast 由 sonner 自己控制时长（进场 300ms / 退场 200ms），只需把曲线
+   对齐系统，避免同屏出现两种手感。 */
+html[data-os="ios"] [data-sonner-toast] {
+  animation-timing-function: var(--ease-ios);
 }
 
 /* 全屏浮层的左右留白。不能直接写 Tailwind 的 px-*：.mobile-root 上面的
@@ -157,7 +232,9 @@ button:focus {
 
 .mobile-scroll {
   -webkit-overflow-scrolling: touch;
-  overscroll-behavior-y: contain;
+  /* 允许系统橡皮筋回弹：iOS 用户靠这个确认「已经到顶/到底」。
+     不用 contain 是为了保住这条物理反馈，同时避免整页被带动。 */
+  overscroll-behavior-y: auto;
 }
 
 /* Horizontal carousels: only X is scrollable here. `overflow-x: auto` would
@@ -171,11 +248,122 @@ button:focus {
   touch-action: pan-x pan-y;
 }
 
+/* ---- iOS 触感细节：滚动条 / 按压态 / 回弹 ----
+   全部按宿主隔离（<html data-os="ios">）：Android 版正在审核，观感一个像素都不动。
+
+   1) 滚动条：WKWebView 的滚动条只在滚动瞬间闪一条灰线，手机上像多余的进度条，
+      触摸拖拽本身就是位置反馈，系统 App 默认也不画。
+   2) 按压态：系统控件的按下反馈是「内容变淡」，没有 Android 的 ripple。
+      裸 button（含分段控件、tab、文字按钮）统一走这一条；卡片自己带
+      `active:scale-*` 的保持原样，避免缩放与变暗叠在一起显得过重。
+   3) 回弹：纵向继续用系统橡皮筋（`.mobile-scroll` 的 overscroll-behavior-y），
+      横向容器只允许自身滚动，不带动整页。 */
+html[data-os="ios"] .mobile-scroll::-webkit-scrollbar,
+html[data-os="ios"] .mobile-scroll-x::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+html[data-os="ios"] .mobile-scroll {
+  overscroll-behavior-x: none;
+}
+
+html[data-os="ios"] .mobile-root [data-slot="button"]:active:not(:disabled),
+html[data-os="ios"] .mobile-tab-bar button:active,
+html[data-os="ios"] [data-mobile-press]:active:not(:disabled) {
+  opacity: 0.6;
+}
+
+/* ---- 深色模式的抬升层级（仅 iOS 移动端） ----
+   纯黑投影落在近黑背景上等于没有，卡片会和页面糊成一片。系统 App 的做法是
+   用「更亮的一档卡片 + 一圈发丝描边」表达层级，阴影只保留极淡的压边。
+   分隔线同理：0.5px 的 10% 白在深色下几乎看不见，抬到 14% 才够读。 */
+html[data-os="ios"].dark .mobile-root {
+  --border: oklch(1 0 0 / 14%);
+}
+
+html[data-os="ios"].dark .mobile-root .shadow-sm {
+  box-shadow:
+    0 0 0 0.5px rgb(255 255 255 / 6%),
+    0 6px 20px -14px rgb(0 0 0 / 70%);
+}
+
+html[data-os="ios"].dark .mobile-root .shadow-md {
+  box-shadow:
+    0 0 0 0.5px rgb(255 255 255 / 8%),
+    0 12px 32px -18px rgb(0 0 0 / 80%);
+}
+
+/* 深色下靛蓝尾端会和背景混在一起，提亮一档、略降饱和度。
+   挂在 <html> 上而不是 .mobile-root：进度环在部分浮层里走 Portal，
+   挂在容器上会取不到变量。 */
+html[data-os="ios"].dark {
+  --ring-from: #4cc4fb;
+  --ring-to: #8b93ff;
+}
+
+/* ---- iOS 键盘避让（--kb-inset 由 useKeyboardInset 写入，仅 iOS 非 0） ----
+   滚动容器补底部留白，焦点输入框才有地方滚到键盘上方；
+   底部 sheet 整体抬起，否则输入框会被键盘压住。 */
+.mobile-root .mobile-scroll,
+.mobile-root .mobile-scroll-x {
+  scroll-padding-bottom: calc(var(--kb-inset, 0px) + 24px);
+}
+
+.mobile-root [data-kb-avoid] {
+  padding-bottom: calc(
+    var(--kb-inset, 0px) + max(1.5rem, env(safe-area-inset-bottom, 0px))
+  );
+}
+
+[data-slot="sheet-content"] {
+  margin-bottom: var(--kb-inset, 0px);
+}
+
 .mobile-tab-bar {
   padding-bottom: max(env(safe-area-inset-bottom, 0px), 8px);
-  border-top: 1px solid var(--border);
-  background: color-mix(in oklch, var(--background) 88%, transparent);
-  backdrop-filter: blur(12px);
+  /* 0.5px 发丝线 + 更强一点的材质模糊，接近系统 tab bar 的分层观感。 */
+  border-top: 0.5px solid var(--border);
+  background: color-mix(in oklch, var(--background) 82%, transparent);
+  backdrop-filter: blur(20px);
+}
+
+/* 横屏刘海：tab bar 的材质要铺到屏幕两侧，按钮仍落在安全区内。
+   .mobile-root 的左右 padding 就是 env(safe-area-inset-*)，用等量负边距抵消，
+   再按同一份安全区补回内边距。竖屏下两者都是 0，观感不变。 */
+html[data-os="ios"] .mobile-tab-bar {
+  margin-left: calc(-1 * env(safe-area-inset-left, 0px));
+  margin-right: calc(-1 * env(safe-area-inset-right, 0px));
+  padding-left: max(8px, env(safe-area-inset-left, 0px));
+  padding-right: max(8px, env(safe-area-inset-right, 0px));
+}
+
+/* 横屏时竖高只剩约 390px：34px 大标题按系统「导航栏折叠」的做法收一档，
+   把空间还给内容（副标题与日期保留，信息不丢）。 */
+@media (orientation: landscape) {
+  html[data-os="ios"] .mobile-root > header h1 {
+    font-size: calc(22px * var(--text-scale, 1));
+    line-height: calc(28px * var(--text-scale, 1));
+  }
+}
+
+/* ---- iPad：内容列限宽居中 ----
+   手机壳在 768pt 起的 iPad 上会被拉成一整行超宽卡片，行长超过 80 字符就
+   读不动了。这里把整列收到 620px 居中，两侧留系统底色；全屏浮层也是
+   .mobile-root + fixed，同一条规则会让它们一起居中，不会出现「页面居中、
+   浮层贴边」的错位。 */
+@media (min-width: 744px) {
+  html[data-os="ios"] .mobile-root {
+    max-width: 620px;
+    margin-inline: auto;
+  }
+
+  /* 全屏提醒的彩虹底纹必须铺满屏幕，不能跟着内容列收窄成中间一条；
+     卡片本身仍是 max-w-sm，居中不受影响。 */
+  html[data-os="ios"] .mobile-root[data-fullbleed] {
+    max-width: none;
+    margin-inline: 0;
+  }
 }
 
 /* Keep keyboard focus visible on mobile; the global rule above only targets mouse. */
@@ -188,6 +376,31 @@ button:focus {
 .mobile-root textarea {
   -webkit-user-select: text;
   user-select: text;
+}
+
+/* ---- 移动端控件尺寸：向系统控件靠拢，桌面端不受影响 ----
+   开关按 iOS UISwitch 的 51×31；拇指 27px，选中位移 = 内宽 49 - 27 = 22px。
+   Tailwind 默认的 `calc(100% - 2px)` 是按 32px 容器算的，放到 51px 里会顶出边框，
+   必须在这里按实际尺寸覆盖。 */
+.mobile-root [data-slot="switch"] {
+  height: 31px;
+  width: 51px;
+}
+
+.mobile-root [data-slot="switch-thumb"] {
+  width: 27px;
+  height: 27px;
+}
+
+/* Tailwind v4 的 translate-x-* 落在 `translate` 属性上，这里必须覆盖 `translate`；
+   用 `transform` 会和它叠加（14 + 22 = 36px），拇指直接被推出滑槽。 */
+.mobile-root [data-slot="switch"][data-state="checked"] [data-slot="switch-thumb"] {
+  translate: 22px 0;
+}
+
+/* 文字按钮的点击区底线 44px；图标按钮由 size-* 锁定，不能被拉高。 */
+.mobile-root [data-slot="button"]:not([class*="size-"]) {
+  min-height: 44px;
 }
 
 /* ---- 记录成功的就地反馈：卡片水位上涨 + ✓，进度环光晕扩散 ---- */
@@ -262,10 +475,25 @@ button:focus {
     transition-duration: 0.01ms !important;
   }
 
+  /* 浮层走 Portal 渲染到 body 下，不在 .mobile-root 里，要单独压掉：
+     否则开了「减弱动态效果」之后，整页都在静止、只有底部面板还在滑。 */
+  [data-slot="sheet-overlay"],
+  [data-slot="sheet-content"],
+  [data-slot="dialog-overlay"],
+  [data-slot="dialog-content"],
+  [data-sonner-toaster] [data-sonner-toast] {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+
   /* 成功反馈改为静态呈现，避免动画被压到 0.01ms 后直接消失。 */
   .mobile-root .drink-wave { animation: none !important; opacity: 0.4 !important; }
   .mobile-root .drink-done { animation: none !important; opacity: 1 !important; }
   .mobile-root .drink-done-quick { animation: none !important; opacity: 1 !important; }
   .mobile-root .ring-pulse { display: none !important; }
   .mobile-root .goal-ripple { display: none !important; }
+  .mobile-root .streak-banner { animation: none !important; }
+  /* 按压缩放同样属于「动」：留变淡，去掉缩放。 */
+  .mobile-root [data-mobile-press]:active { transform: none !important; }
+  .mobile-root .active\:scale-\[0\.97\]:active { transform: none !important; }
 }

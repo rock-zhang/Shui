@@ -38,9 +38,15 @@ export async function hydrateCrossDevice(): Promise<void> {
   // 按钮，点一下就是「确认删除」。按当前 deviceId 重算，落盘值不可信。
   const selfId = await ensureDeviceId();
   const devices = snapshot.devices
-    .filter((device) => room.owners[device.deviceId] === device.uid)
+    // 旧版本落盘的设备没有 deviceId：无法与 owners 对账，保留并按落盘的 isSelf
+    // 使用；否则整份设备列表会被过滤光，今日页只能显示笼统的「另一台设备」。
+    .filter(
+      (device) => !device.deviceId || room.owners[device.deviceId] === device.uid
+    )
     .map((device) => {
-      const isSelf = device.deviceId === selfId;
+      const isSelf = device.deviceId
+        ? device.deviceId === selfId
+        : device.isSelf;
       return {
         ...device,
         isSelf,

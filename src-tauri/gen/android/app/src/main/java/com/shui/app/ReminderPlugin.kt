@@ -33,6 +33,7 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import com.google.firebase.messaging.FirebaseMessaging
 import org.json.JSONObject
 import java.io.File
 
@@ -925,6 +926,66 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
             }
         }
         invoke.resolve()
+    }
+
+    // ───────────────────────── 服务端推送（FCM） ─────────────────────────
+
+    /**
+     * 本机的 FCM 注册 token，交给服务端登记「这台设备要收服务端提醒」。
+     *
+     * 三种情况统一 reject `push_unavailable`：没有 Google Play 服务、没有
+     * google-services.json（FirebaseApp 未初始化，getInstance 直接抛异常）、
+     * 以及取 token 的请求本身失败。前端据此隐藏「服务端推送」开关，而不是
+     * 让界面一直转圈。
+     *
+     * token 是长期有效的，取不到新值时回落到 [PushMessagingService.onNewToken]
+     * 落盘的那一份：断网时把上一次的 token 报上去，比什么都不报更有用。
+     * FirebaseMessaging 的 Task 回调不保证在主线程，resolve 统一 post 回主线程。
+     */
+    @Command
+    fun pushToken(invoke: Invoke) {
+        val main = Handler(Looper.getMainLooper())
+        val cached = PushMessagingService.storedToken(activity)
+
+        fun respond(token: String?) {
+            main.post {
+                if (token.isNullOrEmpty()) {
+                    invoke.reject("push_unavailable")
+                } else {
+                    val payload = JSObject()
+                    payload.put("token", token)
+                    payload.put("platform", "android")
+                    invoke.resolve(payload)
+                }
+            }
+        }
+
+        val messaging = try {
+            FirebaseMessaging.getInstance()
+        } catch (error: Exception) {
+            // 无 google-services.json / 无 Play 服务：FirebaseApp 未初始化。
+            Log.w(ReminderScheduler.TAG, "FCM 不可用，回落到缓存 token", error)
+            null
+        }
+        if (messaging == null) {
+            respond(cached)
+            return
+        }
+        messaging.token.addOnCompleteListener { task ->
+            val token = if (task.isSuccessful) task.result else null
+            if (token.isNullOrEmpty()) {
+                val error = task.exception
+                if (error != null) {
+                    Log.w(ReminderScheduler.TAG, "取 FCM token 失败", error)
+                } else {
+                    Log.w(ReminderScheduler.TAG, "取 FCM token 失败：返回空值")
+                }
+            } else {
+                // 首次取到的 token 也落盘，下次没网时兜底用。
+                PushMessagingService.storeToken(activity, token)
+            }
+            respond(if (token.isNullOrEmpty()) cached else token)
+        }
     }
 
     // ───────────────────────── Firebase 埋点桥 ─────────────────────────

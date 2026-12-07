@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 
 export function SidebarAccount() {
   const { t } = useI18n();
-  const { ready, account, googleAvailable, googleChecked, configured, busy, failed, signIn } =
+  const { ready, account, provider, signInAvailable, signInChecked, configured, busy, failed, signIn } =
     useCloudAccount();
   const { entitlement, loading: entitlementLoading, uncertain } = useEntitlement();
 
@@ -35,8 +35,8 @@ export function SidebarAccount() {
   if (!account) {
     // 平台能力还没问出结论，先占位。这里若当成 false，会先闪一句
     // 「当前平台不支持登录」再变成按钮——比空白更难解释。
-    if (!googleChecked) return <div className="h-[54px]" aria-hidden="true" />;
-    if (!googleAvailable) {
+    if (!signInChecked) return <div className="h-[54px]" aria-hidden="true" />;
+    if (!signInAvailable) {
       return (
         <p className="px-2 text-[11px] leading-4 text-muted-foreground">
           {t("account.unavailable")}
@@ -53,7 +53,11 @@ export function SidebarAccount() {
         >
           {busy
             ? t("settings.data.cloud.working")
-            : t("settings.data.cloud.continueWithGoogle")}
+            : t(
+                provider === "apple"
+                  ? "settings.data.cloud.continueWithApple"
+                  : "settings.data.cloud.continueWithGoogle"
+              )}
         </button>
         <p
           className={cn(
@@ -62,7 +66,11 @@ export function SidebarAccount() {
           )}
         >
           {failed
-            ? t("settings.data.cloud.error.google")
+            ? t(
+                provider === "apple"
+                  ? "settings.data.cloud.error.apple"
+                  : "settings.data.cloud.error.google"
+              )
             : t("account.signInHint")}
         </p>
       </div>

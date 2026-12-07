@@ -7,8 +7,10 @@ import { ArrowRight, Check, Droplets } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { GoalCelebration } from "@/components/goal-celebration";
 import { STORE_NAME } from "@/lib/constants";
+import { readTodayCache } from "@/cross-device/cache";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { useBackToClose } from "@/hooks/use-back-to-close";
+import { useFocusTrap } from "@/hooks/use-focus-trap";
 import {
   normalizeDrinkDay,
   type DrinkHistoryValue,
@@ -22,6 +24,7 @@ import {
   notifyGoalReached,
 } from "@/lib/mobile";
 import { amountBucket, progressBucket, track, trackDrinkRecorded } from "@/lib/analytics";
+import { haptic } from "@/lib/haptics";
 import { getStreak } from "@/lib/streak";
 import type { ReminderTrigger } from "./mobile-app";
 
@@ -107,6 +110,9 @@ export function FullscreenReminder({
   );
   const busy = useRef(false);
   const closed = useRef(false);
+  // 全屏提醒是模态层：读屏与键盘焦点只在卡片内循环，不能串到背后的 tab 页。
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, true);
   const celebrationToken = useRef(0);
   const openedAt = useRef(Date.now());
 
@@ -216,11 +222,12 @@ export function FullscreenReminder({
           quickAmounts?: unknown;
         }>("alert");
         const goal = Number(alert?.gold) || 0;
-        const value = await historyStore.get<DrinkHistoryValue>(
-          getLocalDateKey(new Date())
-        );
+        const todayKey = getLocalDateKey(new Date());
+        const value = await historyStore.get<DrinkHistoryValue>(todayKey);
+        // 跨端配对后提醒里的进度也要算上对端水量，与今日页同一口径。
+        const remote = await readTodayCache(todayKey);
         if (!cancelled) {
-          const total = normalizeDrinkDay(value, goal).total;
+          const total = normalizeDrinkDay(value, goal).total + remote;
           setWater({ gold: goal, drink: total });
           // 与桌面/设置页共用 alert.quickAmounts，允许重复档位。
           setOptions(normalizeQuickAmounts(alert?.quickAmounts));
@@ -256,7 +263,9 @@ export function FullscreenReminder({
             amount,
             requestId: crypto.randomUUID(),
           });
-      setWater({ gold: receipt.goal, drink: receipt.total });
+      // receipt 只含本机水量，必须补回对端缓存，否则进度条会瞬间倒退。
+      const remote = await readTodayCache(getLocalDateKey(new Date()));
+      setWater({ gold: receipt.goal, drink: receipt.total + remote });
       trackDrinkRecorded(receipt, amount, "fullscreen");
       if (receipt.added && receipt.nextAt) {
         // 全屏提醒记的水同样要重锚：下一次从「刚喝完」起算，而不是从提醒响时起算。
@@ -264,7 +273,7 @@ export function FullscreenReminder({
       }
       // 首次达标：盖一层整屏庆祝，由它关闭时再走 finish（与桌面提醒一致）。
       if (receipt.goalReached && receipt.added && !wasReached) {
-        navigator.vibrate?.([12, 40, 12]);
+        haptic("success", [12, 40, 12]);
         const streak = await getStreak();
         setGoalCelebration({
           total: receipt.total,
@@ -296,11 +305,18 @@ export function FullscreenReminder({
 
   return (
     <div
-      className="mobile-root mobile-overlay-x fixed inset-0 z-50 flex items-center justify-center transition-opacity"
+      ref={dialogRef}
+      tabIndex={-1}
+      data-fullbleed
+      // 横屏（iPhone 横握只有 ~390px 高）时卡片比视口高：这里用「可滚动 + 垂直
+      // 居中」的安全写法（外层滚动、内层 min-h-full + my-auto），而不是单纯的
+      // items-center——后者在内容超高时会把顶部裁掉且滚不上去。
+      className="mobile-root mobile-overlay-x fixed inset-0 z-50 overflow-y-auto pt-[max(12px,env(safe-area-inset-top))] pb-[max(12px,env(safe-area-inset-bottom))] transition-opacity"
       style={{
         background: BACKDROP,
         opacity: closing ? 0 : entered ? 1 : 0,
         transitionDuration: `${closing ? EXIT_MS : ENTER_MS}ms`,
+        transitionTimingFunction: "var(--ease-ios)",
         // 16 层径向渐变铺满整屏，提层后淡出只做合成而不逐帧重绘。
         willChange: "opacity",
       }}
@@ -308,8 +324,9 @@ export function FullscreenReminder({
       aria-modal="true"
       aria-label={t("mobile.brand")}
     >
+      <div className="flex min-h-full flex-col justify-center">
       <div
-        className="w-full max-w-sm rounded-3xl border border-white/50 bg-white/60 p-6 shadow-xl backdrop-blur-md transition-transform"
+        className="mx-auto w-full max-w-sm rounded-3xl border border-white/50 bg-white/60 p-6 shadow-xl backdrop-blur-md transition-transform"
         style={{
           transform: closing
             ? "scale(0.96)"
@@ -317,6 +334,7 @@ export function FullscreenReminder({
               ? "scale(1) translateY(0)"
               : "scale(0.97) translateY(12px)",
           transitionDuration: `${closing ? 200 : ENTER_MS}ms`,
+          transitionTimingFunction: "var(--ease-ios)",
         }}
       >
         <div className="mb-4 flex items-center justify-between">
@@ -402,6 +420,7 @@ export function FullscreenReminder({
         <p className="mt-1 text-center text-[11px] leading-4 text-slate-500">
           {t("mobile.fullscreen.notificationHint")}
         </p>
+      </div>
       </div>
 
       {goalCelebration && (

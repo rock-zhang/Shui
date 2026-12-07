@@ -193,7 +193,7 @@ pub async fn record_drink(
     )?;
     // 实际新增一笔才重置节奏；requestId 幂等命中（重复点同一按钮）不动闹钟，
     // 否则连点会把「预计下一杯」无限往后推。
-    #[cfg(target_os = "android")]
+    #[cfg(mobile)]
     if receipt.added {
         receipt.next_at = crate::mobile::reanchor_after_drink(&app_handle);
     }
@@ -208,7 +208,7 @@ pub async fn undo_drink(
 ) -> Result<UndoReceipt, String> {
     let receipt = undo_saved_drink(&app_handle, &date, &request_id)?;
     // 撤销同样算一次水量更新：重算下一杯时间，但不回退到过去的时间点。
-    #[cfg(target_os = "android")]
+    #[cfg(mobile)]
     if receipt.undone {
         crate::mobile::reanchor_after_drink(&app_handle);
     }

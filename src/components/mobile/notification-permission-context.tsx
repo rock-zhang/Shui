@@ -14,6 +14,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { isPermissionGranted } from "@tauri-apps/plugin-notification";
 import { toast } from "sonner";
 import { track } from "@/lib/analytics";
+import { haptic } from "@/lib/haptics";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 
 /**
@@ -120,6 +121,8 @@ export function NotificationPermissionProvider({
           if (reportResult) {
             track("permission_result", { source, result: "granted" });
           }
+          // 权限刚被打开：这是用户特意去系统里改回来的结果，值得一次成功触感。
+          haptic("success");
           toast.success(t(successKey));
           return;
         }
@@ -164,6 +167,7 @@ export function NotificationPermissionProvider({
         if (state.granted) {
           setPermission("granted");
           track("permission_result", { source, result: "already_granted" });
+          haptic("success");
           toast.success(t("mobile.notif.enabled"));
           return;
         }

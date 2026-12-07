@@ -69,14 +69,14 @@ export function MobileTabBar({
           >
             <span className="relative inline-flex">
               <Icon
-                className="h-[22px] w-[22px]"
-                strokeWidth={selected ? 2.2 : 1.8}
+                className="h-6 w-6"
+                strokeWidth={selected ? 2.1 : 1.7}
               />
               {dot && <UpdateDot className="-right-1 -top-0.5" />}
             </span>
             <span
               className={cn(
-                "text-[11px] leading-none",
+                "m-text-tab text-[10px] leading-none",
                 selected && "font-semibold"
               )}
             >

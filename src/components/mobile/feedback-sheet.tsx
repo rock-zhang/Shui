@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -17,6 +17,9 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { track } from "@/lib/analytics";
 import { useBackToClose } from "@/hooks/use-back-to-close";
+import { useEdgeSwipeBack } from "@/hooks/use-edge-swipe-back";
+import { useFocusTrap } from "@/hooks/use-focus-trap";
+import { usePlatform } from "@/hooks/use-platform";
 import { useSlideIn } from "@/hooks/use-slide-in";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -61,7 +64,22 @@ export function FeedbackSheet({
 
   // 和其它二级页同一套推入/退出：整屏从右滑入，不做淡入。
   // 它原先直接 `if (!open) return null`，所以点「意见反馈」是硬切一屏。
+  const { isIOS } = usePlatform();
+  // 同一个 ref：焦点陷阱锁住它，边缘返回手势也直接在它上面写 transform
+  // （绕开 React state，避免每帧重渲染导致不跟手）。
+  const sheetRef = useRef<HTMLDivElement>(null);
   const { mounted, style, handleTransitionEnd } = useSlideIn(open);
+
+  // iOS：左边缘右滑返回；表单里正在输入时也先收键盘再滑动。位移直接写进
+  // sheetRef，不触发重渲染。
+  const edgeSwipe = useEdgeSwipeBack({
+    enabled: isIOS,
+    onClose,
+    targetRef: sheetRef,
+  });
+
+  // 焦点陷阱：读屏用户打开反馈页后只在表单内走，不串回「我的」页。
+  useFocusTrap(sheetRef, mounted);
 
   // 面板打开时吃掉 Android 返回键，避免一次返回就退出 App。
   // 用 mounted 而不是 open：退场动画播完才注销返回键接管。
@@ -118,9 +136,12 @@ export function FeedbackSheet({
 
   return (
     <div
+      ref={sheetRef}
+      tabIndex={-1}
       className="mobile-root fixed inset-0 z-50 flex flex-col bg-background"
-      style={style}
+      style={{ ...style, touchAction: isIOS ? "pan-y" : undefined }}
       onTransitionEnd={handleTransitionEnd}
+      {...edgeSwipe.handlers}
       role="dialog"
       aria-modal="true"
       aria-label={t("feedback.title")}
@@ -142,7 +163,10 @@ export function FeedbackSheet({
         </h1>
       </header>
 
-      <div className="mobile-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3">
+      <div
+        data-kb-avoid
+        className="mobile-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3"
+      >
         {/* 头部说明 */}
         <div className="mb-3 rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-50 p-4 dark:from-blue-950/40 dark:to-indigo-950/30">
           <div className="mb-2 flex items-center gap-2">
@@ -169,6 +193,7 @@ export function FeedbackSheet({
                   type="button"
                   disabled={submitting}
                   aria-pressed={selected}
+                  data-mobile-press
                   onClick={() => setCategory(item)}
                   className={cn(
                     "min-h-9 rounded-full border px-3 text-xs font-medium transition-colors",
