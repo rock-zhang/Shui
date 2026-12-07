@@ -1,7 +1,7 @@
 /**
  * 付费功能与免费代码之间的公开契约。
  *
- * 免费仓（GitHub）只提供 `src/pro/index.ts` 的空实现；私有仓（GitHub Shui-PRO）
+ * 免费仓（GitHub）只提供 `src/pro/index.ts` 的空实现；私有仓（Gitee）
  * 提供真实 `proModule`。两边共享的页面只能依赖这里的类型和接口，
  * 不得直接 import `src/pro/` 下的任何实现文件，否则免费仓会编译失败。
  */

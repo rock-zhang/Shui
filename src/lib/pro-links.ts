@@ -9,6 +9,9 @@
 export const PLAY_STORE_URL =
   "https://play.google.com/store/apps/details?id=com.shui.app";
 
+/** 旧名保留：Pro 已在公版应用内原地解锁，与 PLAY_STORE_URL 同一地址。 */
+export const PRO_STORE_URL = PLAY_STORE_URL;
+
 /**
  * 官网下载页。
  *
