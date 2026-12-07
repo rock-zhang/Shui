@@ -12,6 +12,7 @@ import { getApps, initializeApp, type FirebaseApp } from "firebase/app";
 import {
   EmailAuthProvider,
   GoogleAuthProvider,
+  OAuthProvider,
   getAuth,
   isSignInWithEmailLink,
   linkWithCredential,
@@ -23,6 +24,7 @@ import {
   signOut,
   type ActionCodeSettings,
   type Auth,
+  type AuthCredential,
 } from "firebase/auth";
 import { getFirestore, type Firestore } from "firebase/firestore";
 import { FIREBASE_APP_NAME } from "@/lib/constants";
@@ -207,18 +209,19 @@ function isCredentialAlreadyInUse(error: unknown): boolean {
 }
 
 /**
- * Google 一键登录。
+ * 用第三方凭据登录，且尽量保住当前 uid。
  *
- * 匿名用户必须先 link，才能保留买断权益与云备份依赖的 uid；如果这个
- * Google 账号早就绑过 Firestore 用户，link 会失败，此时登录回原账号即可。
+ * 匿名用户先 `link`：买断权益与云备份都挂在 uid 上，直接 `signIn` 会把它们
+ * 留在旧账号里。凭据已属于另一个 Firebase 用户时 link 必然失败，此时退回
+ * 登录到那个既有账号——这也是「先把匿名身份升级成账号」的唯一合理路径。
  */
-export async function signInWithGoogleIdToken(idToken: string): Promise<void> {
-  const instance = cloudAuth();
-  if (!instance) throw new Error("cloud_not_configured");
-  // 同上：恢复完成前 currentUser 为 null，会被误判成「没有匿名身份」而跳过 link，
-  // 结果新账号替换掉旧 uid，云端备份与买断权益全部对不上。
+async function linkOrSignIn(
+  instance: Auth,
+  credential: AuthCredential,
+  tag: string
+): Promise<void> {
+  // 恢复完成前 currentUser 为 null，会被误判成「没有匿名身份」而跳过 link。
   await instance.authStateReady();
-  const credential = GoogleAuthProvider.credential(idToken);
   const user = instance.currentUser;
   if (user?.isAnonymous) {
     try {
@@ -227,7 +230,7 @@ export async function signInWithGoogleIdToken(idToken: string): Promise<void> {
     } catch (error) {
       if (!isCredentialAlreadyInUse(error)) {
         // 打码：只输出错误码，不输出 token。
-        console.error(`[google] link failed code=${authErrorCode(error)}`);
+        console.error(`[${tag}] link failed code=${authErrorCode(error)}`);
         throw error;
       }
     }
@@ -235,9 +238,41 @@ export async function signInWithGoogleIdToken(idToken: string): Promise<void> {
   try {
     await signInWithCredential(instance, credential);
   } catch (error) {
-    console.error(`[google] signIn failed code=${authErrorCode(error)}`);
+    console.error(`[${tag}] signIn failed code=${authErrorCode(error)}`);
     throw error;
   }
+}
+
+/**
+ * Google 一键登录。
+ *
+ * 匿名用户必须先 link，才能保留买断权益与云备份依赖的 uid；如果这个
+ * Google 账号早就绑过 Firestore 用户，link 会失败，此时登录回原账号即可。
+ */
+export async function signInWithGoogleIdToken(idToken: string): Promise<void> {
+  const instance = cloudAuth();
+  if (!instance) throw new Error("cloud_not_configured");
+  await linkOrSignIn(instance, GoogleAuthProvider.credential(idToken), "google");
+}
+
+/**
+ * Sign in with Apple。
+ *
+ * `rawNonce` 是原生发起授权时的未哈希 nonce——Apple 把它的 SHA256 写进了
+ * identityToken，Firebase 用原值校验，缺了会报 invalid-credential。
+ */
+export async function signInWithAppleIdToken(
+  idToken: string,
+  rawNonce: string
+): Promise<void> {
+  const instance = cloudAuth();
+  if (!instance) throw new Error("cloud_not_configured");
+  const provider = new OAuthProvider("apple.com");
+  await linkOrSignIn(
+    instance,
+    provider.credential({ idToken, rawNonce }),
+    "apple"
+  );
 }
 
 /** 邮箱魔法链接需要公网落地页；未配置时调用方应隐藏入口。 */

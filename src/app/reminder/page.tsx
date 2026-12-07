@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { listen, TauriEvent } from "@tauri-apps/api/event";
 import { Progress } from "@/components/ui/progress";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import { load } from "@tauri-apps/plugin-store";
 import {
   isPermissionGranted,
@@ -14,6 +14,7 @@ import {
 import "./index.css";
 import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
 import { STORE_NAME } from "@/lib/constants";
+import { readTodayCache } from "@/cross-device/cache";
 import { usePlatform } from "@/hooks/use-platform";
 import { normalizeDrinkDay, type DrinkHistoryValue, type DrinkReceipt } from "@/lib/drink-day";
 import { DEFAULT_QUICK_AMOUNTS, normalizeQuickAmounts } from "@/lib/mobile";
@@ -21,6 +22,9 @@ import { amountBucket, progressBucket, track, trackDrinkRecorded } from "@/lib/a
 import { getStreak } from "@/lib/streak";
 import { GoalCelebration } from "@/components/goal-celebration";
 import { useI18n, type MessageKey } from "@/lib/i18n";
+
+/** 点完杯量后先播完就地反馈（水位上涨 + ✓），再淡出关窗，与安卓端一致。 */
+const FEEDBACK_MS = 350;
 
 /** 达标整屏庆祝要展示的三层信息：总量、连续天数、明天是第几天。 */
 type GoalCelebrationState = {
@@ -111,6 +115,15 @@ export default function ReminderPage() {
   const { isLinux } = usePlatform();
   const saving = useRef(false);
   const [saveError, setSaveError] = useState<MessageKey | null>(null);
+  // 已记录的杯量：驱动被点按钮的「水位上涨 + ✓」就地反馈（与安卓端同一套动效）。
+  const [drinkFeedback, setDrinkFeedback] = useState<{
+    index: number;
+    amount: number;
+    token: number;
+  } | null>(null);
+  const feedbackToken = useRef(0);
+  const [isClosing, setIsClosing] = useState(false);
+  const [celebration, setCelebration] = useState<GoalCelebrationState | null>(null);
   // 按天存储饮水量
   const todayDate = getTodayDate();
 
@@ -131,8 +144,15 @@ export default function ReminderPage() {
       setCountdown(event.payload as number);
     });
     // 复用窗口：会话结束后重置，下一次 show() 才能重新上报曝光。
+    // 提醒窗口是预创建/复用的，会话结束时不清掉就地反馈等临时状态，
+    // 下次弹出会残留上一轮的「已记录 +xx ml」，看起来像一直没消失。
     const closedListener = listen("reminder-session-closed", () => {
       shownLogged.current = false;
+      setDrinkFeedback(null);
+      setSaveError(null);
+      setCelebration(null);
+      setIsClosing(false);
+      saving.current = false;
     });
 
     currentMonitor().then((mo) => {
@@ -192,6 +212,8 @@ export default function ReminderPage() {
         }>("alert"),
         drinkHistory.get<DrinkHistoryValue>(todayDate),
       ]);
+      // 跨端配对后提醒里的进度也要算上对端水量，与今日页、通知进度同一口径。
+      const remote = await readTodayCache(todayDate);
 
       const amounts = normalizeQuickAmounts(goldSetting?.quickAmounts);
       setQuickAmounts((previous) =>
@@ -203,7 +225,7 @@ export default function ReminderPage() {
 
       setWater({
         gold: Number(goldSetting?.gold) || 0,
-        drink: normalizeDrinkDay(drink, Number(goldSetting?.gold) || 0).total,
+        drink: normalizeDrinkDay(drink, Number(goldSetting?.gold) || 0).total + remote,
       });
       if (!shownLogged.current) {
         // 窗口是预创建/复用的：只有真正可见时才算一次曝光，避免启动预热时多报。
@@ -223,9 +245,6 @@ export default function ReminderPage() {
 
     storeUpdate();
   }, [countdown]);
-
-  const [isClosing, setIsClosing] = useState(false);
-  const [celebration, setCelebration] = useState<GoalCelebrationState | null>(null);
 
   /** 达标庆祝：先暂停原生倒计时，再读连续天数并铺满整屏。 */
   async function startGoalCelebration(updated: DrinkReceipt, session: string) {
@@ -248,7 +267,7 @@ export default function ReminderPage() {
     if (session) hideWindowAction("confirmed", session).catch(console.error);
   }
 
-  const handleWaterSelection = async (ml: number) => {
+  const handleWaterSelection = async (ml: number, index: number) => {
     if (saving.current) return;
     saving.current = true;
     setSaveError(null);
@@ -260,7 +279,9 @@ export default function ReminderPage() {
       if (!session) throw new Error(t("mobile.fullscreen.sessionEnded"));
       const wasReached = water.gold > 0 && water.drink >= water.gold;
       const updated = await invoke<DrinkReceipt>("record_reminder_drink", { amount: ml, session });
-      setWater({ gold: updated.goal, drink: updated.total });
+      // receipt 只含本机水量，必须补回对端缓存，否则进度条会瞬间倒退。
+      const remote = await readTodayCache(todayDate);
+      setWater({ gold: updated.goal, drink: updated.total + remote });
       trackDrinkRecorded(updated, ml, "fullscreen");
       // 刚好喝到目标的这一笔：停倒计时 → 整屏庆祝 → 由 finishCelebration 关窗，
       // 必须先于「直接发通知并关窗」，否则用户在最后几秒达标时窗口会被抢走。
@@ -275,8 +296,14 @@ export default function ReminderPage() {
           t("desktop.reminder.goalToast.body")
         ).catch(console.error);
       }
+      // 先暂停原生倒计时，避免最后一秒「时间到」抢在反馈播完前关窗。
+      await invoke("hold_reminder_countdown").catch(() => {});
+      // 就地反馈：被点的按钮水位上涨 + ✓，进度条同时前进；播完再淡出。
+      feedbackToken.current += 1;
+      setDrinkFeedback({ index, amount: ml, token: feedbackToken.current });
+      await new Promise((resolve) => window.setTimeout(resolve, FEEDBACK_MS));
       setIsClosing(true);
-      setTimeout(() => {
+      window.setTimeout(() => {
         hideWindowAction("confirmed", session).catch(console.error);
         setIsClosing(false);
         saving.current = false;
@@ -285,6 +312,17 @@ export default function ReminderPage() {
       console.error("保存饮水记录失败:", error);
       setSaveError("desktop.reminder.saveFailed");
       saving.current = false;
+      // 会话已经结束时倒计时与 Esc 可能都已失效，主动收掉窗口，
+      // 避免留下一个点「跳过」也关不掉的全屏僵尸窗口。
+      invoke<string | null>("get_reminder_session")
+        .then(async (session) => {
+          if (session) return;
+          const visible = await getCurrentWindow()
+            .isVisible()
+            .catch(() => false);
+          if (visible) hideWindowAction("skipped");
+        })
+        .catch(() => {});
     }
   };
 
@@ -323,19 +361,44 @@ export default function ReminderPage() {
         </div>
 
         <div className="grid grid-cols-2 gap-4">
-          {quickAmounts.map((ml, index) => (
-            <button
-              key={index}
-              tabIndex={-1}
-              onClick={() => handleWaterSelection(ml)}
-              className="group relative p-6 rounded-xl transition-all duration-300 cursor-pointer bg-blue-50 hover:bg-blue-100 hover:scale-105 active:scale-95 text-blue-700 flex items-center justify-center"
-            >
-              <div className="flex items-baseline gap-1">
-                <span className="text-3xl font-medium">{ml}</span>
-                <span className="text-lg text-blue-600/90">ml</span>
-              </div>
-            </button>
-          ))}
+          {quickAmounts.map((ml, index) => {
+            // 被点的那一格播放「水位上涨 + ✓」；其余按钮保持原样，不整体变灰。
+            const done = drinkFeedback?.index === index ? drinkFeedback : null;
+            return (
+              <button
+                key={index}
+                tabIndex={-1}
+                onClick={() => handleWaterSelection(ml, index)}
+                className="group relative flex items-center justify-center overflow-hidden p-6 rounded-xl transition-all duration-300 cursor-pointer bg-blue-50 hover:bg-blue-100 hover:scale-105 active:scale-95 text-blue-700"
+              >
+                {done && (
+                  <span
+                    key={`wave-${done.token}`}
+                    aria-hidden="true"
+                    className="drink-wave pointer-events-none absolute inset-0 bg-gradient-to-t from-sky-500/30 via-sky-400/15 to-transparent"
+                  />
+                )}
+                {done ? (
+                  <span
+                    key={`done-${done.token}`}
+                    className="drink-done-quick absolute inset-0 flex flex-col items-center justify-center"
+                  >
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600">
+                      <Check className="h-5 w-5" strokeWidth={2.6} />
+                    </span>
+                    <span className="mt-0.5 text-[11px] font-medium text-emerald-600">
+                      {t("mobile.today.record.done", { amount: ml })}
+                    </span>
+                  </span>
+                ) : (
+                  <div className="flex items-baseline gap-1">
+                    <span className="text-3xl font-medium">{ml}</span>
+                    <span className="text-lg text-blue-600/90">ml</span>
+                  </div>
+                )}
+              </button>
+            );
+          })}
         </div>
 
         <div className="mt-6 text-center">

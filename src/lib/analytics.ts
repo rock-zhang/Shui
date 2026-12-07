@@ -1,13 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { detectPlatform } from "./mobile";
-import { EDITION } from "./edition";
+import { EDITION, type ProChannel } from "./edition";
 
 /**
  * Firebase 埋点的 JS 封装。
  *
- * 所有事件最终落到 Kotlin 的 AnalyticsTracker：参数清洗、用户级计数、
- * user properties 都在原生侧完成，JS 不直接依赖 Firebase SDK。
- * 桌面 / 浏览器预览下全部是 no-op，调用方不需要判断平台。
+ * 所有事件最终落到原生侧：Android 是 Kotlin 的 AnalyticsTracker（Firebase
+ * Android SDK），iOS 与桌面是 Rust 的 GA4 Measurement Protocol，事件名、
+ * 参数名、用户属性三端一致。JS 不直接依赖 Firebase SDK，调用方也不需要
+ * 判断平台。
  */
 
 type ParamValue = string | number | boolean;
@@ -16,10 +17,11 @@ export type AnalyticsParams = Record<string, ParamValue>;
 let errorTrackingInstalled = false;
 let lastScreen: string | undefined;
 
-function platformKind(): "android" | "desktop" | "web" {
+function platformKind(): "android" | "ios" | "desktop" | "web" {
   try {
     const kind = detectPlatform();
     if (kind === "android") return "android";
+    if (kind === "ios") return "ios";
     if (kind === "macos" || kind === "windows" || kind === "linux") {
       return "desktop";
     }
@@ -30,8 +32,8 @@ function platformKind(): "android" | "desktop" | "web" {
 }
 
 /**
- * Android 走 Firebase 原生 SDK（Kotlin），桌面走 GA4 Measurement Protocol
- * （Rust）。两边共用同一个命令名和方法签名，调用方无需关心平台。
+ * 手机端走 Firebase 原生 SDK（Android）或 GA4 Measurement Protocol（iOS），
+ * 桌面走 GA4 Measurement Protocol。三端共用同一个命令名和方法签名。
  */
 function canTrack(): boolean {
   return typeof window !== "undefined" && platformKind() !== "web";
@@ -48,8 +50,8 @@ const APP_BUILD =
  * 当前权益状态：由 useEntitlement 在权益解析后写入。
  * 事件级参数，便于后续按「构建 × 是否已购」拆开分析。
  *
- * 免费包永远不可能有付费权益，直接初始化为 free；否则 ProTeaser /
- * 购买卡这类没挂 useEntitlement 的入口会把 pro_status 永远报成 unknown。
+ * 免费包永远不可能有付费权益，直接初始化为 free；否则购买卡这类没挂
+ * useEntitlement 的入口会把 pro_status 永远报成 unknown。
  */
 let proStatus: "unknown" | "free" | "pro" =
   EDITION === "free" ? "free" : "unknown";
@@ -181,7 +183,7 @@ export function installDaysBucket(days: number): string {
  */
 export function trackFunnel(
   name: ProFunnelEvent,
-  params: { surface?: ProSurface; channel?: "play" | "desktop"; [key: string]: string | number | boolean | undefined } = {}
+  params: { surface?: ProSurface; channel?: ProChannel; [key: string]: string | number | boolean | undefined } = {}
 ): void {
   const clean: AnalyticsParams = { platform: platformKind() };
   for (const [key, value] of Object.entries(params)) {

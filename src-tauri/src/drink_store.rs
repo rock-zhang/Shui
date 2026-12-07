@@ -230,10 +230,32 @@ pub(crate) fn goal_amount(app: &tauri::AppHandle) -> u64 {
 
 /// 今日已喝量与每日目标，供桌面通知的文案分档与进度副标题使用。
 ///
-/// 与通知栏记水共用同一份账本，不另开数据源。
+/// 与通知栏记水共用同一份账本，不另开数据源；跨端配对后算上对端水量，
+/// 与 App 今日页、小组件、通知进度保持同一口径。
 pub(crate) fn today_progress(app: &tauri::AppHandle) -> (u64, u64) {
-    let goal = goal_amount(app);
-    let total = app
+    (today_amount_with_remote(app), goal_amount(app))
+}
+
+/// Web 层写入 `cross_device_today_store.json` 的对端今日水量（免费同步）。
+///
+/// Pro 版对端记录会合并进本机账本，接管同步时缓存会被清空，不会重复计算。
+pub(crate) fn remote_today_amount(app: &tauri::AppHandle) -> u64 {
+    let today = Local::now().format("%Y%m%d").to_string();
+    app.store("cross_device_today_store.json")
+        .ok()
+        .and_then(|store| store.get("today"))
+        .and_then(|value| {
+            if value["dateKey"].as_str() != Some(today.as_str()) {
+                return None;
+            }
+            value["remoteAmount"].as_u64()
+        })
+        .unwrap_or(0)
+}
+
+/// 本机账本 + 对端水量：所有「今日进度」展示与达标判定统一走这里。
+pub(crate) fn today_amount_with_remote(app: &tauri::AppHandle) -> u64 {
+    let local = app
         .store("drink_history_store.json")
         .ok()
         .and_then(|store| store.get(&Local::now().format("%Y%m%d").to_string()))
@@ -244,7 +266,7 @@ pub(crate) fn today_progress(app: &tauri::AppHandle) -> (u64, u64) {
                 .unwrap_or(0)
         })
         .unwrap_or(0);
-    (total, goal)
+    local.saturating_add(remote_today_amount(app))
 }
 
 #[cfg(test)]

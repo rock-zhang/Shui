@@ -1,42 +1,24 @@
 //! Android 桥接层。
 //!
-//! 桌面用托盘 + 多窗口 + 线程计时；Android 换成：
-//!  - 前台：Rust 计时线程 emit `timer-complete`，App 内全屏 overlay 承接；
-//!  - 后台：Kotlin AlarmManager + 通知 Action（`mobile-reminder` / `native-drink`）；
-//!  - 通知里记的水先落 `pending_drinks.json`，由这里 drain 进同一套 store。
-//! 业务代码（饮水记录、统计、备份校验）全部复用，没有第二套口径。
+//! 后台提醒走 Kotlin AlarmManager + 通知 Action（`mobile-reminder` /
+//! `native-drink`）；原生能力（精确闹钟、通知渠道、SAF、小组件、Play 内购）
+//! 全部通过 `shui-mobile` 等自定义插件调用。共用的账本与数据结构见 `super`。
 
 use crate::core::store::settings::AppSettings;
 use crate::data_backup::{self, ImportPreview};
-use crate::drink_store;
 use crate::reminder_session::{self, Outcome};
 use crate::timer::IS_RUNNING;
-use chrono::{DateTime, Local, TimeZone};
-use serde::de::DeserializeOwned;
+use chrono::Local;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use tauri::{Emitter, Manager, Runtime};
+use tauri::{Emitter, Manager};
 use tauri_plugin_store::StoreExt;
 
-/// 由 `lib.rs` 的自定义 Android 插件注册，供所有 command 调用 Kotlin 侧能力。
-pub struct MobileBridge<R: Runtime>(pub tauri::plugin::PluginHandle<R>);
+use super::{last_reminder_at, mark_reminder, native, NextReminderState, NotificationPermissionState};
 
-fn native<T: DeserializeOwned>(
-    app: &tauri::AppHandle,
-    command: &str,
-    payload: impl Serialize,
-) -> Result<T, String> {
-    let bridge = app
-        .try_state::<MobileBridge<tauri::Wry>>()
-        .ok_or_else(|| crate::localization::t("err.native_service_not_ready").to_string())?;
-    bridge
-        .0
-        .run_mobile_plugin::<T>(command, payload)
-        .map_err(|error| error.to_string())
-}
 
 /// 把 config_store 里原始配置透传给 Kotlin，由原生侧自己判断工作日/时段/勿扰。
 fn schedule_payload(app: &tauri::AppHandle) -> Value {
@@ -45,11 +27,25 @@ fn schedule_payload(app: &tauri::AppHandle) -> Value {
     };
     // 「这台手机不是主设备」由同步层置位。只写进下发给原生的配置副本，不落回
     // 用户配置——否则解绑后手机上会留着一个永远暂停的假开关。
+    // 「服务端唯一发信」也走同一个字段：Kotlin 的语义就是「本机不要排闹钟」，
+    // 重排/撤闹钟的路径完全复用，不必再教原生一套新概念。
     let mut general = store.get("general").unwrap_or_else(|| json!({}));
     if let Some(object) = general.as_object_mut() {
         object.insert(
             "remoteSuppressed".to_string(),
             json!(crate::timer::is_sync_suppressed()),
+        );
+        // 服务端唯一发信：手机不再往系统排本地通知。
+        // 与 remoteSuppressed 分开两个字段——前者是「这一杯不归我」，
+        // 会影响前台是否该静音；后者只是「别排闹钟」，前台整屏提醒照旧。
+        object.insert(
+            "remotePushOnly".to_string(),
+            json!(super::is_remote_push_only()),
+        );
+        // 本机是否由自己负责提醒：推送到前台时原生据此决定要不要让位给整屏页。
+        object.insert(
+            "pushForegroundOwner".to_string(),
+            json!(!crate::timer::is_sync_suppressed()),
         );
     }
     json!({
@@ -63,39 +59,6 @@ fn schedule_payload(app: &tauri::AppHandle) -> Value {
 
 pub fn sync_schedule(app: &tauri::AppHandle) {
     let _ = native::<Value>(app, "schedule", schedule_payload(app));
-}
-
-/// 与 Kotlin ReminderScheduler 共享的「上次提醒时间」账本：内容为毫秒时间戳。
-/// 前台全屏与后台通知写同一份账本，任一路触发后另一路在 gap 内不再重复；
-/// 同时取代前台 timer 里会被后台冻结时长一次性撑爆的 elapsed 累加。
-const LAST_REMINDER_FILE: &str = "last_reminder_at.txt";
-
-fn ledger_path(app: &tauri::AppHandle) -> Option<PathBuf> {
-    app.path()
-        .app_data_dir()
-        .ok()
-        .map(|dir| dir.join(LAST_REMINDER_FILE))
-}
-
-fn last_reminder_at(app: &tauri::AppHandle) -> i64 {
-    ledger_path(app)
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|raw| raw.trim().parse::<i64>().ok())
-        .unwrap_or(0)
-}
-
-fn mark_reminder(app: &tauri::AppHandle) {
-    let Some(path) = ledger_path(app) else { return };
-    let Some(parent) = path.parent() else { return };
-    if std::fs::create_dir_all(parent).is_err() {
-        return;
-    }
-    // 写临时文件再原子替换，避免与 Kotlin 侧并发写时读到半截数字。
-    let tmp = path.with_extension("tmp");
-    let now = Local::now().timestamp_millis();
-    if std::fs::write(&tmp, now.to_string()).is_ok() {
-        let _ = std::fs::rename(&tmp, &path);
-    }
 }
 
 /// 水量真正发生变化后重置提醒节奏：把账本锚点改到「现在」，并立刻让原生
@@ -181,7 +144,9 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 } else if test_gap {
                     !settings.is_paused && settings.is_full_screen
                 } else {
-                    settings.should_run_timer() && settings.is_full_screen
+                    settings.should_run_timer_after(crate::drink_store::today_amount_with_remote(
+                        &timer_handle,
+                    )) && settings.is_full_screen
                 };
                 if !allowed {
                     std::thread::sleep(Duration::from_secs(1));
@@ -263,32 +228,6 @@ struct ReminderDelivery {
     mode: String,
 }
 
-#[derive(Debug, Deserialize)]
-struct PendingDrink {
-    #[serde(default)]
-    amount: u64,
-    #[serde(default, rename = "requestId")]
-    request_id: String,
-    /// 点击通知按钮的时刻（毫秒）。进程被杀后这批记录要等 App 重新启动才回灌，
-    /// 落库必须用它而不是回灌时刻；旧版本写下的队列没有这个字段，默认 0。
-    #[serde(default)]
-    timestamp: i64,
-}
-
-/// 回灌记录的落库时间：优先用点击时刻，缺失或不合理时退回当前时间。
-///
-/// 晚于当前时间（设备校时把过去的记录推到未来）会让明细出现「还没到就先记上」，
-/// 所以只接受不超过 1 分钟时钟偏差的时间；其余情况按回灌时刻兜底。
-fn pending_recorded_at(millis: i64, now: DateTime<Local>) -> DateTime<Local> {
-    if millis <= 0 {
-        return now;
-    }
-    match Local.timestamp_millis_opt(millis) {
-        chrono::LocalResult::Single(time) if time <= now + chrono::Duration::minutes(1) => time,
-        _ => now,
-    }
-}
-
 fn drain_pending_drinks(app: &tauri::AppHandle) {
     let Ok(dir) = app.path().app_data_dir() else {
         return;
@@ -306,25 +245,10 @@ fn drain_pending_drinks(app: &tauri::AppHandle) {
         Ok(raw) => raw,
         Err(_) => return,
     };
-    let items = serde_json::from_str::<Vec<PendingDrink>>(&raw).unwrap_or_default();
-    let now = Local::now();
+    let items = serde_json::from_str::<Vec<super::PendingDrink>>(&raw).unwrap_or_default();
     let mut recorded = false;
     for item in items {
-        if item.amount == 0 || item.amount > 5000 {
-            continue;
-        }
-        let id = if item.request_id.is_empty() {
-            format!(
-                "native-{}",
-                Local::now().timestamp_nanos_opt().unwrap_or_default()
-            )
-        } else {
-            item.request_id
-        };
-        // 用点击时刻落库：进程被杀期间攒下的多条记录各自有各自的真实时间，
-        // 不能统一记成回灌这一刻。
-        let at = pending_recorded_at(item.timestamp, now);
-        if drink_store::save_drink_at(app, item.amount, &format!("manual:{id}"), at).is_ok() {
+        if super::record_pending_drink(app, &item) {
             recorded = true;
         }
     }
@@ -427,25 +351,21 @@ pub fn sync_reminder_config(app: tauri::AppHandle) -> Result<(), String> {
     native::<Value>(&app, "saveConfig", schedule_payload(&app)).map(|_| ())
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NextReminderState {
-    /// 原生已排定的下一次提醒（毫秒时间戳）；0 表示当前没有可用的下一次。
-    pub next_at: i64,
-    /// 「暂停提醒」时原生会撤掉闹钟，返回 0。
-    pub paused: bool,
-    /// 另一台设备负责提醒（同步抑制）。此时 `next_at` 只是本机排期，不应展示。
-    #[serde(default)]
-    pub suppressed: bool,
-    /// 负责设备承诺的下一次提醒时间，用于「由电脑负责 · 14:20」；0 表示未知。
-    #[serde(default)]
-    pub remote_at: i64,
-}
-
 /// 今日页「预计下一杯」：返回原生侧真实排定的绝对时间。
 /// 前端不再按「当前时间 + gap」现算，因此重渲染不会让文案跳动。
 #[tauri::command]
 pub fn get_next_reminder(app: tauri::AppHandle) -> Result<NextReminderState, String> {
+    // 服务端唯一发信时，原生那边已经被要求撤掉闹钟（remoteSuppressed），
+    // 再问它只会得到 0；下一次时刻改由 Rust 按同一份账本与配置算出来，
+    // 这样今日页、presence 上报与上报给服务端的节奏是同一个数。
+    if super::is_remote_push_only() {
+        return Ok(NextReminderState {
+            next_at: super::next_slots(&app, 1).first().copied().unwrap_or(0),
+            paused: !IS_RUNNING.load(Ordering::SeqCst),
+            suppressed: crate::timer::is_sync_suppressed(),
+            remote_at: crate::timer::remote_reminder_at(),
+        });
+    }
     let mut state = native::<NextReminderState>(&app, "nextReminder", json!({}))?;
     // 同步抑制与远端时间只存在于 Rust 侧（Kotlin 的排期只看自己的配置），
     // 在这里补上，前端就能用同一次调用决定展示哪种文案。
@@ -475,15 +395,6 @@ struct ExactAlarmResult {
 pub fn is_exact_alarm_granted(app: tauri::AppHandle) -> Result<bool, String> {
     native::<ExactAlarmResult>(&app, "isExactAlarmGranted", json!({}))
         .map(|value| value.granted)
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct NotificationPermissionState {
-    pub granted: bool,
-    /// 系统是否还会弹授权框。Android 13+ 用户拒绝两次后变 false，
-    /// 此后 requestPermissions 静默返回 denied，只能引导去系统设置。
-    #[serde(rename = "canRequest")]
-    pub can_request: bool,
 }
 
 #[tauri::command]

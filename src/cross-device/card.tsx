@@ -15,9 +15,10 @@ import {
   type ReactNode,
 } from "react";
 import Link from "next/link";
-import { ChevronRight, Download, Monitor, MonitorSmartphone, Smartphone } from "lucide-react";
+import { ChevronRight, Check, Download, Monitor, MonitorSmartphone, Smartphone } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button } from "@/components/ui/button";
+import { WaterProgress } from "@/components/ui/progress";
 import {
   Dialog,
   DialogContent,
@@ -29,7 +30,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { track, trackFunnel } from "@/lib/analytics";
 import { useI18n } from "@/lib/i18n";
-import { platformLabel } from "@/lib/pro-contract";
 import { DOWNLOAD_URL, PLAY_STORE_URL } from "@/lib/pro-links";
 import {
   createCrossDevice,
@@ -42,6 +42,7 @@ import {
 import { getCrossDeviceState, subscribeCrossDevice } from "./state";
 import { isCrossDeviceConfigured } from "./firebase-config";
 import { isCrossDevicePaired, type CrossDeviceDevice, type CrossDeviceRole } from "./types";
+import { deviceDisplayName, useRemoteDeviceLabel } from "./use-peer-device";
 
 type Busy = "create" | "join" | "refresh" | "unbind" | "remove" | null;
 
@@ -241,20 +242,9 @@ export function CrossDeviceCard({
     return t("crossDevice.connected");
   })();
 
-  const roleLabel = (role: CrossDeviceRole | null) => {
-    if (role === "desktop") return t("crossDevice.desktop");
-    if (role === "mobile") return t("crossDevice.mobile");
-    return "";
-  };
-
-  // 只写「电脑 / 手机」时，两台同类设备分不清是哪一台；系统名（macOS / iPhone /
-  // Android）与托盘、Pro 卡片共用同一份映射，避免各写一套称呼。
-  const deviceName = (device: CrossDeviceDevice) => {
-    const role = roleLabel(device.role);
-    const platform = platformLabel(device.platform);
-    if (role && platform) return `${role} · ${platform}`;
-    return role || platform || t("sync.title");
-  };
+  // 对端设备名从共享层取：与下方设备列表、饮水明细、今日进度条共用同一套口径，
+  // 避免各组件自己拼一份导致称呼漂移。
+  const remoteDeviceLabel = useRemoteDeviceLabel();
   const deviceStatus = (device: CrossDeviceDevice) =>
     device.online ? t("sync.deviceActive") : t("sync.state.offline");
   const isPhoneDevice = (device: CrossDeviceDevice) =>
@@ -293,6 +283,15 @@ export function CrossDeviceCard({
     today && today.goal > 0
       ? Math.max(0, Math.min(100, Math.round((today.total / today.goal) * 100)))
       : 0;
+  const reached = Boolean(today && today.goal > 0 && today.total >= today.goal);
+  // 只有对端也记过水时才拆段；否则保持单色渐变，避免出现「0 ml」的图例。
+  const segments =
+    today && today.goal > 0 && today.remoteAmount > 0
+      ? [
+          { value: (today.localAmount / today.goal) * 100, tone: "local" as const },
+          { value: (today.remoteAmount / today.goal) * 100, tone: "remote" as const },
+        ]
+      : undefined;
 
   return (
     <div className={wrapper}>
@@ -521,13 +520,50 @@ export function CrossDeviceCard({
                 {today?.total ?? 0}
               </span>
               <span className="text-sm text-muted-foreground">ml</span>
+              {reached && (
+                <Check
+                  className="h-4 w-4 self-center text-emerald-500"
+                  aria-label={t("settings.history.goalReached")}
+                />
+              )}
             </div>
             {today && today.goal > 0 ? (
-              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
-                <div
-                  className="h-full rounded-full bg-primary"
-                  style={{ width: `${percent}%` }}
+              <div className="mt-2">
+                <WaterProgress
+                  value={percent}
+                  segments={segments}
+                  aria-label={t("crossDevice.todayTotal")}
                 />
+                {segments && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] leading-4 text-muted-foreground">
+                    {today.localAmount > 0 && (
+                      <span className="inline-flex items-center gap-1">
+                        <span
+                          aria-hidden
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{
+                            background:
+                              "linear-gradient(90deg, var(--water-local-from), var(--water-local-to))",
+                          }}
+                        />
+                        {t("crossDevice.thisDevice")} {today.localAmount} ml
+                      </span>
+                    )}
+                    {today.remoteAmount > 0 && (
+                      <span className="inline-flex items-center gap-1">
+                        <span
+                          aria-hidden
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{
+                            background:
+                              "linear-gradient(90deg, var(--water-remote-from), var(--water-remote-to))",
+                          }}
+                        />
+                        {remoteDeviceLabel} {today.remoteAmount} ml
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             ) : null}
           </div>
@@ -589,7 +625,7 @@ export function CrossDeviceCard({
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13px] font-medium leading-tight">
-                    {deviceName(device)}
+                    {deviceDisplayName(device, t)}
                   </p>
                   <p className="mt-0.5 flex items-center gap-1 text-[11px] leading-tight text-muted-foreground">
                     <span
@@ -700,7 +736,7 @@ export function CrossDeviceCard({
             <DialogTitle>{t("sync.removeDeviceTitle")}</DialogTitle>
             <DialogDescription>
               {t("sync.removeDeviceDesc", {
-                device: removeTargetDevice ? deviceName(removeTargetDevice) : "",
+                device: removeTargetDevice ? deviceDisplayName(removeTargetDevice, t) : "",
               })}
             </DialogDescription>
           </DialogHeader>

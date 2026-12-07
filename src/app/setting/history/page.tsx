@@ -1,15 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { Check } from "lucide-react";
 import { load } from "@tauri-apps/plugin-store";
 import { Button } from "@/components/ui/button";
 import { ManualDrink } from "@/components/manual-drink";
 import { DrinkDetails } from "@/components/drink-details";
-import { Progress } from "@/components/ui/progress";
+import { WaterProgress } from "@/components/ui/progress";
 import { getLocalDateKey, getRecentDates, normalizeDrinkDay, readRevokedRequestIds, type DrinkHistoryValue } from "@/lib/drink-day";
 import { STORE_NAME } from "@/lib/constants";
 import { mergeRemoteEntries } from "@/cross-device/aggregate";
 import { useRemoteToday } from "@/cross-device/use-today";
+import { useRemoteDeviceLabel } from "@/cross-device/use-peer-device";
 import { onRefresh } from "@/lib/mobile";
 import { useDayChange } from "@/hooks/use-day-change";
 import { useI18n } from "@/lib/i18n";
@@ -17,6 +19,7 @@ import { track } from "@/lib/analytics";
 
 export default function DrinkHistoryPage() {
   const { t } = useI18n();
+  const remoteDeviceLabel = useRemoteDeviceLabel();
   const [period, setPeriod] = useState<7 | 30>(7);
   const [revision, setRevision] = useState(0);
   const [entries, setEntries] = useState<Array<[string, DrinkHistoryValue]>>([]);
@@ -121,13 +124,18 @@ export default function DrinkHistoryPage() {
         <h4 className="text-sm font-medium">{t("settings.history.todayProgress")}</h4>
         <span className="text-sm text-muted-foreground">
           {t("settings.history.todayAmount", { total: todayProgress.total, goal: todayProgress.goal })}
-          {todayProgress.reached && <span className="ml-2 text-primary">{t("settings.history.goalReached")}</span>}
+          {todayProgress.reached && (
+            <span className="ml-2 inline-flex items-center gap-1 text-primary">
+              <Check className="h-3.5 w-3.5 text-emerald-500" aria-hidden />
+              {t("settings.history.goalReached")}
+            </span>
+          )}
         </span>
       </div>
-      <Progress value={todayProgress.ratio * 100} className="mt-3" />
+      <WaterProgress value={todayProgress.ratio * 100} className="mt-3" />
       {todayProgress.remoteAmount > 0 && (
         <p className="mt-2 text-xs text-muted-foreground">
-          {t("mobile.today.remoteAmount", { amount: todayProgress.remoteAmount })}
+          {t("mobile.today.remoteAmount", { amount: todayProgress.remoteAmount, device: remoteDeviceLabel })}
         </p>
       )}
       {todayProgress.goal === 0 && (

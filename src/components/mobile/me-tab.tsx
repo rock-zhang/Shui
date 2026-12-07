@@ -23,12 +23,12 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { proModule } from "@/pro";
-import { isProEdition } from "@/lib/edition";
 import { LOCALE_DISPLAY_NAMES } from "@/lib/i18n/locales";
 import { useI18n } from "@/lib/i18n";
 import { isAnalyticsEnabled } from "@/lib/analytics";
+import { isProEdition } from "@/lib/edition";
 import { getAutoBackupStatus, isAutoBackupSupported } from "@/lib/auto-backup";
-import { ProTeaser } from "@/components/pro-teaser";
+import { onOpenSync } from "@/lib/mobile";
 import { ProIntroSheet } from "./pro-intro-sheet";
 import { MeLocalBackup } from "./me-local-backup";
 import { MeAbout, MeAppearance, MePrivacy } from "./me-preferences";
@@ -67,6 +67,8 @@ export function MeTab({
   const { t, locale } = useI18n();
   const { theme } = useTheme();
   const [page, setPage] = useState<SubPage | null>(null);
+  // 今日页标签直达同步子页时不切 tab，返回按钮要回到「今日」而不是「我的」。
+  const [syncFromToday, setSyncFromToday] = useState(false);
   const [proIntroOpen, setProIntroOpen] = useState(false);
   const [backupEnabled, setBackupEnabled] = useState<boolean | null>(null);
   const [analyticsOn, setAnalyticsOn] = useState(true);
@@ -101,7 +103,22 @@ export function MeTab({
 
   useEffect(() => () => onSubpageChange(false), [onSubpageChange]);
 
-  const close = () => setPage(null);
+  // 今日页点对端水量标签：不切 tab，直接把同步子页盖在当前页上，
+  // 返回时仍停在今日页。
+  useEffect(
+    () =>
+      onOpenSync(() => {
+        if (!SyncCard) return;
+        setSyncFromToday(true);
+        setPage("account");
+      }),
+    []
+  );
+
+  const close = () => {
+    setPage(null);
+    setSyncFromToday(false);
+  };
   const themeLabel =
     theme === "light"
       ? t("common.light")
@@ -117,18 +134,16 @@ export function MeTab({
           aria-hidden 在子页展开时挂上，避免读屏器读到被盖住的内容。 */}
       <div style={parallaxStyle} aria-hidden={subpageOpen}>
         {/* Pro 包：已登录时身份卡把 Pro 权益并进同一张卡；未登录时权益行仍
-            挂在登录卡下方。免费包没有 Pro 代码，继续用 ProTeaser 整卡引导。 */}
+            挂在登录卡下方。免费包不放整卡广告：升级引导跟着「多设备同步」
+            入口走，在同步子页里按需展开（SyncCard 的 onUpgrade）。 */}
         <MeIdentityCard onUnlockPro={() => setProIntroOpen(true)} />
 
-        {!isProEdition && (
-          <ProTeaser variant="mobile" onOpenDetails={() => setProIntroOpen(true)} />
-        )}
-
-        <section className="mt-1 rounded-2xl border border-border/70 bg-card px-3 shadow-sm">
+        <section className="mt-1 rounded-xl border border-border/70 bg-card px-3">
           {SyncCard && (
             <MobileEntryRow
               icon={<MonitorSmartphone className="h-4 w-4" />}
               title={t("sync.title")}
+              status={!isProEdition ? "Pro" : undefined}
               onClick={() => setPage("account")}
             />
           )}
@@ -169,7 +184,7 @@ export function MeTab({
             单独占一层子页反而多两次点击。卡片上方补分组标题，
             否则卡片里只有项目介绍，看不出这块是「关于」。 */}
         <div className="mt-4">
-          <p className="mb-1.5 px-1 text-xs font-medium text-muted-foreground">
+          <p className="m-text-caption mb-1.5 px-1 text-xs font-medium text-muted-foreground">
             {t("mobile.me.about.title")}
           </p>
           <MeAbout />
@@ -180,6 +195,7 @@ export function MeTab({
         open={page === "account"}
         title={t("sync.title")}
         description={t("sync.description")}
+        backLabel={syncFromToday ? t("mobile.tab.today") : t("mobile.tab.me")}
         onBack={close}
       >
         {SyncCard && (
@@ -195,6 +211,7 @@ export function MeTab({
         open={page === "backup"}
         title={t("mobile.me.data.title")}
         description={t("mobile.me.data.description")}
+        backLabel={t("mobile.tab.me")}
         onBack={close}
       >
         {/* 备份按存放位置分两组：云端跟账号走，本地文件自己保管。 */}
@@ -211,6 +228,7 @@ export function MeTab({
       <MobileSettingsPage
         open={page === "appearance"}
         title={t("settings.general.appearance.title")}
+        backLabel={t("mobile.tab.me")}
         onBack={close}
       >
         <MeAppearance />
@@ -220,6 +238,7 @@ export function MeTab({
         open={page === "privacy"}
         title={t("mobile.me.privacy.title")}
         description={t("mobile.me.privacy.description")}
+        backLabel={t("mobile.tab.me")}
         onBack={close}
       >
         <MePrivacy />

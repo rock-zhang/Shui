@@ -72,3 +72,7 @@ key.properties
 *.sln
 *.sw?
 docs/play-store/
+# Swift PM 本地构建缓存（cargo 构建 Swift 插件时产生）
+src-tauri/ios-plugin/.build/
+# Firebase 二进制框架：由 build.rs 从 target/ 软链到 Xcode 工程目录，不提交
+src-tauri/gen/apple/*.framework

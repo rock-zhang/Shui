@@ -129,7 +129,7 @@ test("系统栏主题同步链路在 Kotlin / Rust / Web 三侧都接上了", ()
   const activity = read(
     "src-tauri/gen/android/app/src/main/java/com/shui/app/MainActivity.kt"
   );
-  const rust = read("src-tauri/src/mobile.rs");
+  const rust = read("src-tauri/src/mobile/android.rs");
   const registry = read("src-tauri/src/lib.rs");
   const hook = read("src/hooks/use-system-bars.ts");
   const app = read("src/components/mobile/mobile-app.tsx");

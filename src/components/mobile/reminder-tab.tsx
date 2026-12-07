@@ -15,10 +15,12 @@ import { Switch } from "@/components/ui/switch";
 import {
   GAP_OPTIONS,
   GOLD_OPTIONS,
+  detectPlatform,
   emitShowReminder,
 } from "@/lib/mobile";
 import { cn } from "@/lib/utils";
 import { track } from "@/lib/analytics";
+import { haptic } from "@/lib/haptics";
 import { sendReminderNotification } from "@/utils/notification";
 import { useMobileConfig } from "./config-context";
 import { useNotificationPermission } from "./notification-permission-context";
@@ -53,9 +55,14 @@ function Chip({
   return (
     <button
       type="button"
-      onClick={onClick}
+      onClick={() => {
+        // iOS 选项切换的选择触感；Android 保持原有静默。
+        if (!selected) haptic("selection");
+        onClick();
+      }}
       aria-pressed={selected}
       aria-label={label}
+      data-mobile-press
       className={cn(
         "flex min-h-11 shrink-0 flex-col items-center justify-center rounded-xl px-4 text-sm font-medium tabular-nums transition-colors",
         selected
@@ -137,6 +144,7 @@ export function ReminderTab() {
   } = useNotificationPermission();
 
   const toggleWeekday = (day: number) => {
+    haptic("selection");
     const weekdays = alert.weekdays ?? [];
     patchAlert({
       weekdays: weekdays.includes(day)
@@ -146,13 +154,20 @@ export function ReminderTab() {
   };
 
   async function sendTestNotification() {
+    // 未授权时原生投递不会报错，只会被系统静默丢弃，界面就成了「说发了但没响」。
+    // 这种情况先走权限申请（能弹框就弹，已永久拒绝则跳系统设置）。
+    if (permission === "denied") {
+      track("test_notification_click", { success: false });
+      await requestNotification("reminder_test");
+      return;
+    }
     try {
       await sendReminderNotification();
       track("test_notification_click", { success: true });
       toast.success(t("mobile.reminder.testSent"));
     } catch {
       track("test_notification_click", { success: false });
-      toast.info(t("mobile.reminder.desktopPreview"));
+      toast.error(t("settings.general.notification.testFailed"));
     }
   }
 
@@ -245,6 +260,7 @@ export function ReminderTab() {
                 type="button"
                 aria-pressed={selected}
                 aria-label={t(WEEKDAY_LONG_KEYS[day])}
+                data-mobile-press
                 onClick={() => toggleWeekday(day)}
                 className={cn(
                   "flex h-11 min-w-0 items-center justify-center rounded-xl text-sm font-medium transition-colors",
@@ -459,8 +475,10 @@ export function ReminderTab() {
         )}
       </MobileSection>
 
-      <NotificationHealthCard />
-
+      {/* 通知体检读的是 Android 的通知通道、精确闹钟与后台策略，iOS 上这些概念
+          不存在，卡片只会显示「仅在 Android 内可用」。权限本身已由上方通知行
+          与权限引导覆盖，iOS 直接不渲染这一块。 */}
+      {detectPlatform() === "ios" ? null : <NotificationHealthCard />}
       {/* 两列等宽网格 + 允许换行：英文文案比中文长得多，flex-1 搭配
           Button 自带的 whitespace-nowrap/shrink-0 会把整行撑出屏幕，
           导致页面可以左右滑动。这里锁定列宽并让文字折行。 */}

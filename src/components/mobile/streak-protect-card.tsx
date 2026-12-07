@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useDayChange } from "@/hooks/use-day-change";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { emitRefresh, onRefresh } from "@/lib/mobile";
+import { haptic } from "@/lib/haptics";
 import { ackMakeup, getStreak, makeupDate, type StreakInfo } from "@/lib/streak";
 
 /** 原生错误码 → 具体文案；invalid_date 等不可达错误回落到通用提示。 */
@@ -63,7 +64,7 @@ export function StreakProtectCard() {
     try {
       const next = await ackMakeup(candidate.date);
       setStreak(next);
-      navigator.vibrate?.(12);
+      haptic("success", 12);
       toast.success(t("streak.makeup.toast", { days: next?.current ?? 0 }));
       // 今天页与「数据」页的连续天数都读 Rust，统一靠广播刷新。
       emitRefresh();

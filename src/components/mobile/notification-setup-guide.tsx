@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { track } from "@/lib/analytics";
 import { useI18n, type MessageKey } from "@/lib/i18n";
+import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { useBackToClose } from "@/hooks/use-back-to-close";
 import { emitRefresh, readNotificationHealth, type NotificationHealth } from "@/lib/mobile";
 import { localizeRomProfile, romFromHealth, romProfile, type RomProfile } from "@/lib/rom";
@@ -148,8 +149,8 @@ function PermissionDiagram({ t }: { t: ReturnType<typeof useI18n>["t"] }) {
     >
       <defs>
         <linearGradient id="guide-allow" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor="#38bdf8" />
-          <stop offset="100%" stopColor="#6366f1" />
+          <stop offset="0%" stopColor="var(--ring-from)" />
+          <stop offset="100%" stopColor="var(--ring-to)" />
         </linearGradient>
       </defs>
       {/* 弹窗本身就是唯一的框：外层 DiagramFrame 已经是「屏幕」，
@@ -197,8 +198,8 @@ function SwitchDiagram({ t }: { t: ReturnType<typeof useI18n>["t"] }) {
     >
       <defs>
         <linearGradient id="guide-switch" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor="#38bdf8" />
-          <stop offset="100%" stopColor="#6366f1" />
+          <stop offset="0%" stopColor="var(--ring-from)" />
+          <stop offset="100%" stopColor="var(--ring-to)" />
         </linearGradient>
       </defs>
       <rect x="8" y="4" width="204" height="156" rx="18" className="fill-card stroke-border" strokeWidth="1.2" />
@@ -571,6 +572,10 @@ export function NotificationSetupGuide({
     }
   }
 
+  // 模态引导：读屏与键盘焦点只在引导层内走，避免读到被遮住的页面。
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, visible);
+
   if (!visible) return null;
 
   const granted = permission === "granted";
@@ -580,6 +585,8 @@ export function NotificationSetupGuide({
     // tab 时挂在「今日」里的引导会被一起隐藏，装完包就永远看不到。遮罩同时阻止
     // 误触底层内容，首启一次性引导用模态更合适。
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="notif-guide-title"

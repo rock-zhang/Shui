@@ -79,10 +79,12 @@ export const openNotificationSettings = async (): Promise<void> => {
 };
 
 export const sendReminderNotification = async () => {
-  // Android 统一走自定义原生插件，与后台闹钟共用同一条通道，保证图标、
-  // 渠道和三档 Action 完全一致；点 Action 由 BroadcastReceiver 静默落盘，
-  // 不拉起 App，进程被杀后仍能记水。
-  if (detectPlatform() === PLATFORM_OS.ANDROID) {
+  // 手机端统一走自定义原生插件，与后台提醒共用同一条通道，保证图标、
+  // 渠道和三档 Action 完全一致；点 Action 由原生侧静默落盘，不拉起 App，
+  // 进程被杀后仍能记水。Android 与 iOS 都实现了 `send_mobile_notification`，
+  // 不能落到下面的桌面命令——那两条命令在移动端根本没注册，只会抛错。
+  const host = detectPlatform();
+  if (host === PLATFORM_OS.ANDROID || host === PLATFORM_OS.IOS) {
     await invoke("send_mobile_notification");
     return;
   }

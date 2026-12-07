@@ -24,8 +24,8 @@ import {
   type Unsubscribe,
 } from "firebase/firestore";
 import { listen } from "@tauri-apps/api/event";
-import { invoke } from "@tauri-apps/api/core";
 import { adoptDeviceId, ensureDeviceId } from "@/lib/device-id";
+import { refreshNativeWidget } from "@/lib/mobile";
 import {
   cloudAuth,
   cloudFirestore,
@@ -33,6 +33,7 @@ import {
 } from "@/lib/firebase/identity";
 import { isCrossDeviceConfigured } from "./firebase-config";
 import { readPersistedRoom, writePersistedRoom } from "./pairing";
+import { clearRelayKey, deleteRelayKeyDoc, ensureRelayKey } from "./relay-key";
 import {
   getCrossDeviceState,
   resetCrossDeviceState,
@@ -92,16 +93,6 @@ function asStringArray(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === "string")
     : [];
-}
-
-/** Android 桌面小组件读的是原生文件，缓存变化后叫醒原生化重画。 */
-function refreshNativeWidget(): void {
-  if (typeof navigator === "undefined" || !/Android/i.test(navigator.userAgent)) {
-    return;
-  }
-  void invoke("refresh_widget").catch(() => {
-    // 桌面端没有这个命令；刷新失败也不影响同步本身。
-  });
 }
 
 class CrossDeviceSession {
@@ -425,12 +416,19 @@ class CrossDeviceSession {
   }
 
   async forget(): Promise<void> {
+    const room = this.room;
+    const db = this.db;
+    const deviceId = this.deviceId;
     this.stop();
     this.room = null;
     this.remoteDay = null;
     this.presence.clear();
     this.uid = "";
     await writePersistedRoom(null);
+    // 本机已经不在房间里：本机密钥与云端指纹都不能继续有效。被对端移除时
+    // 规则会拒绝删除，忽略即可——owners 里没有这台设备，Worker 同样会拒绝。
+    await clearRelayKey();
+    void deleteRelayKeyDoc(db, room?.roomId ?? "", deviceId);
     void clearCardSnapshot();
     resetCrossDeviceState();
   }
@@ -468,6 +466,9 @@ class CrossDeviceSession {
     this.listenPresence();
     this.listenToday();
     await this.writePresence();
+    // 通知栏记水走原生 + Worker，不经过 WebView：这里保证本机密钥指纹已上报。
+    // 失败不影响会话本身，pending 回灌链路照常工作。
+    void ensureRelayKey(this.db!, room.roomId, this.deviceId);
     this.startTimers();
     void this.uploadToday();
   }
@@ -616,6 +617,12 @@ class CrossDeviceSession {
         console.info("[cd] 记水事件(store)");
         void this.recompute();
         this.scheduleUpload();
+      } else if (path.endsWith("config_store.json")) {
+        // 改了饮水目标 / 提醒配置后，今日合计右侧的目标值与进度条要立刻重算，
+        // 不能等下一次记水或 45 秒补读才刷新。目标变更不涉及上传，
+        // 对端各自展示本机配置的目标，云端文档在下一次记水时自然带上新值。
+        console.info("[cd] 配置变更(store)");
+        void this.recompute();
       }
     });
     void listen("shui:drink-recorded", () => {

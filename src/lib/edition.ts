@@ -36,12 +36,13 @@ export const hasProCode = isProEdition;
 /**
  * 发布渠道。
  *
- * - `play`     Google Play 上的 com.shui.app，唯一能完成内购的渠道。
+ * - `play`     Google Play 上的 com.shui.app，唯一能在 Android 完成内购的渠道。
+ * - `appstore` App Store 上的 iOS 包，走 StoreKit。
  * - `sideload` 侧载包（免费 FOSS 或私有仓自签 Pro APK），没有 Billing。
  * - `desktop`  macOS / Windows / Linux。
  * - `web`      纯浏览器（开发预览、官网），一律免费。
  */
-export type ProChannel = "play" | "sideload" | "desktop" | "web";
+export type ProChannel = "play" | "appstore" | "sideload" | "desktop" | "web";
 
 /**
  * 运行时解析渠道。
@@ -72,6 +73,8 @@ export function resolveProChannel(): ProChannel {
     if (!hasProCode) return "sideload";
     return isSideloadBuild() ? "sideload" : "play";
   }
+  // iOS 只有一个分发渠道，能买与否取决于包里有没有 Pro 代码（StoreKit 桥）。
+  if (kind === "ios") return hasProCode ? "appstore" : "sideload";
   if (kind === "web") return "web";
   return "desktop";
 }
@@ -79,10 +82,11 @@ export function resolveProChannel(): ProChannel {
 /**
  * 当前包能否在应用内完成购买。
  *
- * 只有 Play 渠道可以。桌面端不收费（登录同账号自动解锁），侧载包没有
+ * Play 与 App Store 可以。桌面端不收费（登录同账号自动解锁），侧载包没有
  * Billing，网页没有支付通道。任何「显示购买按钮」的地方都必须先问这里，
  * 而不是问 `isProEdition`。
  */
 export function canPurchasePro(): boolean {
-  return resolveProChannel() === "play";
+  const channel = resolveProChannel();
+  return channel === "play" || channel === "appstore";
 }
