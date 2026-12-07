@@ -177,6 +177,10 @@ dependencies {
     implementation("com.google.firebase:firebase-crashlytics")
     implementation("com.google.firebase:firebase-appcheck")
     implementation("com.google.firebase:firebase-appcheck-playintegrity")
+    // 服务端推送（FCM）：共享的 Kotlin 源码含 PushMessagingService 与
+    // ReminderPlugin.pushToken，缺该依赖会编译失败；本仓没有服务端推送配置，
+    // 运行时不会收到消息，本地提醒链路不受影响。
+    implementation("com.google.firebase:firebase-messaging")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.4")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")

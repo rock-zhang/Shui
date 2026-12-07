@@ -67,9 +67,17 @@ jobs:
         run: |
           set -euo pipefail
           TAG="$GITHUB_REF_NAME"
-          list=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq ".[] | select(.tag_name == \"$TAG\") | [.created_at, (.id|tostring), (.draft|tostring)] | @tsv" \
-            | sort -r)
+          # 上一步 changelogithub 刚创建的草稿在列表 API 上可能有秒级可见性延迟，
+          # 立刻查询会偶发 0 条导致发版在第一步失败，这里最多重试 5 次。
+          list=""
+          for attempt in 1 2 3 4 5; do
+            list=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq ".[] | select(.tag_name == \"$TAG\") | [.created_at, (.id|tostring), (.draft|tostring)] | @tsv" \
+              | sort -r)
+            if [ -n "$list" ]; then break; fi
+            echo "未查到 tag $TAG 的 release（第 $attempt/5 次），3 秒后重试"
+            sleep 3
+          done
           if [ -z "$list" ]; then
             echo "::error::未找到 tag $TAG 的 release"
             exit 1
