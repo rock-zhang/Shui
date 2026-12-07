@@ -219,7 +219,25 @@ test("进度环渲染器：drawArc 自绘 + 三状态语义完整", () => {
   assert.match(
     receiverSource,
     /fun todayAmount\(/,
-    "通知进度仍应只读本机账本"
+    "本机账本读取函数缺失"
+  );
+  // 通知进度与小组件同一口径：跨端配对后要算上对端水量。
+  assert.match(
+    receiverSource,
+    /val total = ReminderScheduler\.todayAmountWithRemote\(context\)/,
+    "通知进度未接入跨端合计"
+  );
+  // 达标判定也按两端合计：今日页已显示 100% 时不应继续催提醒。
+  assert.match(
+    receiverSource,
+    /todayAmountWithRemote\(context\) < goal/,
+    "提醒排期未接入跨端合计"
+  );
+  // 达标庆祝仍只认本机这一杯，避免两端各自播报一遍。
+  assert.match(
+    receiverSource,
+    /val total = todayAmount\(context\)[\s\S]*?return if \(total >= goal\)/,
+    "达标通知不应被对端水量触发"
   );
 });
 
@@ -336,7 +354,7 @@ test("小组件刷新链路三处接线完整", () => {
     "通知/闹钟路径未接线小组件刷新"
   );
 
-  const mobile = read("src-tauri/src/mobile.rs");
+  const mobile = read("src-tauri/src/mobile/android.rs");
   assert.match(mobile, /"updateWidget"/, "Rust 桥未调用 updateWidget 命令");
   assert.match(
     mobile,
@@ -687,8 +705,13 @@ test("桌面全屏提醒达标后整屏庆祝，且不会被倒计时抢走", ()
   );
   assert.match(
     commands,
-    /hold_reminder_countdown[\s\S]{0,600}?REMINDER_PAGE_COUNTDOWN_SENDER[\s\S]{0,200}?try_send/,
+    /fn cancel_reminder_countdown\(\)[\s\S]{0,400}?REMINDER_PAGE_COUNTDOWN_SENDER[\s\S]{0,200}?try_send/,
     "暂停倒计时未取消定时任务"
+  );
+  assert.match(
+    commands,
+    /pub fn hold_reminder_countdown\(\)[\s\S]{0,120}?cancel_reminder_countdown\(\)/,
+    "hold_reminder_countdown 未复用取消逻辑"
   );
 
   const lib = read("src-tauri/src/lib.rs");

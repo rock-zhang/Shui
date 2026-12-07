@@ -8,9 +8,18 @@ import { usePlatform } from "@/hooks/use-platform";
 import { installBackToClose } from "@/hooks/use-back-to-close";
 import { useSystemBars } from "@/hooks/use-system-bars";
 import { useSafeAreaInset } from "@/hooks/use-safe-area";
+import { useKeyboardInset } from "@/hooks/use-keyboard-inset";
+import { useTextScale } from "@/hooks/use-text-scale";
 import { useDayChange } from "@/hooks/use-day-change";
-import { useParallax } from "@/hooks/use-slide-in";
 import {
+  useParallax,
+  PARALLAX_DIM_ATTR,
+  PARALLAX_DIM_OPACITY,
+  SLIDE_MS,
+  prefersReducedMotion,
+} from "@/hooks/use-slide-in";
+import {
+  detectPlatform,
   emitRefresh,
   onCheckReminder,
   onShowReminder,
@@ -27,6 +36,7 @@ import {
   track,
 } from "@/lib/analytics";
 import { mountInAppReview } from "@/lib/review";
+import { haptic } from "@/lib/haptics";
 import { maybeRunAutoBackup } from "@/lib/auto-backup";
 import { hydrateCrossDevice } from "@/cross-device/actions";
 import { proModule } from "@/pro";
@@ -177,6 +187,43 @@ function ReminderEvents({
 
 type ActiveReminder = { session: string | null; trigger: ReminderTrigger };
 
+/**
+ * iOS：子页推入时盖在底层上的黑色压暗遮罩。
+ *
+ * 用独立的 fixed 遮罩而不是给底层加 filter：filter: brightness 会把纯白
+ * 卡片乘成扁平浅灰，看起来像「失效」而非「退到后台」，且和 transform 同层
+ * 合成时在 WKWebView 里偶发整体发灰；黑色遮罩暗得像系统导航转场的阴影，
+ * fixed 满铺也不会跟着内容滚动露出没盖住的边。
+ *
+ * 开合由本组件的 effect 直写 opacity；交互式右滑返回时 useEdgeSwipeBack 也
+ * 直写同一节点（拖动期间零重渲染），所以遮罩跟手淡出、松手回弹淡入。两端
+ * 写的目标值始终一致（开→PARALLAX_DIM_OPACITY，关→0），不会互相打架。
+ */
+function MobileParallaxDim({ active }: { active: boolean }) {
+  const { isIOS } = usePlatform();
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isIOS) return;
+    const el = ref.current;
+    if (!el) return;
+    const duration = prefersReducedMotion() ? 0 : SLIDE_MS;
+    el.style.transition = `opacity ${duration}ms cubic-bezier(0.32, 0.72, 0, 1)`;
+    el.style.opacity = active ? String(PARALLAX_DIM_OPACITY) : "0";
+  }, [active, isIOS]);
+
+  if (!isIOS) return null;
+  return (
+    <div
+      ref={ref}
+      {...{ [PARALLAX_DIM_ATTR]: "" }}
+      aria-hidden
+      className="pointer-events-none fixed inset-0 z-40 bg-black"
+      style={{ opacity: 0 }}
+    />
+  );
+}
+
 export function MobileApp() {
   const { t, locale } = useI18n();
   const [tab, setTab] = useState<MobileTabId>("today");
@@ -203,14 +250,30 @@ export function MobileApp() {
   }, [tab, markSeen, latestVersion]);
   // 冷启动就接管 Android 返回键，别等第一个浮层挂载：新人引导出现得很早，
   // 那时再注册会留出一小段按返回直接退 App 的窗口。
-  const { isAndroid } = usePlatform();
+  const { isIOS, isAndroid } = usePlatform();
   useEffect(() => {
     if (isAndroid) installBackToClose();
   }, [isAndroid]);
+  // 宿主标记挂在 <html> 上而不是 .mobile-root：sheet / dialog 走 Portal 渲染到
+  // body 下，挂在 .mobile-root 上的选择器管不到它们。iOS 专属的滚动条、按压态、
+  // 动效曲线、安全区补白都靠这个标记隔离，Android 审核版的观感保持不变。
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isIOS) root.dataset.os = "ios";
+    else if (isAndroid) root.dataset.os = "android";
+    else delete root.dataset.os;
+    return () => {
+      delete root.dataset.os;
+    };
+  }, [isIOS, isAndroid]);
   // 系统栏底色 / 图标明暗跟随 App 内主题，避免亮色系统下出现紫色状态栏。
   useSystemBars();
   // 补上 Android WebView 拿不到的状态栏高度，写进 --app-inset-top。
   useSafeAreaInset();
+  // iOS：把键盘占掉的高度写进 --kb-inset，供滚动容器与底部 sheet 让位。
+  useKeyboardInset();
+  // iOS：系统字号倍率写进 --text-scale，关键文案跟随 Dynamic Type。
+  useTextScale();
   const scrollNodes = useRef<Partial<Record<MobileTabId, HTMLDivElement | null>>>(
     {}
   );
@@ -254,9 +317,45 @@ export function MobileApp() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
 
+  /**
+   * iOS：回前台按当前水量与时间重排一次本地通知。
+   *
+   * iOS 的通知是整批预排给系统的，投递时系统不会再问我们一句「现在喝了多少」，
+   * 所以队列跑空（约 16 小时）、跨天、副标题快照变旧这几个窗口，只能靠用户
+   * 回到 App 的那一刻补上。冷启动已经由 Rust `setup` 排过一次，这里只处理
+   * 「进程还在、人回来了」。
+   *
+   * 60 秒节流：下拉通知中心、进 App 切换器都会连发 visibilitychange/focus，
+   * 而每次重排都要作废并重写最多 48 条本地通知，没必要跟着抖动。
+   */
+  const scheduleResyncAt = useRef(0);
+  const resyncIosSchedule = useCallback(() => {
+    if (detectPlatform() !== "ios") return;
+    const now = Date.now();
+    if (now - scheduleResyncAt.current < 60_000) return;
+    scheduleResyncAt.current = now;
+    void invoke("sync_reminder_schedule").catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    // 冷启动 Rust 侧已经排过，别在挂载时立刻再来一次。
+    scheduleResyncAt.current = Date.now();
+    const onFocus = () => {
+      if (document.visibilityState === "visible") resyncIosSchedule();
+    };
+    document.addEventListener("visibilitychange", onFocus);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      document.removeEventListener("visibilitychange", onFocus);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [resyncIosSchedule]);
+
   const changeTab = useCallback((next: MobileTabId) => {
     const previous = tabRef.current;
     if (previous !== next) {
+      // iOS 切 tab 给一次选择触感（Android 维持原有静默切换）。
+      haptic("selection");
       screenView(next, previous, true);
       tabRef.current = next;
       // 数据 tab 常驻挂载，切回来不会重新读取统计；进入时主动刷新一次。
@@ -335,14 +434,22 @@ export function MobileApp() {
    * 跨天由 `useDayChange` 负责（零点精确定时 + 回前台对表），不再手写轮询。
    */
   const [today, setToday] = useState(() => new Date());
-  useDayChange(() => setToday(new Date()));
+  // 跨零点时顺带重排一次 iOS 的通知：达标状态、连续天数、进度副标题都按天算，
+  // 零点前排出的一批如果跨到次日，内容就是昨天的快照。
+  useDayChange(() => {
+    setToday(new Date());
+    resyncIosSchedule();
+  });
 
   const dateLabel = formatDateLabel(locale, today);
 
   // 子页开合由 MeTab 上报；意见反馈也是同一类全屏推入页，一起计入。
   // 顶栏、内容、tab bar 必须共用同一份 style：三层各自跑会错帧。
   const [meSubpageOpen, setMeSubpageOpen] = useState(false);
-  const parallaxStyle = useParallax(meSubpageOpen || feedbackOpen);
+  const parallaxStyle = useParallax(meSubpageOpen || feedbackOpen, isIOS);
+  // 遮罩与视差同一份「是否有子页占用屏幕」信号：iOS 用黑色遮罩压暗底层，
+  // 开合/拖动都直写它的 opacity；其它端的压暗仍在 useParallax 的 filter 里。
+  const dimActive = meSubpageOpen || feedbackOpen;
   // 顶栏只在「我的」页挂位移：StreakBadge 的里程碑横幅是 fixed 定位，
   // 挂在 header 内，而 header 一旦有 transform/filter 就会成为它的包含块，
   // 横幅会跑到页头里。视差只可能在「我的」页触发（此时 StreakBadge 不渲染），
@@ -354,20 +461,21 @@ export function MobileApp() {
       <NotificationPermissionProvider>
         <ReminderEvents openReminder={openReminder} />
         <div className="mobile-root flex flex-col overflow-hidden bg-background text-foreground">
-          <header className="shrink-0 px-5 pb-3 pt-1.5" style={headerStyle}>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-              Shui · {t("mobile.brand")}
-            </p>
-            <div className="mt-1 flex items-center justify-between gap-2">
-              <h1 className="text-[26px] font-semibold leading-tight tracking-tight">
+          <header className="shrink-0 px-5 pb-2 pt-2" style={headerStyle}>
+            {/* 大标题范式：34px 粗体、无 eyebrow、副标题压到 13px 灰字。
+                原先那行 10px 全大写「SHUI · 品牌」是 Web/桌面味，系统 App 不这么写。 */}
+            <div className="flex items-end justify-between gap-3">
+              <h1 className="m-text-title min-w-0 text-[34px] font-bold leading-[41px] tracking-[-0.02em]">
                 {t(header.titleKey)}
               </h1>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2 pb-1">
                 {tab === "today" && <StreakBadge />}
-                <span className="text-xs text-muted-foreground">{dateLabel}</span>
+                <span className="m-text-caption text-[13px] text-muted-foreground">
+                  {dateLabel}
+                </span>
               </div>
             </div>
-            <p className="mt-0.5 text-xs text-muted-foreground">
+            <p className="m-text-caption mt-0.5 truncate text-[13px] leading-[18px] text-muted-foreground">
               {t(header.subtitleKey)}
             </p>
           </header>
@@ -402,6 +510,10 @@ export function MobileApp() {
               </div>
             ))}
           </main>
+
+          {/* iOS：子页推入时压暗底层的黑色遮罩。盖在内容/tab bar 之上、
+              子页（z-50）之下；pointer-events 关闭，不挡子页交互。 */}
+          <MobileParallaxDim active={dimActive} />
 
           {notificationGuideReady && (
             <NotificationSetupGuide onVisibleChange={setGuideVisible} />

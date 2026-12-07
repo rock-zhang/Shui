@@ -128,6 +128,7 @@ export function StreakBadge() {
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="bottom" className="mx-auto rounded-t-2xl">
           <div
+            data-sheet-drag
             aria-hidden
             className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-muted-foreground/40"
           />

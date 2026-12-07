@@ -29,46 +29,11 @@ import {
   setCloudBackupEnabled,
   startCloudAutoBackup,
 } from "@/lib/cloud/auto-backup";
+import { cloudErrorKey } from "@/lib/cloud/error";
+import { SignOutButton } from "@/components/sign-out-button";
 
 type Notice = { key: MessageKey; params?: Record<string, string | number> };
-type PendingAction = "restore" | "delete" | "signOut";
-
-function cloudErrorKey(error: unknown): MessageKey {
-  const message = error instanceof Error ? error.message : "";
-  if (message === "cloud_backup_empty") return "settings.data.cloud.empty";
-  if (message === "cloud_backup_too_large") return "settings.data.cloud.tooLarge";
-  if (message === "cloud_backup_missing") return "settings.data.cloud.noCloud";
-  if (message === "cloud_account_required") return "settings.data.cloud.needAccount";
-  if (message === "email_required") return "settings.data.cloud.error.emailLink";
-  if (message.startsWith("google_")) return "settings.data.cloud.error.google";
-
-  const code =
-    error && typeof error === "object"
-      ? String((error as { code?: unknown }).code ?? "")
-      : "";
-  switch (code) {
-    case "auth/email-already-in-use":
-    case "auth/credential-already-in-use":
-      return "settings.data.cloud.error.emailInUse";
-    case "auth/invalid-credential":
-    case "auth/wrong-password":
-    case "auth/user-not-found":
-      return "settings.data.cloud.error.invalidCredentials";
-    case "auth/weak-password":
-      return "settings.data.cloud.error.weakPassword";
-    case "auth/invalid-email":
-      return "settings.data.cloud.error.invalidEmail";
-    case "auth/invalid-action-code":
-    case "auth/expired-action-code":
-      return "settings.data.cloud.error.emailLink";
-    case "auth/network-request-failed":
-      return "settings.data.cloud.error.network";
-    case "auth/requires-recent-login":
-      return "settings.data.cloud.error.recentLogin";
-    default:
-      return "settings.data.cloud.error.generic";
-  }
-}
+type PendingAction = "restore" | "delete";
 
 /** 诊断用：把 Firestore 的真实错误码拼成一行短文本。 */
 function describeFailure(error: unknown, scope: string): string {
@@ -106,7 +71,7 @@ export function CloudBackupCard({  variant = "desktop",
   // 云端操作的忙碌态 + 登录忙碌态，两者任一为真都该禁用按钮。
   const busy = working || accountApi.busy;
 
-  // 恢复 / 删除 / 退出登录都是确认类操作，统一走弹窗。Dialog 被 Portal 到
+  // 恢复 / 删除都是确认类操作，统一走弹窗。Dialog 被 Portal 到
   // body 外，系统返回键不会走 Radix 的 Esc 处理，会直接退出 WebView，
   // 这里显式接管：返回键只关弹窗。
   useBackToClose(pending !== null, () => {
@@ -125,12 +90,7 @@ export function CloudBackupCard({  variant = "desktop",
             title: "settings.data.cloud.delete" as MessageKey,
             description: "settings.data.cloud.deleteConfirm" as MessageKey,
           }
-        : pending === "signOut"
-          ? {
-              title: "settings.data.cloud.signOut" as MessageKey,
-              description: "settings.data.cloud.signOutConfirm" as MessageKey,
-            }
-          : null;
+        : null;
 
   useEffect(() => {
     if (!account) {
@@ -234,17 +194,41 @@ export function CloudBackupCard({  variant = "desktop",
       setNotice({ key: "settings.data.cloud.deleted" });
     });
 
-  // 退出后身份变空，上面那段 effect 会清掉 enabled / lastAt / cloud，
-  // 所以这里只需要发起退出，不用重复清理状态。
-  const signOut = () => run(() => accountApi.signOut());
-
   const runPending = () => {
     if (pending === "restore") void restore();
     else if (pending === "delete") void remove();
-    else if (pending === "signOut") void signOut();
   };
 
-  if (!accountApi.configured || !accountApi.ready) return null;
+  const sectionClass = isMobile
+    ? "mb-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm"
+    : "rounded-lg border p-4";
+
+  // 没配 Firebase 的构建（自建 FOSS 包）不该把整块内容吞掉：
+  // 用户至少要知道「云端备份为什么不可用」，本地备份仍可继续使用。
+  if (!accountApi.configured) {
+    return (
+      <section className={sectionClass}>
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-sm font-medium">
+          <Cloud className="h-4 w-4" />
+          {t("settings.data.cloud.title")}
+        </div>
+        <p className="text-xs leading-5 text-muted-foreground">
+          {t("settings.data.cloud.unavailable")}
+        </p>
+      </section>
+    );
+  }
+
+  // 身份恢复中先给一个占位，避免整块内容突然出现/消失。
+  if (!accountApi.ready) {
+    return (
+      <section className={sectionClass}>
+        <p className="text-xs leading-5 text-muted-foreground">
+          {t("settings.data.cloud.working")}
+        </p>
+      </section>
+    );
+  }
 
   // 登录失败的错误来自共享 store（侧边栏登录失败也会在这里显示），
   // 卡片自己的云端操作错误优先级更高。
@@ -252,13 +236,7 @@ export function CloudBackupCard({  variant = "desktop",
     errorKey ?? (accountApi.failed ? "settings.data.cloud.error.google" : null);
 
   return (
-    <section
-      className={
-        isMobile
-          ? "mb-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm"
-          : "rounded-lg border p-4"
-      }
-    >
+    <section className={sectionClass}>
       <div className="mb-2 flex flex-wrap items-center gap-2 text-sm font-medium">
         <Cloud className="h-4 w-4" />
         {t("settings.data.cloud.title")}
@@ -277,13 +255,13 @@ export function CloudBackupCard({  variant = "desktop",
             {t("settings.data.cloud.anonymous")}
           </p>
 
-          {accountApi.googleChecked && !accountApi.googleAvailable && (
+          {accountApi.signInChecked && !accountApi.signInAvailable && (
             <p className="text-xs leading-5 text-muted-foreground">
               {t("account.unavailable")}
             </p>
           )}
 
-          {accountApi.googleAvailable && (
+          {accountApi.signInAvailable && (
             <Button
               size="sm"
               className={isMobile ? "min-h-10 w-full" : "w-full"}
@@ -292,7 +270,11 @@ export function CloudBackupCard({  variant = "desktop",
             >
               {busy
                 ? t("settings.data.cloud.working")
-                : t("settings.data.cloud.continueWithGoogle")}
+                : t(
+                    accountApi.provider === "apple"
+                      ? "settings.data.cloud.continueWithApple"
+                      : "settings.data.cloud.continueWithGoogle"
+                  )}
             </Button>
           )}
         </>
@@ -392,15 +374,9 @@ export function CloudBackupCard({  variant = "desktop",
                 {t("settings.data.cloud.delete")}
               </Button>
             </div>
-            <Button
-              size="sm"
-              variant="ghost"
-              className={isMobile ? "min-h-10 w-full text-muted-foreground" : undefined}
-              disabled={busy}
-              onClick={() => setPending("signOut")}
-            >
-              {t("settings.data.cloud.signOut")}
-            </Button>
+            {/* 桌面端退出入口留在备份卡（桌面没有移动端的首屏身份卡）；
+                移动端移到「我的」首屏身份卡，避免两处重复。 */}
+            {!isMobile && <SignOutButton variant="ghost" size="sm" disabled={busy} />}
           </div>
         </>
       )}

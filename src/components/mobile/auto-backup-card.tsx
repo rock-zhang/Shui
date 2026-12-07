@@ -21,6 +21,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { useBackToClose } from "@/hooks/use-back-to-close";
+import { haptic } from "@/lib/haptics";
 import {
   confirmDrinkImport,
   formatBackupDate,
@@ -159,14 +160,21 @@ export function AutoBackupCard({ onImported }: { onImported?: () => void }) {
       setStatus(next);
       reset();
       // 新用户还没有记录时不会生成文件，此时只显示「已开启」，不谎报已备份。
-      if (next.lastBackupAt) setNotice(t("settings.data.backup.saved"));
+      if (next.lastBackupAt) {
+        haptic("success");
+        setNotice(t("settings.data.backup.saved"));
+      }
     });
 
   const backupNow = () =>
     run(async () => {
       const next = await runAutoBackup(true);
       setStatus(next);
-      if (next.lastBackupAt) setNotice(t("settings.data.backup.saved"));
+      // 备份是「有结果的操作」：震一下比一行成功文案更容易被感知。
+      if (next.lastBackupAt) {
+        haptic("success");
+        setNotice(t("settings.data.backup.saved"));
+      }
     });
 
   const changeFolder = () =>
@@ -177,7 +185,10 @@ export function AutoBackupCard({ onImported }: { onImported?: () => void }) {
       if (picked.enabled) {
         const after = await runAutoBackup(true);
         setStatus(after);
-        if (after.lastBackupAt) setNotice(t("settings.data.backup.saved"));
+        if (after.lastBackupAt) {
+          haptic("success");
+          setNotice(t("settings.data.backup.saved"));
+        }
       }
     });
 
@@ -231,6 +242,9 @@ export function AutoBackupCard({ onImported }: { onImported?: () => void }) {
       );
       reset();
       await refresh();
+      // 恢复成功同样是有结果的操作：给一次成功触感，避免只在一张卡片里
+      // 静默换成一行小字。
+      haptic("success");
       // 与普通 JSON 导入一致：通知其它 Tab 重新读取记录。
       onImported?.();
     });

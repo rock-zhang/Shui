@@ -3,8 +3,8 @@
 // 一个 340×132 的无边框透明小窗，挂在桌面右下角，可拖动（前端 data-tauri-drag-region），
 // 并常驻在其他普通窗口之上（always_on_top）。
 // 独立线程每 2 秒巡检一次：其他 App 全屏 / 锁屏 / 息屏时自动隐藏，恢复后自动显示。
-// Android 没有「桌面小组件窗口」的概念，整个模块不参与编译。
-#![cfg(not(target_os = "android"))]
+// 移动端没有「桌面小组件窗口」的概念，整个模块不参与编译。
+#![cfg(desktop)]
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;

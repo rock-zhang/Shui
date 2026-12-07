@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { platform } from "@tauri-apps/plugin-os";
 import { load } from "@tauri-apps/plugin-store";
 import { PLATFORM_OS, STORE_NAME } from "@/lib/constants";
@@ -467,6 +468,34 @@ export function onShowReminder(callback: () => void) {
   if (typeof window === "undefined") return () => {};
   window.addEventListener(SHOW_REMINDER_EVENT, callback);
   return () => window.removeEventListener(SHOW_REMINDER_EVENT, callback);
+}
+
+/** 今日页点「含 X ml」跳多端同步：切到「我的」并展开同步子页。 */
+export const OPEN_SYNC_EVENT = "shui:open-sync";
+
+export function emitOpenSync() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(OPEN_SYNC_EVENT));
+  }
+}
+
+export function onOpenSync(callback: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(OPEN_SYNC_EVENT, callback);
+  return () => window.removeEventListener(OPEN_SYNC_EVENT, callback);
+}
+
+/** 移动端小组件读的是原生快照，水量变化后叫醒原生化重画。 */
+export function refreshNativeWidget(): void {
+  if (
+    typeof navigator === "undefined" ||
+    !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+  ) {
+    return;
+  }
+  void invoke("refresh_widget").catch(() => {
+    // 桌面端没有这个命令；刷新失败也不影响主流程。
+  });
 }
 
 /** Desktop-only UI preview; never writes to the local store. */

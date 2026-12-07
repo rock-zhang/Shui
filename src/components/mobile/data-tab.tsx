@@ -509,6 +509,9 @@ export function DataTab() {
                   showExport={false}
                   // 免费版与 Pro 用同一套全年网格铺满屏宽；免费版只是最近 30 天有数据。
                   fill
+                  // 外层 MobileSection 已提供卡片与「年度热力图」标题，嵌入模式去掉
+                  // StatsPanel 自带的重复标题/描述与外框，避免框套框与文案重复。
+                  embedded
                 />
                 {canHeatmap ? (
                   canExportCsv && (

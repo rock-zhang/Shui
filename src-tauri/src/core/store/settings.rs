@@ -131,9 +131,9 @@ impl AppSettings {
 
         // 默认白名单按界面语言给：英文用户看到中文窗口标题既看不懂，
         // 也匹配不到注册表里的英文显示名。
-        // 仅桌面端有应用白名单功能；Android 下 localization 模块不编译（原生
-        // 文案由 Kotlin Localization.kt 负责），白名单恒为空数组。
-        #[cfg(not(target_os = "android"))]
+        // 仅桌面端有应用白名单功能；移动端下 localization 模块不参与编译，
+        // 白名单恒为空数组。
+        #[cfg(desktop)]
         let whitelist: Vec<&str> = {
             let preference = store
                 .get(crate::localization::LANGUAGE_STORE_KEY)
@@ -167,7 +167,7 @@ impl AppSettings {
                 }
             }
         };
-        #[cfg(target_os = "android")]
+        #[cfg(mobile)]
         let whitelist: Vec<&str> = Vec::new();
 
         // 设置默认配置
@@ -356,16 +356,17 @@ impl AppSettings {
     }
 
     pub fn should_run_timer(&self) -> bool {
-        !self.is_paused
-            && self.is_work_day
-            && self.is_in_time_range
-            && self.today_drink_amount < self.gold
+        self.should_run_timer_after(self.today_drink_amount)
     }
 
-    // 仅桌面端使用（托盘状态文案）；Android 上 localization 模块不存在，
-    // 不加 cfg 会让 Android 目标编译失败。
-    #[cfg(not(target_os = "android"))]
-    pub fn get_status_message(&self) -> (String, String) {
+    /// 达标判定用合并后的今日总量（本机 + 对端），与今日页、通知进度同一口径。
+    pub fn should_run_timer_after(&self, today_total: u64) -> bool {
+        !self.is_paused && self.is_work_day && self.is_in_time_range && today_total < self.gold
+    }
+
+    // 仅桌面端使用（托盘状态文案）；移动端没有托盘。
+    #[cfg(desktop)]
+    pub fn get_status_message(&self, today_total: u64) -> (String, String) {
         use crate::localization::{format_message, t};
         // 同步抑制：这台电脑此刻不负责提醒。标题必须说明「由手机提醒 · HH:MM」，
         // 否则停表后标题为空、tooltip 还写着「当前不在提醒时段」，用户会以为提醒坏了。
@@ -388,7 +389,7 @@ impl AppSettings {
                 (text.clone(), text)
             };
         }
-        if self.today_drink_amount >= self.gold {
+        if today_total >= self.gold {
             (
                 t("status.goal_reached.title").to_string(),
                 t("status.goal_reached.tooltip").to_string(),
@@ -542,7 +543,7 @@ mod tests {
 
         // 未 init 的测试环境回退中文；这里验证每个状态取到的是对应文案的 key。
         assert_eq!(
-            running_settings().get_status_message(),
+            running_settings().get_status_message(running_settings().today_drink_amount),
             (String::new(), t("status.out_of_range.tooltip").to_string())
         );
         let paused = AppSettings {
@@ -550,7 +551,7 @@ mod tests {
             ..running_settings()
         };
         assert_eq!(
-            paused.get_status_message(),
+            paused.get_status_message(paused.today_drink_amount),
             (
                 t("status.paused.title").to_string(),
                 t("status.paused.tooltip").to_string()
@@ -561,7 +562,7 @@ mod tests {
             ..running_settings()
         };
         assert_eq!(
-            goal_met.get_status_message(),
+            goal_met.get_status_message(goal_met.today_drink_amount),
             (
                 t("status.goal_reached.title").to_string(),
                 t("status.goal_reached.tooltip").to_string()
@@ -572,7 +573,7 @@ mod tests {
             ..running_settings()
         };
         assert_eq!(
-            off_day.get_status_message(),
+            off_day.get_status_message(off_day.today_drink_amount),
             (String::new(), t("status.not_workday.tooltip").to_string())
         );
     }

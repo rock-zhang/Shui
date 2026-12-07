@@ -74,6 +74,10 @@ function WaterTrendChart({
   const highestValue = Math.max(goal, ...days.map((day) => day.total), 1);
   const chartMax = Math.ceil(highestValue / 500) * 500;
   const goalHeight = Math.min((goal / chartMax) * 100, 100);
+  // 一年 365 根柱子按普通间距会直接把页面撑宽：密集视图压掉最小柱宽和间隙，
+  // 并减少日期标签，保证趋势图始终落在容器内。
+  const dense = period > 30;
+  const labelStep = dense ? Math.ceil(orderedDays.length / 6) : 5;
 
   return (
     <div className="rounded-lg border p-4 shadow-xs">
@@ -104,7 +108,7 @@ function WaterTrendChart({
           <span>{formatCount(Math.round(chartMax / 2), locale)}</span>
           <span>0</span>
         </div>
-        <div className="relative h-40 flex-1">
+        <div className="relative h-40 min-w-0 flex-1">
           <div className="absolute inset-x-0 top-0 bottom-5 border-b">
             <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-border" />
             {goal > 0 && (
@@ -113,12 +117,14 @@ function WaterTrendChart({
                 style={{ bottom: `${goalHeight}%` }}
               />
             )}
-            <div className="absolute inset-0 flex items-end gap-1">
+            <div
+              className={`absolute inset-0 flex items-end ${dense ? "" : "gap-1"}`}
+            >
               {orderedDays.map((day, index) => {
                 const barHeight = Math.min((day.total / chartMax) * 100, 100);
                 const showLabel =
                   period === 7 ||
-                  index % 5 === 0 ||
+                  index % labelStep === 0 ||
                   index === orderedDays.length - 1;
 
                 return (
@@ -132,7 +138,9 @@ function WaterTrendChart({
                     })}
                   >
                     <div
-                      className="w-full min-w-[3px] rounded-t-sm bg-blue-500 transition-[height] duration-300 group-hover:bg-blue-600"
+                      className={`w-full rounded-t-sm bg-blue-500 transition-[height] duration-300 group-hover:bg-blue-600 ${
+                        dense ? "" : "min-w-[3px]"
+                      }`}
                       style={{
                         height:
                           day.total > 0 ? `${Math.max(barHeight, 2)}%` : 0,
@@ -442,10 +450,6 @@ export default function StatisticsPage() {
     [visibleEntries, goal]
   );
 
-  const hasLegacyData = visibleDays.some(
-    (day) => day.total > 0 && !day.hasHistoricalGoal
-  );
-
   const handleExport = async () => {
     setExporting(true);
     try {
@@ -714,12 +718,6 @@ export default function StatisticsPage() {
                 {t("settings.statistics.note")}
               </p>
             </>
-          )}
-
-          {hasLegacyData && (
-            <p className="mt-2 text-[11px] text-muted-foreground">
-              {t("settings.statistics.legacy", { goal })}
-            </p>
           )}
         </>
       )}

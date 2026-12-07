@@ -13,6 +13,18 @@ export const PLAY_STORE_URL =
 export const PRO_STORE_URL = PLAY_STORE_URL;
 
 /**
+ * App Store 上的 iOS 版本。
+ *
+ * 数字 ID（Adam ID）取自 App Store Connect → App 信息 → Apple ID。
+ * 应用还没上架时留空：iOS 端不展示商店入口，避免打开一个不存在的页面。
+ */
+const APP_STORE_ID = "";
+
+export const APP_STORE_URL = APP_STORE_ID
+  ? `https://apps.apple.com/app/id${APP_STORE_ID}`
+  : "";
+
+/**
  * 官网下载页。
  *
  * 官网现在只列 Pro 桌面端包（按平台自选），不再提供免费桌面包；

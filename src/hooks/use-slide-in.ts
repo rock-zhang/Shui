@@ -20,12 +20,36 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties, TransitionEvent } from "react";
 
-/** 系统设置页的推入时长；再长会觉得拖沓。 */
-export const SLIDE_MS = 280;
+/** 系统设置页的推入时长；再长会觉得拖沓。与 globals.css 的 --dur-ui 同值。 */
+export const SLIDE_MS = 300;
+
+/**
+ * iOS 子页压暗遮罩的最大不透明度（黑色）。
+ *
+ * 接近系统导航转场的压暗强度：底层明显「退到后台」，但仍清晰可读。
+ * 比早先 brightness(0.92) 的观感略重，但那是自然阴影而非扁平灰。
+ */
+export const PARALLAX_DIM_OPACITY = 0.22;
+
+/** 压暗遮罩节点的 data 属性，useEdgeSwipeBack 拖动时按此选择器直写 opacity。 */
+export const PARALLAX_DIM_ATTR = "data-mobile-parallax-dim";
+
+/**
+ * 系统「减弱动态效果」。
+ *
+ * iOS 设置里的 Reduce Motion 在 WKWebView 里就是 `prefers-reduced-motion`。
+ * CSS 动画能被媒体查询压掉，这里两条是 JS 写在 style 上的内联过渡，需要单独判断：
+ * 打开后整屏推入改成直接切换，底部视差也不位移（只保留变暗，维持层级感）。
+ */
+export function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || !window.matchMedia) return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
 
 export function useSlideIn(open: boolean, durationMs: number = SLIDE_MS) {
   const [mounted, setMounted] = useState(open);
   const [entered, setEntered] = useState(false);
+  const duration = prefersReducedMotion() ? 0 : durationMs;
 
   useEffect(() => {
     if (!open) {
@@ -49,9 +73,9 @@ export function useSlideIn(open: boolean, durationMs: number = SLIDE_MS) {
   useEffect(() => {
     if (open || !mounted) return;
     // transitionend 在低端机 / 后台切换时可能丢失，兜底卸载防止永久残留。
-    const timer = window.setTimeout(() => setMounted(false), durationMs + 80);
+    const timer = window.setTimeout(() => setMounted(false), duration + 80);
     return () => window.clearTimeout(timer);
-  }, [open, mounted, durationMs]);
+  }, [open, mounted, duration]);
 
   /** 过渡自然结束：只在退场时卸载，进场时什么都不做。 */
   const handleTransitionEnd = (event: TransitionEvent<HTMLElement>) => {
@@ -59,9 +83,19 @@ export function useSlideIn(open: boolean, durationMs: number = SLIDE_MS) {
     if (!open) setMounted(false);
   };
 
+  /**
+   * 目标位移。
+   *
+   * 退场用 `open` 而不是 `entered` 判断：边缘右滑返回时，松手当下就要从
+   * 「跟手位置」直接过渡到 100%。跟手位移由 `useEdgeSwipeBack` 直接写进
+   * 节点的 `style.transform`（拖动期间还会把 transition 关掉），这里只负责
+   * 推入/滑出的起止值与曲线——松手关闭的那一帧 transform 从当前跟手位置
+   * 变到 100%，不会先弹回原位再滑出。
+   */
+  const slide = open && entered ? "0" : "100%";
   const style: CSSProperties = {
-    transform: entered ? "translateX(0)" : "translateX(100%)",
-    transition: `transform ${durationMs}ms cubic-bezier(0.32, 0.72, 0, 1)`,
+    transform: `translateX(${slide})`,
+    transition: `transform ${duration}ms cubic-bezier(0.32, 0.72, 0, 1)`,
     // 提前提升为合成层，避免第一帧位移时掉帧。
     willChange: "transform",
   };
@@ -73,8 +107,15 @@ export function useSlideIn(open: boolean, durationMs: number = SLIDE_MS) {
  * 底层内容在子页推入时的视差样式。
  *
  * 和 useSlideIn 用同一条曲线、同一个双 rAF 起拍，保证「底层左移变暗」与
- * 「子页从右推入」是同一帧开始。变暗用 filter 而不是叠一层半透明遮罩：
- * 后者要跟着内容高度走，滚动时会露出没盖住的边。
+ * 「子页从右推入」是同一帧开始。
+ *
+ * 变暗分平台：
+ *   iOS      不再用 filter，改由 mobile-app 里一层 fixed 黑色遮罩负责
+ *            （MobileParallaxDim）。filter: brightness 会把纯白卡片乘成
+ *            扁平浅灰，看起来像「失效」而非「退到后台」，且和 transform
+ *            同层合成时在 WKWebView 里偶发整体发灰；黑色遮罩暗得像系统
+ *            的阴影，fixed 满铺也不会跟着内容滚动露出没盖住的边。
+ *   其它端   维持 filter: brightness(0.92)，观感与此前一致。
  *
  * 只做横向位移，不做缩放：顶栏、内容、tab bar 是三个独立元素，各自
  * scale 会让相邻两层之间露出背景缝；只平移则接缝始终对齐。
@@ -82,8 +123,13 @@ export function useSlideIn(open: boolean, durationMs: number = SLIDE_MS) {
  * 位移状态由 mobile-app 持有，三层共用同一份 style —— 各自跑一份 rAF
  * 会在低端机上错开一帧，看起来像分层抖动。
  */
-export function useParallax(active: boolean, durationMs: number = SLIDE_MS) {
+export function useParallax(
+  active: boolean,
+  ios: boolean,
+  durationMs: number = SLIDE_MS
+) {
   const [entered, setEntered] = useState(false);
+  const duration = prefersReducedMotion() ? 0 : durationMs;
 
   useEffect(() => {
     if (!active) {
@@ -101,10 +147,15 @@ export function useParallax(active: boolean, durationMs: number = SLIDE_MS) {
   }, [active]);
 
   const style: CSSProperties = {
-    transform: entered ? "translateX(-14%)" : "translateX(0)",
-    filter: entered ? "brightness(0.92)" : "brightness(1)",
-    transition: `transform ${durationMs}ms cubic-bezier(0.32, 0.72, 0, 1), filter ${durationMs}ms ease`,
-    willChange: "transform, filter",
+    // 减弱动态下不位移，只把底层压暗：层级关系还在，但不产生视觉移动。
+    transform: entered && duration > 0 ? "translateX(-14%)" : "translateX(0)",
+    // iOS：压暗交给独立的黑色遮罩（MobileParallaxDim），这里只位移。
+    // 其它端保留 brightness filter，观感不变。
+    ...(ios ? {} : { filter: entered ? "brightness(0.92)" : "brightness(1)" }),
+    transition: `transform ${duration}ms cubic-bezier(0.32, 0.72, 0, 1)${
+      ios ? "" : `, filter ${duration}ms ease`
+    }`,
+    willChange: ios ? "transform" : "transform, filter",
   };
 
   return style;

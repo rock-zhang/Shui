@@ -3,6 +3,7 @@ package com.shui.app
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -412,14 +413,20 @@ internal object WidgetViews {
     }
 
     /** 记水 Action 由三个变体的按钮共用：落队列 → 音效 → 达标 → 重排 → 刷新。 */
-    fun handleDrinkAction(context: Context, action: String) {
+    fun handleDrinkAction(
+        context: Context,
+        action: String,
+        receiver: BroadcastReceiver? = null
+    ) {
         if (!action.startsWith(ACTION_WIDGET_DRINK_PREFIX)) return
         val amount = action.removePrefix(ACTION_WIDGET_DRINK_PREFIX).toIntOrNull()
         if (amount == null || amount <= 0) return
 
+        val timestamp = System.currentTimeMillis()
+        val requestId = "notification:${java.util.UUID.randomUUID()}"
         // 与通知 Action 同一条落盘路径：只写 pending 队列，等 Rust 回灌 store。
         AnalyticsTracker.logNativeDrink(context, amount.toLong(), source = "widget")
-        ReminderScheduler.appendPendingDrink(context, amount)
+        ReminderScheduler.appendPendingDrink(context, amount, requestId, timestamp)
         ReminderScheduler.playConfirmTone(context)
         // 这杯正好达标时立即补达标通知（一天最多一条，与前台/后台路径共享去重）。
         if (ReminderScheduler.maybeNotifyGoal(context, "widget_action")) {
@@ -430,6 +437,14 @@ internal object WidgetViews {
         // 幂等。
         ReminderScheduler.scheduleNext(context)
         updateAll(context)
+        // 与通知 Action 相同的后台直传：对端无需等本机打开 App 就能看到这一杯。
+        val relay = DrinkRelay.load(context)
+        if (relay != null) {
+            val pendingResult = receiver?.goAsync()
+            DrinkRelay.post(relay, amount, timestamp, requestId) {
+                pendingResult?.finish()
+            }
+        }
     }
 }
 
@@ -452,7 +467,7 @@ class ShuiWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        WidgetViews.handleDrinkAction(context, intent.action ?: return)
+        WidgetViews.handleDrinkAction(context, intent.action ?: return, this)
     }
 }
 
@@ -474,7 +489,7 @@ class ShuiWidgetSmallProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        WidgetViews.handleDrinkAction(context, intent.action ?: return)
+        WidgetViews.handleDrinkAction(context, intent.action ?: return, this)
     }
 }
 
@@ -497,6 +512,6 @@ class ShuiWidgetBarProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        WidgetViews.handleDrinkAction(context, intent.action ?: return)
+        WidgetViews.handleDrinkAction(context, intent.action ?: return, this)
     }
 }

@@ -1,8 +1,13 @@
-//! 桌面端 GA4 上报（Measurement Protocol）。
+//! 桌面端 / iOS 的 GA4 上报（Measurement Protocol）。
 //!
 //! Firebase Analytics 没有 Windows/Linux/macOS 原生 SDK，桌面端改用 GA4
 //! Measurement Protocol。它与 Android 的 Firebase Analytics 落在同一个 GA4
-//! 数据属性下，事件名、参数名保持一致，通过 `platform=desktop|android` 区分。
+//! 数据属性下，事件名、参数名保持一致，通过 `app_platform` 区分。
+//!
+//! iOS 也走这条通道：Firebase iOS SDK 必须绑定 `GoogleService-Info.plist`
+//! 里那份 iOS App 注册信息，缺了它 `FirebaseApp.configure()` 直接失败；
+//! 而 Measurement Protocol 用的是同一套 measurement_id / api_secret，
+//! 事件照样落在同一个 GA4 属性里，且不需要新增凭据、不增加安装包体积。
 //!
 //! 配置来源（缺一不可，缺失时整个模块静默 no-op）：
 //!   - 编译期环境变量：`SHUI_GA4_MEASUREMENT_ID` / `SHUI_GA4_API_SECRET`
@@ -29,6 +34,12 @@ const COLLECT_URL: &str = "https://www.google-analytics.com/mp/collect";
 const MAX_PARAMS: usize = 25;
 const MAX_STRING: usize = 100;
 const MAX_CHANNEL: usize = 32;
+
+/// 上报里区分端的维度值。不能叫 `platform`：GA4 自带同名维度会覆盖自定义值。
+#[cfg(desktop)]
+const PLATFORM: &str = "desktop";
+#[cfg(target_os = "ios")]
+const PLATFORM: &str = "ios";
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -161,6 +172,18 @@ fn detect_install_channel(app: &AppHandle) -> String {
         }
     }
 
+    // iOS 没有「安装器」概念：App Store 分发就是唯一渠道，侧载包由
+    // TestFlight / Xcode 直装，统一记 testflight，避免和正式包混在一起。
+    #[cfg(target_os = "ios")]
+    {
+        return if cfg!(debug_assertions) {
+            "xcode".to_string()
+        } else {
+            "appstore".to_string()
+        };
+    }
+
+    #[allow(unreachable_code)]
     "release".to_string()
 }
 
@@ -331,7 +354,7 @@ fn user_properties(state: &State) -> Value {
     }
     map.insert(
         "app_platform".to_string(),
-        json!({ "value": "desktop" }),
+        json!({ "value": PLATFORM }),
     );
     map.insert(
         "app_env".to_string(),
@@ -352,7 +375,7 @@ fn user_properties(state: &State) -> Value {
 
 fn base_params() -> Map<String, Value> {
     let mut params = Map::new();
-    params.insert("app_platform".to_string(), json!("desktop"));
+    params.insert("app_platform".to_string(), json!(PLATFORM));
     params.insert(
         "app_env".to_string(),
         json!(if cfg!(debug_assertions) { "debug" } else { "release" }),
@@ -394,10 +417,19 @@ pub fn log_event(app: &AppHandle, name: &str, params: Value) {
     let Some(safe_name) = sanitize_name(name) else {
         return;
     };
-    let Some(config) = config() else {
+
+    // iOS 有 Firebase SDK（bundle 里有 GoogleService-Info.plist）时不需要 MP 凭据，
+    // 其余平台缺配置就直接 no-op，保持原有行为。
+    #[cfg(target_os = "ios")]
+    let native_transport = crate::mobile::firebase_available(app);
+    #[cfg(not(target_os = "ios"))]
+    let native_transport = false;
+
+    let mp_config = config();
+    if !native_transport && mp_config.is_none() {
         warn_missing_config();
         return;
-    };
+    }
 
     let mut state = state(app);
     if !state.enabled {
@@ -449,15 +481,27 @@ pub fn log_event(app: &AppHandle, name: &str, params: Value) {
         }
     }
 
-    let payload = json!({
-        "client_id": client_id,
-        "user_properties": properties,
-        "events": [{
-            "name": safe_name,
-            "params": event_params
-        }]
-    });
-    send(config, payload);
+    let event_params_value = Value::Object(event_params);
+
+    // iOS 有 Firebase SDK 时改走原生通道：会话与首开由 SDK 负责，比手工凑更准。
+    #[cfg(target_os = "ios")]
+    if native_transport
+        && crate::mobile::firebase_log_event(app, &safe_name, &event_params_value, &properties)
+    {
+        return;
+    }
+
+    if let Some(config) = mp_config {
+        let payload = json!({
+            "client_id": client_id,
+            "user_properties": properties,
+            "events": [{
+                "name": safe_name,
+                "params": event_params_value
+            }]
+        });
+        send(config, payload);
+    }
 }
 
 /// 水量分桶：与 Android `AnalyticsTracker.amountBucket`、JS `amountBucket` 对齐。
@@ -533,29 +577,58 @@ pub fn is_enabled(app: &AppHandle) -> bool {
     state(app).enabled
 }
 
+/// 开关统计。iOS 与桌面的开关都落在同一份本地状态里，口径一致。
+pub fn set_enabled(app: &AppHandle, enabled: bool) {
+    let mut state = state(app);
+    state.enabled = enabled;
+    persist(app, &state);
+}
+
+/// JS 异常 / 非致命错误。没有 Crashlytics 的平台（桌面、iOS）作为 GA4 事件上报。
+pub fn record_exception(app: &AppHandle, message: &str, stack: &str, screen: &str) {
+    eprintln!("[analytics] JS 异常 screen={screen} message={message} stack={stack}");
+    if is_enabled(app) {
+        log_event(
+            app,
+            "js_error",
+            json!({
+                "message": truncate(message),
+                "screen": truncate(screen),
+                "has_stack": !stack.is_empty()
+            }),
+        );
+    }
+}
+
+// 命令只在桌面注册；iOS 的 command 定义在 `mobile/ios.rs`，两边同名会撞宏。
+// 共用的是下面的纯函数（log_event / record_exception / set_enabled）。
+
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn analytics_log(app: AppHandle, name: String, params: Option<Value>) {
     log_event(&app, &name, params.unwrap_or_else(|| json!({})));
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn analytics_sync_properties(_app: AppHandle) {
     // Measurement Protocol 每次请求都会带上 user_properties，无需单独同步。
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn analytics_is_enabled(app: AppHandle) -> bool {
     is_enabled(&app)
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn analytics_set_enabled(app: AppHandle, enabled: bool) {
-    let mut state = state(&app);
-    state.enabled = enabled;
-    persist(&app, &state);
+    set_enabled(&app, enabled);
 }
 
 /// 桌面进程启动来源：自启动（由登录项带 `--silent`）或用户手动启动。
+#[cfg(desktop)]
 #[tauri::command]
 pub fn analytics_launch_source() -> String {
     if crate::startup::is_silent_launch(std::env::args_os()) {
@@ -565,6 +638,7 @@ pub fn analytics_launch_source() -> String {
     }
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn analytics_record_exception(
     app: AppHandle,
@@ -572,23 +646,10 @@ pub async fn analytics_record_exception(
     stack: Option<String>,
     screen: Option<String>,
 ) {
-    let message = message.unwrap_or_default();
-    let stack = stack.unwrap_or_default();
-    eprintln!(
-        "[analytics] JS 异常 screen={} message={} stack={}",
-        screen.as_deref().unwrap_or(""),
-        message,
-        stack
+    record_exception(
+        &app,
+        &message.unwrap_or_default(),
+        &stack.unwrap_or_default(),
+        &screen.unwrap_or_default(),
     );
-    if is_enabled(&app) {
-        log_event(
-            &app,
-            "js_error",
-            json!({
-                "message": truncate(&message),
-                "screen": truncate(screen.as_deref().unwrap_or("")),
-                "has_stack": !stack.is_empty()
-            }),
-        );
-    }
 }

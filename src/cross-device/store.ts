@@ -108,7 +108,10 @@ export async function readLocalToday(
       (entry) => !revoked.has(entry.requestId)
     );
   }
-  if (result.goal <= 0) result.goal = configGoal;
+  // 目标以实时配置为准：饮品记录里的 goal 是记水瞬间的快照（Rust 落盘时写死
+  // 当时的 alert.gold），用户改目标后必须立刻反映到今日合计与进度条，
+  // 不能被旧快照盖住；只有配置读不到时才回退到快照值。
+  result.goal = configGoal > 0 ? configGoal : result.goal;
 
   return result;
 }

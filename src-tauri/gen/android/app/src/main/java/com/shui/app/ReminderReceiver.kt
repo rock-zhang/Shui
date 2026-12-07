@@ -22,6 +22,8 @@ import androidx.core.app.NotificationManagerCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -202,7 +204,7 @@ object ReminderScheduler {
      */
     private fun appDataDir(context: Context): File = context.dataDir
 
-    /** 与 Rust mobile.rs 共享的「上次提醒时间」账本，避免前台全屏与后台通知重复触发。 */
+    /** 与 Rust mobile/android.rs 共享的「上次提醒时间」账本，避免前台全屏与后台通知重复触发。 */
     private fun ledgerFile(context: Context): File = File(appDataDir(context), "last_reminder_at.txt")
 
     fun lastReminderAt(context: Context): Long = try {
@@ -234,10 +236,11 @@ object ReminderScheduler {
         storedTodayAmount(context) + pendingTodayAmount(context)
 
     /**
-     * 桌面小组件专用的今日已喝量：本机账本 + 跨端同步的对端水量。
+     * 展示用的今日已喝量：本机账本 + 跨端同步的对端水量。
      *
-     * 只有小组件展示用它；通知进度、达标通知、提醒排期仍用 [todayAmount]，
-     * 避免「另一台设备喝的水」在这台手机上触发达标通知或改变提醒节奏。
+     * 小组件与提醒通知的进度条都用它，保证通知栏看到的进度和 App 今日页一致；
+     * 提醒排期与达标通知仍用 [todayAmount]，避免「另一台设备喝的水」在这台手机上
+     * 改变提醒节奏或重复触发达标通知。
      */
     fun todayAmountWithRemote(context: Context): Long =
         todayAmount(context) + remoteTodayAmount(context)
@@ -406,6 +409,9 @@ object ReminderScheduler {
     /**
      * 达标的进度快照，未达标返回 null。
      * total/goal 一起返回，通知文案里的数字必须与用户设置的一致。
+     *
+     * 只按本机账本判定：达标庆祝由「这台设备自己喝了这杯」触发，
+     * 不用对端水量在这台手机上补一场庆祝，避免两端各自播报一遍。
      */
     fun goalProgress(context: Context): Pair<Long, Long>? {
         val goal = goalAmount(context)
@@ -485,10 +491,16 @@ object ReminderScheduler {
     fun shouldNotify(context: Context): Boolean {
         if (!alertsEnabled(context)) return false
         if (config(context)?.optJSONObject("alert") == null) return false
+        // 同步层判定这台手机此刻不该发信：另一端在提醒，或已切到「服务端唯一发信」。
+        // 闹钟在抑制到达前就已经排进系统，这里再拦一道，避免交接窗口里双响。
+        val general = config(context)?.optJSONObject("general")
+        if (general?.optBoolean("remoteSuppressed", false) == true) return false
         // gap==1 是测试档：即使今日已达标也要发，否则测试时喝够一杯就再也测不到。
         if (gapMinutes(context) == 1L) return true
         val goal = goalAmount(context)
-        return goal <= 0 || todayAmount(context) < goal
+        // 达标判定按两端合计：今日页与通知进度已经显示合并后的进度，
+        // 对端水量把目标喝满后就该停止提醒，否则会出现「100% 还在催」。
+        return goal <= 0 || todayAmountWithRemote(context) < goal
     }
 
     /** 「提醒音效」开关；缺省为有声，与前端默认值一致。 */
@@ -1009,6 +1021,15 @@ object ReminderScheduler {
             cancel(context)
             return
         }
+        // 这台手机此刻不该发信：另一端正在提醒（同步抑制），
+        // 或已切到「服务端唯一发信」（手机不再排本地闹钟）。
+        // 必须撤掉**已经排在系统里**的那一条，否则到点照样会响——这正是双响的来源。
+        if (general.optBoolean("remoteSuppressed", false) ||
+            general.optBoolean("remotePushOnly", false)
+        ) {
+            cancel(context)
+            return
+        }
 
         // 兜底值与前端 DEFAULT_ALERT、Rust init_store 三处必须一致（20 分钟）。
         val gap = (alert.optString("gap", "20").toIntOrNull() ?: 20).coerceIn(1, 720)
@@ -1099,7 +1120,12 @@ object ReminderScheduler {
     }
 
     /** 通知 Action 在 WebView 未启动时把饮水写进待处理文件，由 Rust 回灌。 */
-    fun appendPendingDrink(context: Context, amount: Int) {
+    fun appendPendingDrink(
+        context: Context,
+        amount: Int,
+        requestId: String,
+        timestamp: Long
+    ) {
         synchronized(this) {
             try {
                 val file = File(appDataDir(context), "pending_drinks.json")
@@ -1117,8 +1143,8 @@ object ReminderScheduler {
                         .put("amount", amount)
                         // 点击时刻：进程被杀时这批记录要等 App 重新启动才回灌，
                         // 不带时间就会被记成「打开 App 的那一刻」，明细时间全一样。
-                        .put("timestamp", System.currentTimeMillis())
-                        .put("requestId", "notification:${UUID.randomUUID()}")
+                        .put("timestamp", timestamp)
+                        .put("requestId", requestId)
                 )
                 file.writeText(array.toString())
             } catch (_: Exception) {
@@ -1150,9 +1176,13 @@ class ReminderReceiver : BroadcastReceiver() {
             action.startsWith(ReminderScheduler.ACTION_DRINK_PREFIX) -> {
                 val amount = action.removePrefix(ReminderScheduler.ACTION_DRINK_PREFIX).toIntOrNull()
                 if (amount != null && amount > 0) {
+                    val timestamp = System.currentTimeMillis()
+                    // pending 与跨端补传必须共用同一个 ID：App 启动后 Rust 回灌
+                    // 会在前面加 manual: 前缀，服务端写入时复刻同一规则才能去重。
+                    val requestId = "notification:${UUID.randomUUID()}"
                     // 通知 Action 是 WebView 不参与的一路，计数与事件都在这里落。
                     AnalyticsTracker.logNativeDrink(context, amount.toLong(), source = "notification")
-                    ReminderScheduler.appendPendingDrink(context, amount)
+                    ReminderScheduler.appendPendingDrink(context, amount, requestId, timestamp)
                     // 先出声再撤通知：声音和「通知消失」几乎同时发生，反馈才连贯。
                     ReminderScheduler.playConfirmTone(context)
                     // 这一杯正好达标时立即补一条达标通知。否则要等下一个闹钟
@@ -1162,6 +1192,15 @@ class ReminderReceiver : BroadcastReceiver() {
                     }
                     // 小组件上显示的进度与这里读的是同一份数据，顺手刷新。
                     WidgetViews.updateAll(context)
+                    // 后台直传对端：没有 WebView 也要让另一台设备立刻看到。
+                    // 失败保持静默——pending 记录仍在，App 下次启动由 Rust 回灌。
+                    val relay = DrinkRelay.load(context)
+                    if (relay != null) {
+                        val pendingResult = goAsync()
+                        DrinkRelay.post(relay, amount, timestamp, requestId) {
+                            pendingResult.finish()
+                        }
+                    }
                 }
                 cancelNotification(context)
                 ReminderScheduler.scheduleNext(context)
@@ -1224,6 +1263,14 @@ class ReminderReceiver : BroadcastReceiver() {
             .apply()
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.cancel(ReminderScheduler.NOTIFICATION_ID)
+        // 服务端推送的提醒用独立 notificationId（见 PushMessagingService）：
+        // 不一起撤掉的话，用户从推送那条通知里记了水，残留的通知还在原地
+        // 显示旧进度，很容易被再点一次导致重复记账。
+        val pushId = PushMessagingService.lastNotificationId(context)
+        if (pushId > 0) {
+            manager.cancel(pushId)
+            PushMessagingService.clearNotificationId(context)
+        }
     }
 
     /**
@@ -1306,7 +1353,17 @@ class ReminderReceiver : BroadcastReceiver() {
         }
     }
 
-    fun showNotification(context: Context, trigger: String = "alarm"): Boolean {
+    /**
+     * 非 private：自定义插件的「测试通知」命令与 PushMessagingService 的
+     * 服务端提醒都复用同一条构建逻辑，保证图标、渠道、Action 完全一致。
+     * [notificationId] 只有服务端推送那一路会覆写，默认值就是本地闹钟一直
+     * 使用的固定 id，本地行为不变。
+     */
+    fun showNotification(
+        context: Context,
+        trigger: String = "alarm",
+        notificationId: Int = ReminderScheduler.NOTIFICATION_ID
+    ): Boolean {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         // 「提醒音效」开关：关掉后切到无声渠道，通知本身照常送达。
         val channelId = ReminderScheduler.channelId(context)
@@ -1334,8 +1391,9 @@ class ReminderReceiver : BroadcastReceiver() {
         val dismissIntent = PendingIntent.getBroadcast(context, 10, dismiss, flags)
 
         // 进度快照：通知里直接展示「已喝 / 目标」和比例条，用户不打开 App
-        // 也能知道今天走到哪一步。未设置目标时不展示进度与副标题。
-        val total = ReminderScheduler.todayAmount(context)
+        // 也能知道今天走到哪一步。跨端配对后要算上对端水量，与今日页同一口径；
+        // 未设置目标时不展示进度与副标题。
+        val total = ReminderScheduler.todayAmountWithRemote(context)
         val goal = ReminderScheduler.goalAmount(context)
         val ratio = if (goal > 0) (total.toDouble() / goal).coerceIn(0.0, 1.0) else 0.0
         // 连续天数：与小组件同一条原生实现，补签日期也计入。
@@ -1418,8 +1476,8 @@ class ReminderReceiver : BroadcastReceiver() {
         val notification = builder.build()
 
         return try {
-            manager.notify(ReminderScheduler.NOTIFICATION_ID, notification)
-            Log.i(ReminderScheduler.TAG, "通知已投递：渠道=$channelId id=${ReminderScheduler.NOTIFICATION_ID}")
+            manager.notify(notificationId, notification)
+            Log.i(ReminderScheduler.TAG, "通知已投递：渠道=$channelId id=$notificationId")
             AnalyticsTracker.logNotificationShown(context, trigger, soundEnabled)
             true
         } catch (error: SecurityException) {
@@ -1428,6 +1486,108 @@ class ReminderReceiver : BroadcastReceiver() {
             AnalyticsTracker.logNotificationFailed(context, trigger, "security_exception")
             false
         }
+    }
+}
+
+/**
+ * 通知栏记水的跨端直传。
+ *
+ * 为什么需要：用户点通知上的「+200ml」时 App 往往没打开，没有 Firebase
+ * 登录态，WebView 也无法写云端。这里用设备级密钥直接把这一杯 POST 给
+ * Cloudflare Worker（`POST /drink`），由服务端校验指纹后并进当日文档，
+ * 另一台设备无需等本机打开 App 就能看到。
+ *
+ * 凭据来自 `sync_store.json`：roomId / deviceId / relayKey 都由 JS 侧配对时
+ * 写入，本文件只读不写。任何一步缺失或失败都静默回落——pending_drinks.json
+ * 仍在，App 下次启动时 Rust 回灌照样会记上并上传。
+ */
+object DrinkRelay {
+    /**
+     * 与 workers/reminder-push 的部署地址一致。与买断校验 Worker 同账号，
+     * 所以共用 workers.dev 子域。这里不是密钥，换域名时同步改这一行与
+     * `src/pro/entitlement/index.ts` 的注释即可。
+     */
+    private const val ENDPOINT = "https://shui-reminder-push.zsq276987359.workers.dev/drink"
+    private const val CONNECT_TIMEOUT_MS = 4_000
+    private const val READ_TIMEOUT_MS = 6_000
+
+    data class Target(val roomId: String, val deviceId: String, val relayKey: String)
+
+    /** 读取本机配对凭据；未配对、换过房间或文件损坏时返回 null。 */
+    fun load(context: Context): Target? {
+        return try {
+            val file = File(context.dataDir, "sync_store.json")
+            if (!file.exists()) return null
+            val root = JSONObject(file.readText())
+            val roomId = root.optJSONObject("room")?.optString("roomId").orEmpty()
+            val deviceId = root.optString("deviceId")
+            val relay = root.optJSONObject("relayKey")
+            val keyRoom = relay?.optString("roomId").orEmpty()
+            val relayKey = relay?.optString("key").orEmpty()
+            if (roomId.isEmpty() || deviceId.isEmpty() || relayKey.isEmpty()) return null
+            // 换过房间时旧钥匙必须作废：服务端只认当前房间的指纹。
+            if (keyRoom != roomId) return null
+            Target(roomId, deviceId, relayKey)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * 后台线程 POST 一杯水；无论成功失败都回调 [onDone]（用于结束 goAsync）。
+     * 超时控制在 10 秒广播预算内，宁可丢这次直传也不能被系统判 ANR。
+     */
+    fun post(
+        target: Target,
+        amount: Int,
+        timestamp: Long,
+        requestId: String,
+        onDone: () -> Unit
+    ) {
+        Thread {
+            try {
+                val body = JSONObject()
+                    .put("roomId", target.roomId)
+                    .put("deviceId", target.deviceId)
+                    .put("relayKey", target.relayKey)
+                    .put("amount", amount)
+                    .put("timestamp", timestamp)
+                    .put("requestId", requestId)
+                val connection = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = CONNECT_TIMEOUT_MS
+                    readTimeout = READ_TIMEOUT_MS
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                }
+                try {
+                    connection.outputStream.use { stream ->
+                        stream.write(body.toString().toByteArray(Charsets.UTF_8))
+                    }
+                    val code = connection.responseCode
+                    if (code in 200..299) {
+                        Log.i(ReminderScheduler.TAG, "跨端补传成功：$code")
+                    } else {
+                        val detail = connection.errorStream
+                            ?.bufferedReader()
+                            ?.use { it.readText() }
+                            .orEmpty()
+                        // 服务端拒绝（钥匙过期、已解绑）只影响这次直传，不回滚本地记录。
+                        Log.w(
+                            ReminderScheduler.TAG,
+                            "跨端补传被拒：$code ${detail.take(200)}"
+                        )
+                    }
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (error: Exception) {
+                // 没网 / 证书 / 超时：保持静默，App 启动后的 pending 回灌会补上。
+                Log.w(ReminderScheduler.TAG, "跨端补传失败", error)
+            } finally {
+                onDone()
+            }
+        }.start()
     }
 }
 

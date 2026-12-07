@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 // Remove this line since we don't need it
 // use tauri::api::version::Version;
 use tauri::{Emitter, Manager};
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use timer::IS_RUNNING;
 use tokio::time::{sleep, Duration};
@@ -21,7 +21,7 @@ static REMINDER_PAGE_COUNTDOWN_SENDER: Mutex<Option<mpsc::Sender<()>>> = Mutex::
 
 /// 把 Esc 的注册放在 Rust 侧：即使提醒页 JS 崩溃或白屏，快捷键依然可用。
 /// 回调里不在当前线程直接关窗（可能死锁 UI 线程），转异步任务执行。
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 fn register_escape_shortcut(app: &tauri::AppHandle) {
     if app.global_shortcut().is_registered("Esc") {
         return;
@@ -55,17 +55,23 @@ fn register_escape_shortcut(app: &tauri::AppHandle) {
         });
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 fn countdown_async(app_handle: tauri::AppHandle) {
     let token = reminder_session::current_id();
     // 取消之前的倒计时
-    if let Some(sender) = REMINDER_PAGE_COUNTDOWN_SENDER.lock().unwrap().take() {
+    if let Some(sender) = REMINDER_PAGE_COUNTDOWN_SENDER
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take()
+    {
         let _ = sender.try_send(());
     }
 
     // 创建新的 channel
     let (tx, mut rx) = mpsc::channel(1);
-    *REMINDER_PAGE_COUNTDOWN_SENDER.lock().unwrap() = Some(tx);
+    *REMINDER_PAGE_COUNTDOWN_SENDER
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(tx);
 
     // 只在需要移动所有权到异步闭包时才 clone
     let app_handle = app_handle.clone();
@@ -142,34 +148,61 @@ pub async fn call_reminder(app_handle: tauri::AppHandle) -> bool {
 ///
 /// 全屏提醒默认 30 秒后自动收起，如果用户在最后几秒才记录达标，庆祝层会被
 /// 「时间到」直接抢走。这里取消倒计时，由庆祝结束后的 hide_reminder_windows 收尾。
-#[cfg(not(target_os = "android"))]
-#[tauri::command]
-pub fn hold_reminder_countdown() {
-    if let Some(sender) = REMINDER_PAGE_COUNTDOWN_SENDER.lock().unwrap().take() {
+pub(crate) fn cancel_reminder_countdown() {
+    if let Some(sender) = REMINDER_PAGE_COUNTDOWN_SENDER
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take()
+    {
         let _ = sender.try_send(());
     }
 }
 
+#[cfg(desktop)]
 #[tauri::command]
-pub async fn hide_reminder_windows(app_handle: tauri::AppHandle, outcome: Option<Outcome>, expected_session: Option<String>) {    if !reminder_session::close(&app_handle, expected_session.as_deref(), outcome.unwrap_or(Outcome::Skipped)) {
+pub fn hold_reminder_countdown() {
+    cancel_reminder_countdown();
+}
+
+#[tauri::command]
+pub async fn hide_reminder_windows(
+    app_handle: tauri::AppHandle,
+    outcome: Option<Outcome>,
+    expected_session: Option<String>,
+) {
+    let closed = reminder_session::close(
+        &app_handle,
+        expected_session.as_deref(),
+        outcome.unwrap_or(Outcome::Skipped),
+    );
+    if closed {
+        #[cfg(desktop)]
+        reset_timer();
+        #[cfg(mobile)]
+        crate::mobile::reset_timer(app_handle.clone());
+        cancel_reminder_countdown();
         return;
     }
-    #[cfg(not(target_os = "android"))]
-    reset_timer();
-    #[cfg(target_os = "android")]
-    crate::mobile::reset_timer(app_handle.clone());
 
-    // 取消之前的倒计时
-    if let Some(sender) = REMINDER_PAGE_COUNTDOWN_SENDER.lock().unwrap().take() {
-        let _ = sender.try_send(());
+    // 有活动会话时不要抢着隐藏：可能正在保存，或这是另一个新会话的窗口。
+    if reminder_session::is_active() {
+        return;
     }
+
+    // 会话已经结束但窗口还可见（超时/Esc 与保存竞争、锁中毒等）：无条件收掉，
+    // 避免留下一个没有倒计时、也没有 Esc 的全屏僵尸窗口。
+    cancel_reminder_countdown();
+    crate::core::window::hide_reminder_windows(&app_handle);
+    #[cfg(desktop)]
+    let _ = app_handle.global_shortcut().unregister("Esc");
+    let _ = app_handle.emit("reminder_already_hidden", ());
 }
 
 #[tauri::command]
 pub fn hide_reminder_window(app_handle: tauri::AppHandle, label: &str) {
     // 单窗口隐藏不经过 reminder_session::close，必须在这里注销全局 Esc，
     // 否则多屏切换 / 热插拔隐藏窗口后，Esc 会在系统范围内一直被占用。
-    #[cfg(not(target_os = "android"))]
+    #[cfg(desktop)]
     {
         let _ = app_handle.global_shortcut().unregister("Esc");
         let _ = app_handle.emit("reminder_already_hidden", ());
@@ -177,8 +210,8 @@ pub fn hide_reminder_window(app_handle: tauri::AppHandle, label: &str) {
     window::hide_reminder_window(&app_handle, &label);
 }
 
-// Android 下同名命令由 mobile.rs 提供（会顺带重建原生闹钟）。
-#[cfg(not(target_os = "android"))]
+// Android 下同名命令由 mobile/android.rs 提供（会顺带重建原生闹钟）。
+#[cfg(desktop)]
 #[tauri::command]
 pub fn reset_timer() {
     // 重置计时器：先停一秒让线程从头开始，再按「手动暂停 / 锁屏」两道闸门放行。
@@ -194,14 +227,14 @@ pub fn reset_timer() {
     });
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 #[tauri::command]
 pub fn pause_timer() {
     // 只有用户主动暂停才写 MANUAL_PAUSED；锁屏/到点提醒都不走这里。
     timer::pause_manually();
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 #[tauri::command]
 pub fn start_timer() {
     timer::resume_manually();

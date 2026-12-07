@@ -1,16 +1,17 @@
 //! 应用内评分（In-App Review）的触发资格判定与状态。
 //!
-//! 这里只回答「现在该不该问」，真正拉起 Play 评分弹窗是前端 + Kotlin 的事。
+//! 这里只回答「现在该不该问」，真正拉起评分弹窗是前端 + 原生侧的事
+//! （Android 是 Play In-App Review，iOS 是 StoreKit）。
 //!
 //! 几条硬约束决定了实现形态：
 //! - Play 有配额，且**不告诉我们弹了没有**（`launchReviewFlow` 回调成功只代表
-//!   流程走完，用户是否评分、给了几星一概不可知）。所以这里的计数记的是
-//!   「请求过几次」，不是「弹过几次」，绝不能拿它当评分结果做奖励。
+//!   流程走完，用户是否评分、给了几星一概不可知）。App Store 同理，一年最多三次。
+//!   所以这里的计数记的是「请求过几次」，不是「弹过几次」，绝不能拿它当评分结果做奖励。
 //! - 状态必须落在 store 而不是 localStorage：清 WebView 缓存会重置计数，
 //!   等于把冷却期抹掉，变成无限追问。
 //! - 判定要能单测，所以把纯函数 `decide` 与读写 store 的部分分开。
 
-#![cfg_attr(not(target_os = "android"), allow(dead_code))]
+#![cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
 
 use chrono::{Local, NaiveDate};
 use serde::Serialize;
@@ -114,27 +115,37 @@ pub(crate) fn clamp_override(raw: Option<u64>) -> u32 {
 /// 横幅被关、精确闹钟没给、电池优化没进白名单，都只影响「及不及时」，不算数——
 /// 把它们一并算进来，绝大多数 Android 用户的门槛都会被抬到 4 天，等于白降。
 #[cfg(target_os = "android")]
-fn notifications_disabled(app: &tauri::AppHandle) -> bool {
+async fn notifications_disabled(app: &tauri::AppHandle) -> bool {
     crate::mobile::get_notification_health(app.clone())
         .map(|health| !health.notifications_enabled)
         // 取不到快照（桥接异常）时不惩罚：偶发故障不该变成永久抬门槛。
         .unwrap_or(false)
 }
 
-#[cfg(not(target_os = "android"))]
-fn notifications_disabled(_app: &tauri::AppHandle) -> bool {
+/// iOS 只有「授权 / 未授权」两态，没有 Android 那一堆「横幅关了但通知还在」
+/// 的中间档，所以判定更简单：拿不到授权就是 100% 收不到提醒。
+#[cfg(target_os = "ios")]
+async fn notifications_disabled(app: &tauri::AppHandle) -> bool {
+    crate::mobile::notification_permission_state(app.clone())
+        .await
+        .map(|state| !state.granted)
+        .unwrap_or(false)
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+async fn notifications_disabled(_app: &tauri::AppHandle) -> bool {
     false
 }
 
 /// 当前生效的连续达标门槛：config 覆盖优先，通知被关掉的设备再加一档。
-fn min_streak_days(app: &tauri::AppHandle) -> u32 {
+async fn min_streak_days(app: &tauri::AppHandle) -> u32 {
     let raw = app
         .store("config_store.json")
         .ok()
         .and_then(|store| store.get(MIN_STREAK_OVERRIDE_KEY))
         .and_then(|value| value.as_u64());
     let base = clamp_override(raw);
-    if notifications_disabled(app) {
+    if notifications_disabled(app).await {
         base + DEGRADED_PENALTY_DAYS
     } else {
         base
@@ -179,7 +190,7 @@ fn completed_days(totals: &BTreeMap<NaiveDate, u64>, goal: u64) -> usize {
 
 /// 当前是否该请求评分。前端在冷启动/回前台后调用，拿 `shouldPrompt` 决定要不要弹。
 #[tauri::command]
-pub fn get_review_decision(app: tauri::AppHandle) -> Result<ReviewDecision, String> {
+pub async fn get_review_decision(app: tauri::AppHandle) -> Result<ReviewDecision, String> {
     let state = read_state(&app);
     let streak = crate::streak::get_streak(app.clone())?.current;
 
@@ -190,7 +201,7 @@ pub fn get_review_decision(app: tauri::AppHandle) -> Result<ReviewDecision, Stri
         .unwrap_or(0);
 
     let now_ms = Local::now().timestamp_millis();
-    let min_streak = min_streak_days(&app);
+    let min_streak = min_streak_days(&app).await;
     let (should_prompt, reason) = decide(
         streak,
         completed,
@@ -246,6 +257,22 @@ pub fn request_in_app_review(app: tauri::AppHandle) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
 
     // 只有请求链路真正走完才计入次数，避免把「Play 服务缺失」当成已问过。
+    ack_review_prompt(app)
+}
+
+/// 拉起 App Store 评分弹窗（StoreKit `AppStore.requestReview`）。
+///
+/// 与 Play 同一套语义：系统配额用完时调用不会报错也不会弹，我们无法感知；
+/// 因此只要原生侧受理就算一次请求，冷却期照常开始。
+///
+/// 必须在 App 处于前台时调用：`requestReview(in:)` 需要一个前台活跃的
+/// `UIWindowScene`，后台调用会被系统静默忽略。
+#[cfg(target_os = "ios")]
+#[tauri::command]
+pub async fn request_in_app_review(app: tauri::AppHandle) -> Result<(), String> {
+    crate::mobile::native_async::<Value>(&app, "requestReview", serde_json::json!({}))
+        .await
+        .map_err(|error| error.to_string())?;
     ack_review_prompt(app)
 }
 

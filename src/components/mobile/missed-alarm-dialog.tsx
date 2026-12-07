@@ -9,6 +9,7 @@ import { localizeRomProfile, romProfile, type RomProfile } from "@/lib/rom";
 import { useI18n } from "@/lib/i18n";
 import { isPauseActive } from "@/lib/pause";
 import { useBackToClose } from "@/hooks/use-back-to-close";
+import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { useMobileConfig } from "./config-context";
 import { OPEN_GUIDE_EVENT } from "./notification-setup-guide";
 import { BackgroundGuideCards } from "./background-guide-cards";
@@ -162,6 +163,10 @@ export function MissedAlarmDialog({
   // Android 返回键等同点 ×：走同一条 close 路径（记行为 + 清原生漏报账）。
   useBackToClose(open && enabled, () => close("close"));
 
+  // 模态弹窗：VoiceOver / Tab 只在弹窗里走，不串到背后被盖住的 tab 页。
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, open && enabled);
+
   useEffect(() => {
     if (!open || !enabled) return;
     const onKey = (event: KeyboardEvent) => {
@@ -189,6 +194,8 @@ export function MissedAlarmDialog({
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="missed-alarm-title"
