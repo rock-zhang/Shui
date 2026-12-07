@@ -48,8 +48,8 @@ const APP_BUILD =
  * 当前权益状态：由 useEntitlement 在权益解析后写入。
  * 事件级参数，便于后续按「构建 × 是否已购」拆开分析。
  *
- * 免费包永远不可能有付费权益，直接初始化为 free；否则购买卡这类没挂
- * useEntitlement 的入口会把 pro_status 永远报成 unknown。
+ * 免费包永远不可能有付费权益，直接初始化为 free；否则 ProTeaser /
+ * 购买卡这类没挂 useEntitlement 的入口会把 pro_status 永远报成 unknown。
  */
 let proStatus: "unknown" | "free" | "pro" =
   EDITION === "free" ? "free" : "unknown";
