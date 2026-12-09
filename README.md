@@ -108,9 +108,22 @@ The Android build ships as a standalone app. It shares the same drink data with 
 
 #### Android
 
-The Android build is released together with the desktop builds, and its artifacts live on the same Release page (arm64 universal package only for now):
+Recommended: install from Google Play. Updates arrive on their own and there is no "unknown sources" prompt.
 
-- Sideload: download `app-universal-release.apk`, allow "Install unknown apps" on your phone, then install
+<p align="center">
+  <a href="https://play.google.com/store/apps/details?id=com.shui.app"><img alt="Get it on Google Play" src="https://img.shields.io/badge/Google_Play-Install-3DDC84?style=flat-square&logo=googleplay&logoColor=white" /></a>
+</p>
+
+<p align="center">
+  <img src="public/play-qr.png" alt="Scan to install from Google Play" width="180"/>
+</p>
+
+<details>
+<summary>Prefer not to use an app store?</summary>
+
+Every Release page still ships `app-universal-release.apk` (arm64 universal). Download it, allow "Install unknown apps" on your phone, then install. This route does not receive store updates — new versions have to be downloaded manually.
+
+</details>
 
 #### Note
 
