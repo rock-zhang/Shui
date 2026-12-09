@@ -114,6 +114,23 @@
 
         <!-- 精确闹钟 + 通知 Action 的接收端 -->
         <receiver android:name=".ReminderReceiver" android:exported="false" />
+        <!-- 服务端推送（FCM）：MESSAGING_EVENT 由 Play 服务进程发往本应用，
+             exported=false 即可送达，不需要对外暴露。
+             没有 google-services.json 时 FirebaseApp 不初始化，这个 service
+             收不到任何消息，本地闹钟提醒不受影响。 -->
+        <service
+            android:name=".PushMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <!-- 仅当服务端带 notification 负载、由系统代发时才用得上（数据消息
+             那一路由 PushMessagingService 自己按当前音效档选渠道）。
+             这里只能填一个静态值，取有声渠道，与「提醒音效」默认开启一致。 -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="shui-reminder-v5" />
         <!-- 桌面小组件：APPWIDGET_UPDATE 由系统发出，exported=false 即可送达。
              三个变体共用 WidgetViews 的渲染与记水逻辑，只差布局与格子数。 -->
         <receiver android:name=".ShuiWidgetProvider" android:exported="false">
