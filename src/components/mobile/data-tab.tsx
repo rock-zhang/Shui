@@ -33,7 +33,7 @@ import {
 } from "./ui";
 import { ProIntroSheet } from "./pro-intro-sheet";
 import { cn } from "@/lib/utils";
-import { track, trackFunnel, trackOnce } from "@/lib/analytics";
+import { track, trackFunnel } from "@/lib/analytics";
 import { useI18n, WEEKDAY_SHORT_KEYS, type MessageKey } from "@/lib/i18n";
 import { DRINK_TYPE_LABEL_KEYS } from "@/lib/drink-types";
 import { drinkTypeBarClass } from "@/components/drink-type-picker";

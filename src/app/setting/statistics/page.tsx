@@ -36,7 +36,7 @@ import { mergeRemoteEntries } from "@/cross-device/aggregate";
 import { useRemoteToday } from "@/cross-device/use-today";
 import { useRouter } from "next/navigation";
 import { useEntitlement } from "@/hooks/use-entitlement";
-import { track, trackFunnel, trackOnce } from "@/lib/analytics";
+import { track, trackFunnel } from "@/lib/analytics";
 import { getStreak, type StreakInfo } from "@/lib/streak";
 
 const PERIODS = [7, 30, 365] as const;
