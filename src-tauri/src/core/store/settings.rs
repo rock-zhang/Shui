@@ -21,6 +21,8 @@ pub mod store_fields {
     pub const TIMEEND: &str = "timeEnd";
     pub const ISCOUNTDOWN: &str = "isCountDown";
     pub const ISFULLSCREEN: &str = "isFullScreen";
+    /// 灵动岛 / 锁屏实时活动（iOS 16.1+）。仅由 iOS 桥接层读取。
+    pub const ISLIVEACTIVITY: &str = "isLiveActivity";
     pub const FULLSCREEN_SCOPE: &str = "fullScreenScope";
     pub const WHITELIST_BEHAVIOR: &str = "whitelistBehavior";
     pub const ISPAUSED: &str = "isPaused";

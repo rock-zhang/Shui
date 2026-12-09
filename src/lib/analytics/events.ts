@@ -1,0 +1,143 @@
+/**
+ * 埋点事件字典（前端唯一事实源）。
+ *
+ * 以前事件名以裸字符串散落在 60+ 个调用点，改名或删事件时只能靠全局搜索，
+ * 很容易漏改并静默污染数据。这里把「允许上报的事件名」集中成一份白名单：
+ *
+ * - `track()` 的参数类型是 `AnalyticsEventName`，写错事件名会直接编译失败；
+ * - 新增事件时只需在这里加一行，顺带形成可读的事件清单；
+ * - 原生（Rust / Kotlin）上报的事件也尽量在这里登记，便于对账。
+ *
+ * 注意：`first_open`、`session_start`、`user_engagement`、`app_remove` 等是
+ * GA4/Firebase 自动事件，不经过 `track()`，不在此列。
+ */
+export const ANALYTICS_EVENTS = {
+  // 生命周期与导航
+  app_open: "app_open",
+  app_ready: "app_ready",
+  screen_view: "screen_view",
+
+  // 提醒：曝光 / 结果 / 动作
+  fullscreen_reminder_shown: "fullscreen_reminder_shown",
+  // 会话结果只保留 reminder_outcome 一条主事件，靠 outcome 参数区分
+  // confirmed / skipped / timedOut，避免与 fullscreen_skip / fullscreen_timeout 双算。
+  reminder_outcome: "reminder_outcome",
+  fullscreen_drink_click: "fullscreen_drink_click",
+  preview_reminder_click: "preview_reminder_click",
+  notification_nudge_shown: "notification_nudge_shown",
+  notification_nudge_action: "notification_nudge_action",
+  test_notification_click: "test_notification_click",
+  exact_alarm_nudge_shown: "exact_alarm_nudge_shown",
+  exact_alarm_nudge_result: "exact_alarm_nudge_result",
+  missed_dialog_shown: "missed_dialog_shown",
+  missed_dialog_action: "missed_dialog_action",
+  missed_acknowledged: "missed_acknowledged",
+  // 原生侧事件（desktop_notification / reminder_session / Android 提醒链路）
+  notification_shown: "notification_shown",
+  notification_opened: "notification_opened",
+  notification_dismissed: "notification_dismissed",
+  notification_action_drink: "notification_action_drink",
+  reminder_delivered: "reminder_delivered",
+  goal_notification_shown: "goal_notification_shown",
+
+  // 饮水记录
+  drink_recorded: "drink_recorded",
+  drink_goal_reached: "drink_goal_reached",
+  drink_duplicate_ignored: "drink_duplicate_ignored",
+  drink_undo: "drink_undo",
+  drink_dialog_open: "drink_dialog_open",
+  cup_hint_dismiss: "cup_hint_dismiss",
+
+  // 引导 / 新手
+  onboarding_shown: "onboarding_shown",
+  onboarding_step_view: "onboarding_step_view",
+  onboarding_step_nav: "onboarding_step_nav",
+  onboarding_completed: "onboarding_completed",
+  onboarding_dismissed: "onboarding_dismissed",
+  guide_shown: "guide_shown",
+  guide_step_view: "guide_step_view",
+  guide_step_nav: "guide_step_nav",
+  guide_step_action: "guide_step_action",
+  guide_complete: "guide_complete",
+  guide_dismiss: "guide_dismiss",
+  widget_guide_shown: "widget_guide_shown",
+  widget_guide_action: "widget_guide_action",
+
+  // 设置
+  settings_opened: "settings_opened",
+  setting_changed: "setting_changed",
+  theme_changed: "theme_changed",
+  language_changed: "language_changed",
+  data_period_changed: "data_period_changed",
+  data_export_csv: "data_export_csv",
+  backup_export: "backup_export",
+  backup_import_preview: "backup_import_preview",
+  backup_import_confirm: "backup_import_confirm",
+  backup_import_cancel: "backup_import_cancel",
+
+  // 权限 / 系统能力
+  permission_request: "permission_request",
+  permission_result: "permission_result",
+  permission_snapshot: "permission_snapshot",
+  tray_action: "tray_action",
+  external_link_open: "external_link_open",
+
+  // 健康面板
+  health_card_view: "health_card_view",
+  health_item_action: "health_item_action",
+  health_diagnostics_copy: "health_diagnostics_copy",
+
+  // 跨设备 / 同步
+  cross_device_entry_view: "cross_device_entry_view",
+  cross_device_cta_click: "cross_device_cta_click",
+  cross_device_pair_result: "cross_device_pair_result",
+  sync_card_view: "sync_card_view",
+  sync_action: "sync_action",
+
+  // 反馈 / 评价
+  feedback_entry_open: "feedback_entry_open",
+  feedback_view: "feedback_view",
+  feedback_submit: "feedback_submit",
+  feedback_sent: "feedback_sent",
+  feedback_send_failed: "feedback_send_failed",
+  feedback_mail_unavailable: "feedback_mail_unavailable",
+  feedback_copy_email: "feedback_copy_email",
+  in_app_review_requested: "in_app_review_requested",
+  in_app_review_deferred: "in_app_review_deferred",
+  in_app_review_unavailable: "in_app_review_unavailable",
+  in_app_review_blocked: "in_app_review_blocked",
+
+  // 更新
+  update_check: "update_check",
+  update_install: "update_install",
+
+  // Pro 转化漏斗（trackFunnel 专用）
+  pro_need_signal: "pro_need_signal",
+  pro_view: "pro_view",
+  pro_compare_view: "pro_compare_view",
+  pro_cta_click: "pro_cta_click",
+  purchase_start: "purchase_start",
+  purchase_success: "purchase_success",
+  purchase_cancelled: "purchase_cancelled",
+  purchase_pending: "purchase_pending",
+  purchase_failed: "purchase_failed",
+  purchase_restore: "purchase_restore",
+  pro_first_use: "pro_first_use",
+  pro_desktop_nudge_dismiss: "pro_desktop_nudge_dismiss",
+
+  // 桌面端 → 手机版安装引导
+  phone_handoff_impression: "phone_handoff_impression",
+  phone_handoff_click: "phone_handoff_click",
+
+  // 统计 / 分析开关
+  analytics_opt_in: "analytics_opt_in",
+  analytics_opt_out: "analytics_opt_out",
+} as const;
+
+export type AnalyticsEventName =
+  (typeof ANALYTICS_EVENTS)[keyof typeof ANALYTICS_EVENTS];
+
+/** 运行时白名单：dev 下用于发现漏登记的事件名。 */
+export const KNOWN_EVENT_NAMES: ReadonlySet<string> = new Set(
+  Object.values(ANALYTICS_EVENTS)
+);

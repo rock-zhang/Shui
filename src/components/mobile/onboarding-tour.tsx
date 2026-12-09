@@ -286,7 +286,12 @@ export function OnboardingTour({
     if (!open) return;
     if (loggedSteps.current.has(index)) return;
     loggedSteps.current.add(index);
-    track("onboarding_step_view", { step: index, step_name: step.key });
+    track("onboarding_step_view", {
+      step: index,
+      step_index: index,
+      steps_total: ONBOARDING_STEPS.length,
+      step_name: step.key,
+    });
   }, [open, index, step.key]);
 
   useEffect(

@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 
 class MainActivity : TauriActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        alive = true
         // 先初始化埋点：后续的权限申请、通知点击都需要它；没有 Firebase 配置时
         // AnalyticsTracker 内部会整体降级为 no-op。
         AnalyticsTracker.init(applicationContext)
@@ -67,6 +68,11 @@ class MainActivity : TauriActivity() {
         } catch (_: Exception) {
             // 建渠道失败不影响提醒：发送时会再建一次。
         }
+    }
+
+    override fun onDestroy() {
+        alive = false
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -153,5 +159,16 @@ class MainActivity : TauriActivity() {
 
     companion object {
         const val REQUEST_NOTIFICATION_PERMISSION = 1001
+
+        /**
+         * App 进程里是否还有存活的 Activity。
+         *
+         * 小组件的跨端刷新依赖它区分「App 在运行」与「App 被杀」：
+         * 前者 WebView 里的 Firestore 监听会自己更新缓存，后者只能靠
+         * 服务端静默推送补这一段，两边同时写会把同一杯算两次。
+         */
+        @Volatile
+        var alive = false
+            private set
     }
 }

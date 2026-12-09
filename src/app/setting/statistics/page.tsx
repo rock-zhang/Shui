@@ -636,10 +636,14 @@ export default function StatisticsPage() {
                         variant="outline"
                         className="h-8 shrink-0"
                         onClick={() => {
-                          trackFunnel("pro_need_signal", {
-                            surface: "stats_lock",
-                            reason: "heatmap_locked",
-                          });
+                          trackFunnel(
+                            "pro_need_signal",
+                            {
+                              surface: "stats_lock",
+                              reason: "heatmap_locked",
+                            },
+                            "pro_need_signal:stats_lock"
+                          );
                           router.push("/setting/pro");
                         }}
                       >

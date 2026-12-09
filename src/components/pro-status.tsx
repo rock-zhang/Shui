@@ -38,6 +38,19 @@ export function ProStatusLine(props: {
   return <ProStatus {...props} />;
 }
 
+/**
+ * 只有非首屏的 `mobile` 变体才拼价格：那时用户已经在看 Pro 引导，
+ * 价格是决策信息。首屏（`inline`）只写「解锁」，避免把账号区变成广告位，
+ * 也避免 Billing 未就绪时首屏文案抖动。
+ */
+function PricedUnlockText() {
+  const { t } = useI18n();
+  const price = useBillingPrice();
+  return (
+    <>{price ? t("pro.status.unlockWithPrice", { price }) : t("pro.status.unlock")}</>
+  );
+}
+
 function ProStatus({
   variant = "desktop",
   onUnlock,
@@ -47,10 +60,6 @@ function ProStatus({
 }) {
   const { t } = useI18n();
   const { entitlement, loading, uncertain, refresh } = useEntitlement();
-  const price = useBillingPrice();
-  const unlockLabel = price
-    ? t("pro.status.unlockWithPrice", { price })
-    : t("pro.status.unlock");
   const isInline = variant === "inline";
 
   // 首帧恒为 free，加载完才刷新。这里不能先按「未解锁」渲染，
@@ -117,7 +126,7 @@ function ProStatus({
           className="h-7 px-2.5 text-xs"
           onClick={onUnlock}
         >
-          {unlockLabel}
+          {t("pro.status.unlock")}
           <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
         </Button>
       </div>
@@ -131,7 +140,7 @@ function ProStatus({
         onClick={onUnlock}
         className="mt-0.5 flex min-h-6 items-center gap-0.5 text-xs font-medium text-primary"
       >
-        {unlockLabel}
+        <PricedUnlockText />
         <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
       </button>
     ) : (

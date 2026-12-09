@@ -14,6 +14,8 @@ import android.util.SizeF
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
+import org.json.JSONObject
+import java.io.File
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -410,6 +412,48 @@ internal object WidgetViews {
                 flags
             )
         )
+    }
+
+    /**
+     * 服务端静默推送的对端今日水量：写进与 Web 层相同的缓存文件，再重绘小组件。
+     *
+     * 手机 App 没打开时 WebView 的 Firestore 监听是断的，桌面记的水只能等用户
+     * 下次打开 App 才出现；服务端推送把「对端水量」直接带过来，这里落盘后
+     * 小组件立即显示合并总量。只改 `today` 字段，不动文件里的其它键。
+     */
+    @Synchronized
+    fun applyRemoteToday(context: Context, dateKey: String, delta: Long): Boolean {
+        if (!Regex("""\d{8}""").matches(dateKey)) return false
+        return try {
+            val file = File(context.dataDir, "cross_device_today_store.json")
+            val root = if (file.exists()) {
+                try {
+                    JSONObject(file.readText())
+                } catch (_: Exception) {
+                    JSONObject()
+                }
+            } else {
+                JSONObject()
+            }
+            // 只累加「尚未被本机同步纳入的增量」：免费房间的 remoteAmount 由 Web
+            // 层按云端真值维护，Pro 房间的本机账本已经合并过对端记录；两种模式
+            // 都靠 pendingAmount 记录这一段，App 下次写缓存时整个 today 会被替换，
+            // 增量自然清零。
+            val today = if (root.optJSONObject("today")?.optString("dateKey") == dateKey) {
+                root.optJSONObject("today")!!
+            } else {
+                JSONObject().put("dateKey", dateKey).put("remoteAmount", 0)
+            }
+            val pending = (today.optLong("pendingAmount", 0) + delta).coerceAtLeast(0)
+            today.put("pendingAmount", pending)
+            root.put("today", today)
+            file.writeText(root.toString())
+            updateAll(context)
+            true
+        } catch (error: Exception) {
+            Log.w(ReminderScheduler.TAG, "跨端水量写缓存失败：${error.message}")
+            false
+        }
     }
 
     /** 记水 Action 由三个变体的按钮共用：落队列 → 音效 → 达标 → 重排 → 刷新。 */

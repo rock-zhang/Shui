@@ -16,8 +16,10 @@ import {
   CATEGORY_MESSAGE_KEYS,
   FEEDBACK_CATEGORIES,
   FEEDBACK_EMAIL,
+  FeedbackCloudUnavailableError,
   loadAppEnvironment,
   MAX_FEEDBACK_LENGTH,
+  submitFeedback,
   type FeedbackCategory,
 } from "@/lib/feedback";
 
@@ -59,12 +61,20 @@ export default function FeedbackPage() {
     }
   };
 
-  const submit = async () => {
-    if (messageInvalid || replyInvalid || submitting) return;
+  const showMailUnavailable = () => {
+    track("feedback_mail_unavailable", { platform: "desktop" });
+    toast.error(t("feedback.mailUnavailable"), {
+      description: t("feedback.mailFallbackHint"),
+      duration: 8000,
+      action: {
+        label: t("feedback.copyEmail"),
+        onClick: () => void copyEmail(),
+      },
+    });
+  };
 
-    setSubmitting(true);
-    track("feedback_submit", { category, locale, platform: "desktop" });
-
+  /** 云端不可用时的兜底：仍然只负责生成邮件草稿，不谎报已发送。 */
+  const sendByEmail = async () => {
     try {
       const environment = await loadAppEnvironment();
       await openUrl(
@@ -77,16 +87,46 @@ export default function FeedbackPage() {
           replyEmail: trimmedReply || undefined,
         })
       );
-      // 只说「草稿已生成」，绝不谎报「提交成功」。
       toast.info(t("feedback.mailOpened"));
     } catch {
-      track("feedback_mail_unavailable", { platform: "desktop" });
-      toast.error(t("feedback.mailUnavailable"), {
-        description: t("feedback.mailFallbackHint"),
+      showMailUnavailable();
+    }
+  };
+
+  const submit = async () => {
+    if (messageInvalid || replyInvalid || submitting) return;
+
+    setSubmitting(true);
+    track("feedback_submit", { category, locale, platform: "desktop" });
+
+    try {
+      const environment = await loadAppEnvironment();
+      await submitFeedback({
+        message: trimmedMessage,
+        category,
+        locale,
+        version,
+        platform: "desktop",
+        environment,
+        replyEmail: trimmedReply || undefined,
+      });
+      track("feedback_sent", { category, locale, platform: "desktop" });
+      setMessage("");
+      setReplyEmail("");
+      toast.success(t("feedback.sent"));
+    } catch (error) {
+      // 没有 Firebase 配置（纯 Web 预览）时保持原来的邮件路径。
+      if (error instanceof FeedbackCloudUnavailableError) {
+        await sendByEmail();
+        return;
+      }
+      track("feedback_send_failed", { category, locale, platform: "desktop" });
+      toast.error(t("feedback.sendFailed"), {
+        description: t("feedback.sendFailedHint"),
         duration: 8000,
         action: {
-          label: t("feedback.copyEmail"),
-          onClick: () => void copyEmail(),
+          label: t("feedback.sendByEmail"),
+          onClick: () => void sendByEmail(),
         },
       });
     } finally {

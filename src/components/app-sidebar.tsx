@@ -120,7 +120,14 @@ export function AppSidebar() {
                       isActive={active}
                       aria-current={active ? "page" : undefined}
                     >
-                      <Link href={item.url} className="relative">
+                      {/* macOS WKWebView 长按链接会进入拖拽，能把 tauri:// 内部地址
+                          拖出去（Finder 里落成 .webloc）。菜单项只做导航，禁止拖拽。 */}
+                      <Link
+                        href={item.url}
+                        className="relative [-webkit-user-drag:none]"
+                        draggable={false}
+                        onDragStart={(event) => event.preventDefault()}
+                      >
                         <item.icon />
                         <span>{t(item.titleKey)}</span>
                         {item.url === "/setting/about/" && showUpdateDot && (

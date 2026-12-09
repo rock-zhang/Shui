@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Download } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { load } from "@tauri-apps/plugin-store";
@@ -16,6 +16,9 @@ import { Button } from "@/components/ui/button";
 import { ProUncertainHint } from "@/components/pro-uncertain";
 import {
   exportDrinkHistoryCsv,
+  getLocalDateKey,
+  getRecentDates,
+  summarizeDrinkDays,
   type DrinkDaySummary,
   type DrinkPatternAnalysis,
   type DrinkTimeBucket,
@@ -27,15 +30,13 @@ import {
   MobileEmpty,
   MobileRow,
   MobileSection,
-  MobileSegmented,
-  MobileStat,
 } from "./ui";
 import { ProIntroSheet } from "./pro-intro-sheet";
 import { cn } from "@/lib/utils";
 import { track, trackFunnel } from "@/lib/analytics";
-import { useI18n, type MessageKey } from "@/lib/i18n";
+import { useI18n, WEEKDAY_SHORT_KEYS, type MessageKey } from "@/lib/i18n";
 import { DRINK_TYPE_LABEL_KEYS } from "@/lib/drink-types";
-import { drinkTypeBarClass, drinkTypeIcon } from "@/components/drink-type-picker";
+import { drinkTypeBarClass } from "@/components/drink-type-picker";
 
 const BUCKET_LABEL_KEYS: Record<DrinkTimeBucket["key"], MessageKey> = {
   overnight: "settings.statistics.bucket.overnight",
@@ -45,6 +46,9 @@ const BUCKET_LABEL_KEYS: Record<DrinkTimeBucket["key"], MessageKey> = {
 };
 
 type Translate = ReturnType<typeof useI18n>["t"];
+
+const RANGE = 30; // 习惯、饮品、提醒统一按近 30 天统计
+const WEEK = 7;
 
 function formatInterval(minutes: number | null, t: Translate) {
   if (minutes === null) return "--";
@@ -62,260 +66,355 @@ function formatInterval(minutes: number | null, t: Translate) {
     : t("settings.statistics.interval.hours", { hours });
 }
 
-/** Horizontally scrollable bars: 30 days no longer compress into 6px columns. */
-function TrendChart({
-  days,
-  goal,
-}: {
-  days: DrinkDaySummary[];
-  goal: number;
-}) {
-  const { t } = useI18n();
-  const chartMax = Math.max(
-    Math.ceil(Math.max(goal, ...days.map((day) => day.total), 1) / 500) * 500,
-    500
+function averageOf(days: DrinkDaySummary[]) {
+  if (days.length === 0) return 0;
+  return Math.round(
+    days.reduce((sum, day) => sum + day.total, 0) / days.length
   );
-  const goalHeight = Math.min((goal / chartMax) * 100, 100);
-  const width = Math.max(days.length * 20, 320);
-  // 横轴按日期倒序：最近的一天在最左边，越往右越早。数据源本身是
-  // 从旧到新的，这里只反转渲染顺序，汇总/分析仍使用原始顺序。
-  const orderedDays = [...days].reverse();
+}
 
+/** 卡片内标题行：标题在左，统计口径用胶囊标注，不再让周期切换按钮出现。 */
+function CardHead({
+  title,
+  chip,
+  action,
+}: {
+  title: string;
+  chip?: string;
+  action?: ReactNode;
+}) {
   return (
-    <div className="mobile-scroll-x -mx-1 overflow-x-auto overflow-y-hidden px-1 pb-2">
-      <div className="relative h-44" style={{ width }}>
-        <div className="absolute inset-x-0 bottom-6 border-b border-border" />
-        <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-border/70" />
-        {goal > 0 && (
-          <div
-            className="pointer-events-none absolute inset-x-0 border-t border-dashed border-emerald-500/80"
-            style={{ bottom: `calc(1.5rem + ${goalHeight * 0.86}%)` }}
-          />
-        )}
-        <div className="absolute inset-x-0 top-0 bottom-6 flex items-end gap-1">
-          {orderedDays.map((day, index) => {
-            const height = Math.min((day.total / chartMax) * 100, 100);
-            const showLabel =
-              orderedDays.length <= 7 ||
-              index % 5 === 0 ||
-              index === orderedDays.length - 1;
-            return (
-              <div
-                key={day.key}
-                className="relative flex h-full min-w-[14px] flex-1 items-end"
-                title={t("mobile.data.trend.tooltip", {
-                  date: `${day.date.getMonth() + 1}/${day.date.getDate()}`,
-                  total: day.total,
-                })}
-              >
-                <div
-                  className={cn(
-                    "w-full rounded-t-sm transition-[height] duration-300",
-                    day.completed ? "bg-emerald-500" : "bg-blue-500"
-                  )}
-                  style={{ height: day.total > 0 ? `${Math.max(height, 2)}%` : 0 }}
-                />
-                {showLabel && (
-                  <span className="absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap text-[10px] text-muted-foreground">
-                    {day.date.getMonth() + 1}/{day.date.getDate()}
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-      <p className="mt-1 text-[11px] text-muted-foreground">
-        {t("mobile.data.trend.note", { max: chartMax })}
-      </p>
+    <div className="flex items-center justify-between gap-3">
+      <h2 className="text-[15px] font-semibold leading-5">{title}</h2>
+      {action ??
+        (chip && (
+          <span className="shrink-0 rounded-full bg-blue-500/10 px-2 py-0.5 text-[11px] font-medium text-blue-600 dark:text-blue-400">
+            {chip}
+          </span>
+        ))}
     </div>
   );
 }
 
-function PatternCards({ analysis }: { analysis: DrinkPatternAnalysis }) {
+/** 最近 7 天的圆环：达标实心、未达标浅色、今天加粗，一眼看出哪天偏弱。 */
+function WeekRings({
+  days,
+  todayKey,
+}: {
+  days: DrinkDaySummary[];
+  todayKey: string;
+}) {
   const { t } = useI18n();
   return (
-    <MobileSection title={t("mobile.data.habit.title")}>
-      <p className="mb-3 text-xs text-muted-foreground">
-        {t("mobile.data.habit.description", { count: analysis.totalEntries })}
-      </p>
-      {analysis.totalEntries === 0 ? (
-        <MobileEmpty
-          title={t("mobile.data.habit.emptyTitle")}
-          description={t("mobile.data.habit.emptyDescription")}
-        />
-      ) : (
-        <div className="space-y-3">
-          {analysis.timeBuckets.map((bucket) => (
-            <div key={bucket.key}>
-              <div className="mb-1 flex items-baseline justify-between gap-2">
-                <span className="text-xs font-medium">
-                  {t(BUCKET_LABEL_KEYS[bucket.key])}
-                  <span className="ml-1 text-[10px] font-normal text-muted-foreground">
-                    {bucket.range}
-                  </span>
-                </span>
-                <span className="whitespace-nowrap text-[11px] text-muted-foreground">
-                  {t("mobile.data.habit.entry", {
-                    amount: bucket.amount,
-                    count: bucket.count,
-                  })}
-                </span>
-              </div>
-              <div className="h-2 overflow-hidden rounded-full bg-muted">
-                <div
-                  className="h-full rounded-full bg-cyan-500 transition-[width] duration-300"
-                  style={{ width: `${bucket.percentage}%` }}
+    <div className="mt-4 grid grid-cols-7 gap-1">
+      {days.map((day) => {
+        const isToday = getLocalDateKey(day.date) === todayKey;
+        const ratio = day.goal > 0 ? Math.min(day.total / day.goal, 1) : 0;
+        const percent = Math.round(ratio * 100);
+        return (
+          <div key={day.key} className="min-w-0 text-center">
+            <span
+              className={cn(
+                "mb-1 block text-[11px] leading-4",
+                isToday
+                  ? "font-medium text-foreground"
+                  : "text-muted-foreground"
+              )}
+            >
+              {isToday
+                ? t("mobile.data.today")
+                : t(WEEKDAY_SHORT_KEYS[day.date.getDay()])}
+            </span>
+            <svg viewBox="0 0 40 40" className="mx-auto h-10 w-10" aria-hidden>
+              <circle
+                cx="20"
+                cy="20"
+                r="16"
+                fill="none"
+                strokeWidth="3"
+                className={
+                  isToday
+                    ? "stroke-blue-200 dark:stroke-blue-800"
+                    : "stroke-slate-200 dark:stroke-slate-700"
+                }
+              />
+              {percent > 0 && (
+                <circle
+                  cx="20"
+                  cy="20"
+                  r="16"
+                  fill="none"
+                  strokeWidth="3.5"
+                  strokeLinecap="round"
+                  pathLength={100}
+                  strokeDasharray={`${percent} 100`}
+                  transform="rotate(-90 20 20)"
+                  className={
+                    isToday
+                      ? "stroke-blue-500"
+                      : day.completed
+                        ? "stroke-blue-600"
+                        : "stroke-blue-300 dark:stroke-blue-700"
+                  }
                 />
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="mt-4 border-t border-border/60 pt-3">
-        <p className="text-xs text-muted-foreground">
-          {t("mobile.data.interval.average")}
-        </p>
-        <p className="mt-1 text-xl font-semibold">
-          {formatInterval(analysis.averageIntervalMinutes, t)}
-        </p>
-        {analysis.intervalCount > 0 && (
-          <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-            {([
-              ["settings.statistics.pattern.interval.shortest", analysis.shortestIntervalMinutes],
-              ["settings.statistics.pattern.interval.median", analysis.medianIntervalMinutes],
-              ["settings.statistics.pattern.interval.longest", analysis.longestIntervalMinutes],
-            ] satisfies Array<readonly [MessageKey, number | null]>).map(([labelKey, value]) => (
-              <div key={labelKey} className="rounded-lg bg-muted/60 py-2">
-                <p className="text-[10px] text-muted-foreground">
-                  {t(labelKey)}
-                </p>
-                <p className="mt-0.5 text-xs font-medium">
-                  {formatInterval(value, t)}
-                </p>
-              </div>
-            ))}
+              )}
+            </svg>
+            <span
+              className={cn(
+                "mt-1 block text-[11px] tabular-nums",
+                day.completed || isToday
+                  ? "font-medium text-foreground"
+                  : "text-muted-foreground"
+              )}
+            >
+              {day.total > 0 ? `${(day.total / 1000).toFixed(1)}L` : "—"}
+            </span>
           </div>
-        )}
-        <p className="mt-2 text-[11px] text-muted-foreground">
-          {t("mobile.data.interval.note", { count: analysis.intervalCount })}
-        </p>
-      </div>
-    </MobileSection>
+        );
+      })}
+    </div>
   );
 }
 
-function TypeBreakdown({ buckets }: { buckets: DrinkTypeBucket[] }) {
-  const { t } = useI18n();
+/** 本周与上周的日均对比：两根细条，比一句话更直观。 */
+function WeekCompare({
+  thisAverage,
+  lastAverage,
+}: {
+  thisAverage: number;
+  lastAverage: number;
+}) {
+  const { t, locale } = useI18n();
+  if (lastAverage <= 0) return null;
+  const max = Math.max(thisAverage, lastAverage, 1);
+  const format = (value: number) => new Intl.NumberFormat(locale).format(value);
+  const change = Math.round(((thisAverage - lastAverage) / lastAverage) * 100);
+  const rows = [
+    { label: t("mobile.data.week.last"), value: lastAverage, current: false },
+    { label: t("mobile.data.week.title"), value: thisAverage, current: true },
+  ];
   return (
-    <MobileSection
-      title={t("mobile.data.type.title")}
-      description={t("mobile.data.type.description")}
-    >
-      {buckets.length === 0 ? (
-        <MobileEmpty
-          title={t("mobile.data.type.emptyTitle")}
-          description={t("mobile.data.type.emptyDescription")}
-        />
+    <div className="mt-4 space-y-2 border-t border-border/60 pt-3">
+      {rows.map((row) => (
+        <div
+          key={row.label}
+          className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-2 text-[12px]"
+        >
+          <span className="text-muted-foreground">{row.label}</span>
+          <span className="h-1.5 overflow-hidden rounded-full bg-muted">
+            <span
+              className={cn(
+                "block h-full rounded-full",
+                row.current
+                  ? "bg-blue-500"
+                  : "bg-blue-200 dark:bg-blue-900"
+              )}
+              style={{ width: `${(row.value / max) * 100}%` }}
+            />
+          </span>
+          <span className="tabular-nums text-muted-foreground">
+            {format(row.value)}
+            {row.current && change !== 0 && (
+              <em
+                className={cn(
+                  "ml-1 font-medium not-italic",
+                  change > 0
+                    ? "text-blue-600 dark:text-blue-400"
+                    : "text-muted-foreground"
+                )}
+              >
+                {change > 0 ? "+" : ""}
+                {change}%
+              </em>
+            )}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function HabitCard({ analysis }: { analysis: DrinkPatternAnalysis }) {
+  const { t, locale } = useI18n();
+  const format = (value: number) => new Intl.NumberFormat(locale).format(value);
+  const best = analysis.timeBuckets.reduce<DrinkTimeBucket | null>(
+    (top, bucket) =>
+      bucket.amount > 0 && (!top || bucket.amount > top.amount) ? bucket : top,
+    null
+  );
+  return (
+    <MobileSection>
+      <CardHead
+        title={t("mobile.data.habit.title")}
+        chip={t("mobile.data.range30")}
+      />
+      {analysis.totalEntries === 0 ? (
+        <div className="mt-3">
+          <MobileEmpty
+            title={t("mobile.data.habit.emptyTitle")}
+            description={t("mobile.data.habit.emptyDescription")}
+          />
+        </div>
       ) : (
-        <div className="space-y-3">
-          {buckets.map((bucket) => {
-            const Icon = drinkTypeIcon(bucket.type);
-            return (
-              <div key={bucket.type}>
-                <div className="mb-1 flex items-baseline justify-between gap-2">
-                  <span className="flex items-center gap-1.5 text-xs font-medium">
-                    <Icon
-                      className="h-3.5 w-3.5 text-muted-foreground"
-                      aria-hidden
-                    />
-                    {t(DRINK_TYPE_LABEL_KEYS[bucket.type])}
-                  </span>
-                  <span className="whitespace-nowrap text-[11px] text-muted-foreground">
-                    {t("mobile.data.type.entry", {
-                      amount: bucket.amount,
-                      count: bucket.count,
-                      percentage: bucket.percentage,
-                    })}
+        <>
+          <div className="mt-4 space-y-3">
+            {analysis.timeBuckets.map((bucket) => (
+              <div key={bucket.key}>
+                <div className="mb-1 flex items-baseline justify-between gap-2 text-[12px]">
+                  <span>{t(BUCKET_LABEL_KEYS[bucket.key])}</span>
+                  <span className="text-muted-foreground tabular-nums">
+                    {format(bucket.amount)} ml
                   </span>
                 </div>
                 <div className="h-2 overflow-hidden rounded-full bg-muted">
                   <div
                     className={cn(
-                      "h-full rounded-full transition-[width] duration-300",
-                      drinkTypeBarClass(bucket.type)
+                      "h-full rounded-full",
+                      bucket.key === best?.key
+                        ? "bg-blue-500"
+                        : "bg-blue-300 dark:bg-blue-800"
                     )}
                     style={{ width: `${bucket.percentage}%` }}
                   />
                 </div>
               </div>
-            );
-          })}
-        </div>
+            ))}
+          </div>
+          <div className="mt-4 flex items-start justify-between gap-3 border-t border-border/60 pt-3">
+            <div>
+              <p className="text-[11px] text-muted-foreground">
+                {t("mobile.data.interval.average")}
+              </p>
+              <p className="mt-0.5 text-[15px] font-semibold">
+                {formatInterval(analysis.averageIntervalMinutes, t)}
+              </p>
+            </div>
+            {best && (
+              <div className="text-right">
+                <p className="text-[11px] text-muted-foreground">
+                  {t("mobile.data.habit.best")}
+                </p>
+                <p className="mt-0.5 text-[15px] font-semibold">
+                  {t(BUCKET_LABEL_KEYS[best.key])}
+                </p>
+              </div>
+            )}
+          </div>
+        </>
       )}
     </MobileSection>
   );
 }
 
-function ReminderStats({
+/** 饮品构成 + 提醒统计并排，两张低密度整卡合并成一张。 */
+function AnalysisCard({
+  buckets,
   reminders,
   error,
 }: {
+  buckets: DrinkTypeBucket[];
   reminders: ReminderSummary;
   error: boolean;
 }) {
   const { t } = useI18n();
-  const rows: Array<[string, string]> = [
-    [
-      t("settings.statistics.reminder.completed"),
-      t("settings.statistics.reminder.count", { count: reminders.completed }),
-    ],
-    [
-      t("settings.statistics.reminder.confirmed"),
-      t("settings.statistics.reminder.count", { count: reminders.confirmed }),
-    ],
-    [
-      t("mobile.data.reminder.skipped"),
-      t("settings.statistics.reminder.count", { count: reminders.skipped }),
-    ],
-    [
-      t("mobile.data.reminder.timedOut"),
-      t("settings.statistics.reminder.count", { count: reminders.timedOut }),
-    ],
-    [
-      t("settings.statistics.reminder.duration"),
-      t("settings.statistics.reminder.durationValue", {
-        minutes: Math.floor(reminders.displaySeconds / 60),
-        seconds: reminders.displaySeconds % 60,
-      }),
-    ],
+  // 饮品类型最多 16 种，半栏里只展示 Top 3，其余合并成一段，避免把卡撑长。
+  const topBuckets = buckets.slice(0, 3);
+  const restPercentage = buckets
+    .slice(3)
+    .reduce((sum, bucket) => sum + bucket.percentage, 0);
+  const reminderRows: Array<[string, number]> = [
+    [t("mobile.data.reminder.done"), reminders.completed],
+    [t("mobile.data.reminder.confirmed"), reminders.confirmed],
+    [t("mobile.data.reminder.skipped"), reminders.skipped],
+    [t("mobile.data.reminder.timedOut"), reminders.timedOut],
   ];
-
   return (
-    <MobileSection
-      title={t("mobile.data.reminder.title")}
-      description={t("mobile.data.reminder.description")}
-    >
-      {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {t("mobile.data.reminder.error")}
-        </p>
-      ) : (
-        <dl className="grid grid-cols-2 gap-3">
-          {rows.map(([label, value]) => (
-            <div key={label} className="rounded-xl bg-muted/50 px-3 py-2">
-              <dt className="text-[11px] text-muted-foreground">{label}</dt>
-              <dd className="mt-1 text-sm font-medium tabular-nums">{value}</dd>
+    <MobileSection>
+      <div className="grid grid-cols-[1.1fr_1fr] gap-4">
+        <div className="min-w-0">
+          <p className="text-[14px] font-medium">
+            {t("mobile.data.type.title")}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            {t("mobile.data.range30")}
+          </p>
+          {buckets.length === 0 ? (
+            <p className="mt-3 text-[12px] leading-5 text-muted-foreground">
+              {t("mobile.data.type.emptyDescription")}
+            </p>
+          ) : (
+            <>
+              <div className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-muted">
+                {topBuckets.map((bucket) => (
+                  <span
+                    key={bucket.type}
+                    className={drinkTypeBarClass(bucket.type)}
+                    style={{ width: `${bucket.percentage}%` }}
+                  />
+                ))}
+                {restPercentage > 0 && (
+                  <span
+                    className="bg-muted-foreground/30"
+                    style={{ width: `${restPercentage}%` }}
+                  />
+                )}
+              </div>
+              <div className="mt-3 space-y-2">
+                {topBuckets.map((bucket) => (
+                  <div
+                    key={bucket.type}
+                    className="flex items-center justify-between gap-2 text-[12px]"
+                  >
+                    <span className="truncate text-muted-foreground">
+                      {t(DRINK_TYPE_LABEL_KEYS[bucket.type])}
+                    </span>
+                    <span className="font-medium tabular-nums">
+                      {bucket.percentage}%
+                    </span>
+                  </div>
+                ))}
+                {restPercentage > 0 && (
+                  <div className="flex items-center justify-between gap-2 text-[12px]">
+                    <span className="truncate text-muted-foreground">
+                      {t(DRINK_TYPE_LABEL_KEYS.other)}
+                    </span>
+                    <span className="font-medium tabular-nums">
+                      {restPercentage}%
+                    </span>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+        <div className="min-w-0 border-l border-border/60 pl-4">
+          <p className="text-[14px] font-medium">
+            {t("mobile.data.reminder.short")}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            {t("mobile.data.range30")}
+          </p>
+          {error ? (
+            <p role="alert" className="mt-3 text-[12px] text-destructive">
+              {t("mobile.data.reminder.error")}
+            </p>
+          ) : (
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {reminderRows.map(([label, value]) => (
+                <div
+                  key={label}
+                  className="rounded-lg bg-muted/60 px-2 py-1.5"
+                >
+                  <p className="text-[10px] text-muted-foreground">{label}</p>
+                  <p className="mt-0.5 text-[13px] font-medium tabular-nums">
+                    {value}
+                  </p>
+                </div>
+              ))}
             </div>
-          ))}
-        </dl>
-      )}
-      {reminders.completed === 0 && !error && (
-        <p className="mt-3 text-xs leading-5 text-muted-foreground">
-          {t("mobile.data.reminder.empty")}
-        </p>
-      )}
+          )}
+        </div>
+      </div>
     </MobileSection>
   );
 }
@@ -323,10 +422,7 @@ function ReminderStats({
 /** 权益还在读取 / 无法确认时的灰格占位，形状与真实热力图一致。 */
 function HeatmapPlaceholder() {
   return (
-    <div
-      aria-hidden
-      className="grid grid-cols-[repeat(26,minmax(0,1fr))] gap-1"
-    >
+    <div aria-hidden className="grid grid-cols-[repeat(26,minmax(0,1fr))] gap-1">
       {Array.from({ length: 52 }, (_, index) => (
         <span
           key={index}
@@ -344,8 +440,6 @@ export function DataTab() {
   const unlockLabel = price
     ? t("pro.status.unlockWithPrice", { price })
     : t("pro.status.unlock");
-  const [periodValue, setPeriodValue] = useState<"7" | "30">("7");
-  const period = periodValue === "7" ? 7 : 30;
   const [proOpen, setProOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportingCsv, setExportingCsv] = useState(false);
@@ -364,17 +458,25 @@ export function DataTab() {
     canHeatmap ? 365 : 30
   );
 
+  // 一次读 30 天：本周圆环、习惯、饮品与提醒都从这一份数据里切片。
   const {
     days,
     analysis,
     reminders,
     reminderError,
-    summary,
     loading,
     error,
     goal,
     streak,
-  } = useDrinkData(period);
+  } = useDrinkData(RANGE);
+  const todayKey = getLocalDateKey(new Date());
+  // 新装或预览环境还没有记录时也要铺出 7 个空圆环，避免「本周」卡塌成一条标题。
+  const weekDays =
+    days.length > 0
+      ? days.slice(-WEEK)
+      : summarizeDrinkDays(getRecentDates(WEEK), [], goal);
+  const weekAverage = averageOf(weekDays);
+  const lastWeekAverage = averageOf(days.slice(-WEEK * 2, -WEEK));
   // 全新安装每天都会写入当天目标；只有从桌面导入的旧格式数字总量才缺少它。
   const hasLegacyData = days.some(
     (day) => day.total > 0 && !day.hasHistoricalGoal
@@ -435,37 +537,6 @@ export function DataTab() {
 
   return (
     <>
-      <MobileSection>
-        <MobileSegmented
-          value={periodValue}
-          options={[
-            { value: "7", label: t("mobile.data.period.7") },
-            { value: "30", label: t("mobile.data.period.30") },
-          ]}
-          onChange={(next) => {
-            if (next !== periodValue) {
-              track("data_period_changed", { from: periodValue, to: next });
-            }
-            setPeriodValue(next);
-          }}
-          label={t("mobile.data.period.label")}
-        />
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <MobileStat label={t("mobile.data.today")} value={loading ? "--" : summary.today} unit="ml" />
-          <MobileStat label={t("mobile.data.average")} value={loading ? "--" : summary.average} unit="ml" />
-          <MobileStat
-            label={t("mobile.data.completed")}
-            value={loading ? "--" : summary.completedDays}
-            unit={t("mobile.data.daysUnit")}
-          />
-          <MobileStat
-            label={t("mobile.data.streak")}
-            value={loading || !streak ? "--" : streak.current}
-            unit={t("mobile.data.daysUnit")}
-          />
-        </div>
-      </MobileSection>
-
       {error ? (
         <MobileSection>
           <p role="alert" className="text-sm text-destructive">
@@ -474,83 +545,120 @@ export function DataTab() {
         </MobileSection>
       ) : (
         <>
-          <MobileSection
-            title={t("mobile.data.trend.title")}
-            description={t("mobile.data.trend.description", { goal: goal || "--" })}
-          >
-            <TrendChart days={days} goal={goal} />
+          <MobileSection>
+            <CardHead
+              title={t("mobile.data.week.title")}
+              action={
+                !loading && streak && streak.current > 0 ? (
+                  <span className="shrink-0 rounded-full bg-blue-500/10 px-2 py-0.5 text-[11px] font-medium text-blue-600 dark:text-blue-400">
+                    {t("mobile.data.week.streak", { days: streak.current })}
+                  </span>
+                ) : undefined
+              }
+            />
+            {loading ? (
+              <div className="mt-4 h-24 animate-pulse rounded-xl bg-muted/40" />
+            ) : (
+              <>
+                <WeekRings days={weekDays} todayKey={todayKey} />
+                <WeekCompare
+                  thisAverage={weekAverage}
+                  lastAverage={lastWeekAverage}
+                />
+              </>
+            )}
           </MobileSection>
-          <PatternCards analysis={analysis} />
-          <TypeBreakdown buckets={analysis.typeBuckets} />
-          <ReminderStats reminders={reminders} error={reminderError} />
+
+          <HabitCard analysis={analysis} />
+          <AnalysisCard
+            buckets={analysis.typeBuckets}
+            reminders={reminders}
+            error={reminderError}
+          />
 
           {/*
             免费版给最近 30 天真实预览，Pro 才展开全年；未解锁时预览下方
             直接给解锁入口。权益还在读时只留灰格形状，避免已购用户冷启动
             时被自己的付费能力拒之门外。
           */}
-          <MobileSection
-            title={t("mobile.data.pro.title")}
-            description={t("mobile.data.pro.desc")}
-          >
-            {entitlementLoading ? (
-              <HeatmapPlaceholder />
-            ) : uncertain ? (
-              <>
+          <MobileSection>
+            <CardHead
+              title={t("mobile.data.pro.title")}
+              action={
+                <span className="shrink-0 rounded-full bg-blue-500/10 px-2 py-0.5 text-[11px] font-medium text-blue-600 dark:text-blue-400">
+                  Pro
+                </span>
+              }
+            />
+            <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
+              {t("mobile.data.pro.desc")}
+            </p>
+            <div className="mt-3">
+              {entitlementLoading ? (
                 <HeatmapPlaceholder />
-                <ProUncertainHint onRetry={refresh} className="mt-3" />
-              </>
-            ) : (
-              <>
-                <StatsPanel
-                  days={yearDays}
-                  goal={yearGoal}
-                  period={canHeatmap ? 365 : 30}
-                  showExport={false}
-                  // 免费版与 Pro 用同一套全年网格铺满屏宽；免费版只是最近 30 天有数据。
-                  fill
-                  // 外层 MobileSection 已提供卡片与「年度热力图」标题，嵌入模式去掉
-                  // StatsPanel 自带的重复标题/描述与外框，避免框套框与文案重复。
-                  embedded
-                />
-                {canHeatmap ? (
-                  canExportCsv && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="mt-3 h-8"
-                      disabled={exportingCsv}
-                      onClick={() => void handleExportCsv()}
-                    >
-                      <Download
-                        className="mr-1 h-3.5 w-3.5"
-                        aria-hidden
-                      />
-                      {t("settings.statistics.export")}
-                    </Button>
-                  )
-                ) : (
-                  <>
-                    <p className="mt-3 text-xs leading-5 text-muted-foreground">
-                      {t("mobile.data.pro.locked")}
-                    </p>
-                    <Button
-                      size="sm"
-                      className="mt-2 h-8"
-                      onClick={() => {
-                        trackFunnel("pro_need_signal", {
-                          surface: "stats_lock",
-                          reason: "heatmap_locked",
-                        });
-                        setProOpen(true);
-                      }}
-                    >
-                      {unlockLabel}
-                    </Button>
-                  </>
-                )}
-              </>
-            )}
+              ) : uncertain ? (
+                <>
+                  <HeatmapPlaceholder />
+                  <ProUncertainHint onRetry={refresh} className="mt-3" />
+                </>
+              ) : yearDays.length === 0 ? (
+                // 预览环境或读取失败时仍保留网格形状，避免卡片突然只剩标题。
+                <HeatmapPlaceholder />
+              ) : (
+                <>
+                  <StatsPanel
+                    days={yearDays}
+                    goal={yearGoal}
+                    period={canHeatmap ? 365 : 30}
+                    showExport={false}
+                    // 外层「本周」卡已经给出达标与连续统计，热力图只保留网格。
+                    showSummary={false}
+                    // 免费版与 Pro 用同一套全年网格铺满屏宽；免费版只是最近 30 天有数据。
+                    fill
+                    // 外层 MobileSection 已提供卡片与「年度热力图」标题，嵌入模式去掉
+                    // StatsPanel 自带的重复标题/描述与外框，避免框套框与文案重复。
+                    embedded
+                  />
+                  {canHeatmap ? (
+                    canExportCsv && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="mt-3 h-8"
+                        disabled={exportingCsv}
+                        onClick={() => void handleExportCsv()}
+                      >
+                        <Download className="mr-1 h-3.5 w-3.5" aria-hidden />
+                        {t("settings.statistics.export")}
+                      </Button>
+                    )
+                  ) : (
+                    <div className="mt-3 flex items-center justify-between gap-3">
+                      <p className="text-[12px] leading-5 text-muted-foreground">
+                        {t("mobile.data.pro.locked")}
+                      </p>
+                      <Button
+                        size="sm"
+                        className="h-8 shrink-0"
+                        onClick={() => {
+                          trackFunnel(
+                            "pro_need_signal",
+                            {
+                              surface: "stats_lock",
+                              reason: "heatmap_locked",
+                            },
+                            "pro_need_signal:stats_lock"
+                          );
+                          setProOpen(true);
+                        }}
+                      >
+                        {unlockLabel}
+                      </Button>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           </MobileSection>
 
           <MobileSection>

@@ -45,12 +45,20 @@ interface EntitlementSnapshot {
   entitlement: Entitlement;
   loading: boolean;
   uncertain: boolean;
+  /**
+   * 是否拿到过一次真实权益（本机缓存 / 服务端 / 订阅回填都算）。
+   *
+   * 身份切换或重新校验时 `loading` 会再次变 true，但此时快照里是上一份
+   * 真实结果；已经 resolved 的调用方应该继续渲染旧快照，而不是整块消失。
+   */
+  resolved: boolean;
 }
 
 const INITIAL: EntitlementSnapshot = {
   entitlement: freeEntitlement(),
   loading: true,
   uncertain: false,
+  resolved: false,
 };
 
 let snapshot: EntitlementSnapshot = INITIAL;
@@ -95,9 +103,12 @@ function startStore(): void {
     void proModule
       .getEntitlement()
       .then((next) => {
-        if (active) publish({ entitlement: next, uncertain: false });
+        if (active) {
+          publish({ entitlement: next, uncertain: false, resolved: true });
+        }
       })
       .catch(() => {
+        // 读不到不算「已确认」，保持 resolved=false，下次挂载仍先占位。
         if (active) publish({ entitlement: freeEntitlement() });
       })
       .finally(() => {
@@ -112,7 +123,7 @@ function startStore(): void {
     // 订阅常常比首读更快（本地缓存直接回填），拿到就解除占位，
     // 不必等满 8 秒超时。
     clearPendingTimeout();
-    publish({ entitlement: next, uncertain: false, loading: false });
+    publish({ entitlement: next, uncertain: false, loading: false, resolved: true });
   });
 
   // 登录 / 退出 / 换号（含匿名绑定 Google，uid 不变）后重新解析，
@@ -123,6 +134,9 @@ function startStore(): void {
     const next = identityKey(identity);
     if (next === lastIdentity) return;
     lastIdentity = next;
+    // 权益是按身份算的：换号后旧结果不再可信，先退回占位，别把上一个账号
+    // 的「免费 / 已购」当成当前账号展示。
+    publish({ resolved: false });
     resolve();
   });
 
@@ -151,7 +165,7 @@ const getSnapshot = () => snapshot;
 const getServerSnapshot = () => INITIAL;
 
 export function useEntitlement() {
-  const { entitlement, loading, uncertain } = useSyncExternalStore(
+  const { entitlement, loading, uncertain, resolved } = useSyncExternalStore(
     subscribe,
     getSnapshot,
     getServerSnapshot
@@ -169,5 +183,5 @@ export function useEntitlement() {
     [entitlement]
   );
 
-  return { entitlement, loading, uncertain, refresh, hasFeature: allowed };
+  return { entitlement, loading, uncertain, resolved, refresh, hasFeature: allowed };
 }

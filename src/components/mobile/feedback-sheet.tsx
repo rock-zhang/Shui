@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -27,8 +28,10 @@ import {
   CATEGORY_MESSAGE_KEYS,
   FEEDBACK_CATEGORIES,
   FEEDBACK_EMAIL,
+  FeedbackCloudUnavailableError,
   loadAppEnvironment,
   MAX_FEEDBACK_LENGTH,
+  submitFeedback,
   type FeedbackCategory,
 } from "@/lib/feedback";
 import { MobileSection } from "./ui";
@@ -102,12 +105,16 @@ export function FeedbackSheet({
     }
   };
 
-  const submit = async () => {
-    if (messageInvalid || replyInvalid || submitting) return;
+  const showMailUnavailable = () => {
+    track("feedback_mail_unavailable");
+    toast.error(t("feedback.mailUnavailable"), {
+      description: t("feedback.mailFallbackHint"),
+      action: { label: t("feedback.copyEmail"), onClick: () => void copyEmail() },
+    });
+  };
 
-    setSubmitting(true);
-    track("feedback_submit", { category, locale });
-
+  /** 云端不可用时的兜底：仍然只负责生成邮件草稿，不谎报已发送。 */
+  const sendByEmail = async () => {
     try {
       const environment = await loadAppEnvironment();
       await openUrl(
@@ -120,21 +127,51 @@ export function FeedbackSheet({
           replyEmail: trimmedReply || undefined,
         })
       );
-      // 只说「草稿已生成」，绝不谎报「提交成功」——邮件是否发出由用户决定。
       toast.info(t("feedback.mailOpened"));
     } catch {
-      // 拉不起邮件 App：给出可自救的兜底，不假装成功。
-      track("feedback_mail_unavailable");
-      toast.error(t("feedback.mailUnavailable"), {
-        description: t("feedback.mailFallbackHint"),
-        action: { label: t("feedback.copyEmail"), onClick: () => void copyEmail() },
+      showMailUnavailable();
+    }
+  };
+
+  const submit = async () => {
+    if (messageInvalid || replyInvalid || submitting) return;
+
+    setSubmitting(true);
+    track("feedback_submit", { category, locale });
+
+    try {
+      const environment = await loadAppEnvironment();
+      await submitFeedback({
+        message: trimmedMessage,
+        category,
+        locale,
+        version,
+        platform: isIOS ? "ios" : "android",
+        environment,
+        replyEmail: trimmedReply || undefined,
+      });
+      track("feedback_sent", { category, locale });
+      setMessage("");
+      setReplyEmail("");
+      toast.success(t("feedback.sent"));
+      onClose();
+    } catch (error) {
+      // 没有 Firebase 配置时保持原来的邮件路径。
+      if (error instanceof FeedbackCloudUnavailableError) {
+        await sendByEmail();
+        return;
+      }
+      track("feedback_send_failed", { category, locale });
+      toast.error(t("feedback.sendFailed"), {
+        description: t("feedback.sendFailedHint"),
+        action: { label: t("feedback.sendByEmail"), onClick: () => void sendByEmail() },
       });
     } finally {
       setSubmitting(false);
     }
   };
 
-  return (
+  const sheet = (
     <div
       ref={sheetRef}
       tabIndex={-1}
@@ -292,4 +329,12 @@ export function FeedbackSheet({
       </div>
     </div>
   );
+
+  // 必须挂到 body：反馈页由 mobile-app 根节点渲染，而根节点是 overflow-hidden
+  // 的容器。Android WebView 会把这种容器里的 fixed 子层和父级裁剪合并，
+  // 推入的 transform 过渡被吞掉，表现成「直接硬切」；设置子页与 Pro 介绍页
+  // 同属全屏推入页，也统一挂到 body。
+  return typeof document === "undefined"
+    ? sheet
+    : createPortal(sheet, document.body);
 }

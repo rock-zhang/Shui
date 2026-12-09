@@ -25,14 +25,24 @@ import {
 } from "firebase/firestore";
 import { listen } from "@tauri-apps/api/event";
 import { adoptDeviceId, ensureDeviceId } from "@/lib/device-id";
-import { refreshNativeWidget } from "@/lib/mobile";
+import {
+  DEFAULT_ALERT,
+  normalizeQuickAmounts,
+  readConfig,
+  refreshNativeWidget,
+  registerPushToken,
+  type AlertConfig,
+} from "@/lib/mobile";
 import {
   cloudAuth,
   cloudFirestore,
   ensureCloudUid,
+  watchCloudIdentity,
 } from "@/lib/firebase/identity";
+import { rebindRoomSeat } from "@/lib/firebase/seat-migration";
 import { isCrossDeviceConfigured } from "./firebase-config";
 import { readPersistedRoom, writePersistedRoom } from "./pairing";
+import { notifyPeerToday } from "./peer-notify";
 import { clearRelayKey, deleteRelayKeyDoc, ensureRelayKey } from "./relay-key";
 import {
   getCrossDeviceState,
@@ -105,6 +115,14 @@ class CrossDeviceSession {
   private room: CrossDeviceRoom | null = null;
   private remoteDay: CrossDeviceRemoteDay | null = null;
   private presence = new Map<string, PresenceSnapshot>();
+  /**
+   * 本机手机端的推送 token。桌面端与拿不到 token 的设备保持 null。
+   *
+   * 免费同步也上报：App 没运行时，桌面记的水只能靠服务端静默推送补进
+   * 手机桌面小组件。免费房间没有 pushSlots，服务端不会据此发提醒。
+   */
+  private pushToken: string | null = null;
+  private pushPlatform = "";
   private unsubs: Unsubscribe[] = [];
   private unsubToday: Unsubscribe | null = null;
   private todayKeyValue = "";
@@ -117,6 +135,11 @@ class CrossDeviceSession {
   private restoring = false;
   /** 定时补读今日文档的去重标记。 */
   private refreshingToday = false;
+  /** 账号切换后的席位换绑：鉴权变化与权限错误可能同时触发，只跑一次。 */
+  private rebindingSeat: Promise<CrossDeviceRoom | null> | null = null;
+  /** 权限错误恢复中的去重标记，避免多个监听同时走清理流程。 */
+  private recovering = false;
+  private identityUnsub: (() => void) | null = null;
 
   nowMs(): number {
     return Date.now();
@@ -140,6 +163,72 @@ class CrossDeviceSession {
     return true;
   }
 
+  /**
+   * 跟随登录状态：登录 / 退出账号会更换 uid，本机席位要跟着换绑过去，
+   * 否则规则会拒绝新账号读取，界面把「还在配对」误判成「这台设备被移出」。
+   */
+  private watchIdentity(): void {
+    if (this.identityUnsub) return;
+    this.identityUnsub = watchCloudIdentity((identity) => {
+      // 退出账号会先短暂没有身份，紧接着换成新的匿名 uid：这期间保留旧值，
+      // 等新身份落地后再换绑。本层没在管理房间（已交给 Pro 层）时不插手。
+      const next = identity?.uid ?? "";
+      if (!next || next === this.uid) return;
+      this.uid = next;
+      if (!this.room) return;
+      void this.rebindSeat().then((room) => {
+        if (!room) return;
+        this.stop();
+        void this.attach(room);
+      });
+    });
+  }
+
+  /** 把本机席位从旧账号换绑到当前账号；null 表示不需要或换绑失败。 */
+  private rebindSeat(source?: CrossDeviceRoom | null): Promise<CrossDeviceRoom | null> {
+    if (!this.rebindingSeat) {
+      this.rebindingSeat = this.rebindSeatOnce(source).finally(() => {
+        this.rebindingSeat = null;
+      });
+    }
+    return this.rebindingSeat;
+  }
+
+  private async rebindSeatOnce(source?: CrossDeviceRoom | null): Promise<CrossDeviceRoom | null> {
+    // 鉴权监听可能还没回调完，直接以 SDK 当前的登录身份为准。
+    const uid = cloudAuth()?.currentUser?.uid ?? this.uid;
+    if (!uid) return null;
+    if (uid !== this.uid) this.uid = uid;
+    const room = source ?? this.room ?? (await readPersistedRoom());
+    if (!room || !this.db) return null;
+    const owner = room.owners[this.deviceId];
+    if (!owner || owner === uid) return null;
+    try {
+      const result = await rebindRoomSeat(this.db, room, this.deviceId, uid);
+      if (!result) return null;
+      const patched: CrossDeviceRoom = {
+        ...room,
+        members: result.members,
+        owners: result.owners,
+      };
+      console.info("[cd] 席位已换绑到当前账号", {
+        roomId: patched.roomId,
+        deviceId: this.deviceId,
+      });
+      this.room = patched;
+      await writePersistedRoom(patched);
+      return patched;
+    } catch (error) {
+      // 规则未部署 / 离线 / 房间已删除：保持原状，交给恢复流程判定。
+      console.warn("[cd] 席位换绑失败", {
+        roomId: room.roomId,
+        deviceId: this.deviceId,
+        error: String(error),
+      });
+      return null;
+    }
+  }
+
   private async init(): Promise<void> {
     if (!isCrossDeviceConfigured()) throw new Error("NOT_CONFIGURED");
     if (this.db && this.uid) return;
@@ -154,6 +243,7 @@ class CrossDeviceSession {
         if (!auth?.currentUser || !db) throw new Error("NOT_CONFIGURED");
         this.uid = auth.currentUser.uid;
         this.db = db;
+        this.watchIdentity();
       })().finally(() => {
         this.initPromise = null;
       });
@@ -167,7 +257,7 @@ class CrossDeviceSession {
     if (this.restoring || (this.room && this.unsubs.length)) return;
     this.restoring = true;
     try {
-      const stored = await readPersistedRoom();
+      let stored = await readPersistedRoom();
       if (!stored) return;
       setCrossDeviceState({ status: "offline", room: stored });
       try {
@@ -176,6 +266,13 @@ class CrossDeviceSession {
         setCrossDeviceState({ status: "offline", error: errorCode(error) });
         return;
       }
+      // 落盘房间的归属账号与当前登录账号不一致：匿名配对后又登录（或退出）
+      // 换了 uid。先换绑再读云端，否则读取会被规则拒绝，被误判成「被移出」。
+      const persistedOwner = stored.owners[this.deviceId];
+      if (persistedOwner && persistedOwner !== this.uid) {
+        const rebound = await this.rebindSeat(stored);
+        if (rebound) stored = rebound;
+      }
 
       const roomRef = doc(this.db!, "rooms", stored.roomId);
       let snapshot: DocumentSnapshot | null = null;
@@ -183,6 +280,7 @@ class CrossDeviceSession {
         snapshot = await getDocFromServer(roomRef);
       } catch (error) {
         if (errorCode(error) === "PERMISSION") {
+          // 换绑失败才会走到这里（真的被移除 / 规则未部署）：按原逻辑清残影。
           await this.forget();
           return;
         }
@@ -198,8 +296,17 @@ class CrossDeviceSession {
       const room = this.asRoom(stored.roomId, snapshot.data());
       // 席位归属表里没有本机 = 这台设备已被移除；但 deviceId 丢失（清缓存、
       // 换 WebView origin）也会落到这里，先用席位自愈再决定是否清残影。
-      if (!room || (!this.ownsSeat(room) && !(await this.adoptSeat(room)))) {
+      if (!room) {
         await this.forget();
+        return;
+      }
+      if (!this.ownsSeat(room) && !(await this.adoptSeat(room))) {
+        const rebound = await this.rebindSeat(room);
+        if (!rebound) {
+          await this.forget();
+          return;
+        }
+        await this.attach(rebound);
         return;
       }
       await this.attach(room);
@@ -466,6 +573,9 @@ class CrossDeviceSession {
     this.listenPresence();
     this.listenToday();
     await this.writePresence();
+    // 手机端先补一次推送注册：presence 里没有 token，Worker 就没法把
+    // 桌面记的水静默推过来。拿不到 token 时保持原样，不影响同步本身。
+    if (this.role === "mobile" && !this.pushToken) void this.preparePush();
     // 通知栏记水走原生 + Worker，不经过 WebView：这里保证本机密钥指纹已上报。
     // 失败不影响会话本身，pending 回灌链路照常工作。
     void ensureRelayKey(this.db!, room.roomId, this.deviceId);
@@ -490,6 +600,13 @@ class CrossDeviceSession {
           if (!next) return;
           // 判定看席位归属表：同一账号的另一台设备还在时 members 仍含本账号。
           if (!this.ownsSeat(next) && !(await this.adoptSeat(next))) {
+            // 账号切换（登录 / 退出）后旧 uid 对不上新身份：先换绑再继续。
+            const rebound = await this.rebindSeat(next);
+            if (rebound) {
+              this.stop();
+              await this.attach(rebound);
+              return;
+            }
             void this.forget().then(() => {
               setCrossDeviceState({ error: "REMOVED" });
             });
@@ -653,20 +770,44 @@ class CrossDeviceSession {
     }, 600);
   }
 
+  /** 获取并缓存推送 token；成功后立刻重写 presence，让 Worker 能看到。 */
+  private async preparePush(): Promise<void> {
+    if (this.role !== "mobile") return;
+    try {
+      const alert = await readConfig<AlertConfig>("alert", DEFAULT_ALERT);
+      const registration = await registerPushToken(
+        Array.from(new Set(normalizeQuickAmounts(alert.quickAmounts)))
+      );
+      if (!registration) return;
+      this.pushToken = registration.token;
+      this.pushPlatform = registration.platform.includes("ios") ? "ios" : "android";
+      await this.writePresence();
+    } catch {
+      // 没配置推送 / 无 Play 服务：保持 null，等下次 attach 再试。
+    }
+  }
+
   private async writePresence(): Promise<void> {
     const room = this.room;
     if (!room || !this.db || !this.uid) return;
     try {
+      const payload: Record<string, unknown> = {
+        role: this.role,
+        platform: detectPlatformLabel(),
+        available: true,
+        reason: "active",
+        lastSeen: serverTimestamp(),
+        writerUid: this.uid,
+      };
+      // 免费房间也要上报推送能力：App 没运行时，桌面记的水靠它补进小组件。
+      if (this.role === "mobile" && this.pushToken) {
+        payload.pushCapable = true;
+        payload.pushToken = this.pushToken;
+        payload.pushPlatform = this.pushPlatform;
+      }
       await setDoc(
         doc(this.db, "rooms", room.roomId, "presence", this.deviceId),
-        {
-          role: this.role,
-          platform: detectPlatformLabel(),
-          available: true,
-          reason: "active",
-          lastSeen: serverTimestamp(),
-          writerUid: this.uid,
-        }
+        payload
       );
     } catch (error) {
       this.handleListenerError(error);
@@ -741,6 +882,19 @@ class CrossDeviceSession {
         entries: merged.size,
         elapsed: Date.now() - startedAt,
       });
+      // 桌面记水后手机端 App 往往不在运行：让服务端推一条静默消息，
+      // 手机原生据此刷新桌面小组件，不必等用户打开 App 才看到合并总量。
+      if (this.role === "desktop") {
+        const localAmount =
+          local.legacyTotal +
+          local.entries.reduce((sum, entry) => sum + entry.amount, 0);
+        void notifyPeerToday({
+          roomId: room.roomId,
+          deviceId: this.deviceId,
+          dateKey: key,
+          total: localAmount,
+        });
+      }
       await this.recompute();
     } catch (error) {
       console.warn("[cd] 上传失败", {
@@ -932,15 +1086,48 @@ class CrossDeviceSession {
         : "";
     console.warn("[cd] 同步监听错误", { code, error: String(error) });
     if (code === "permission-denied") {
-      void this.forget().then(() => {
-        setCrossDeviceState({ error: "REMOVED" });
-      });
+      void this.recoverAccess();
       return;
     }
     setCrossDeviceState({
       status: this.room ? "offline" : "disabled",
       error: errorCode(error),
     });
+  }
+
+  /**
+   * 权限被拒后的恢复：账号切换会先尝试换绑；换绑成功后旧监听补报的
+   * permission-denied 也要能识别出来，不能把「还在配对」误判成「被移除」。
+   */
+  private async recoverAccess(): Promise<void> {
+    if (this.recovering) return;
+    this.recovering = true;
+    try {
+      const rebound = await this.rebindSeat();
+      if (rebound) {
+        this.stop();
+        await this.attach(rebound);
+        return;
+      }
+      const room = this.room;
+      if (room && this.db) {
+        // 换绑刚成功时旧监听会补一次拒绝：能读回房间且席位还是自己的，
+        // 说明只是旧监听错了，重挂即可。
+        const snapshot = await getDocFromServer(
+          doc(this.db, "rooms", room.roomId)
+        ).catch(() => null);
+        const fresh = snapshot?.exists() ? this.asRoom(room.roomId, snapshot.data()) : null;
+        if (fresh && fresh.owners[this.deviceId] === this.uid) {
+          this.stop();
+          await this.attach(fresh);
+          return;
+        }
+      }
+      await this.forget();
+      setCrossDeviceState({ error: "REMOVED" });
+    } finally {
+      this.recovering = false;
+    }
   }
 
   private clearTimers(): void {

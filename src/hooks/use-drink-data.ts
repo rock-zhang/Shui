@@ -47,7 +47,7 @@ const EMPTY: Snapshot = {
 };
 
 /** Fake but internally consistent data for the `?demo=1` desktop preview. */
-function buildDemoSnapshot(period: 7 | 30): Snapshot {
+function buildDemoSnapshot(period: number): Snapshot {
   const goal = 1500;
   const dates = getRecentDates(period);
   const totals = [1200, 1650, 900, 1800, 1400, 1550, 2100, 1350, 1700, 1100];
@@ -111,7 +111,7 @@ function buildDemoSnapshot(period: 7 | 30): Snapshot {
  * One read path shared by the Today and Data tabs. All aggregation still comes
  * from src/lib, so desktop and mobile can never disagree about the numbers.
  */
-export function useDrinkData(period: 7 | 30 = 7) {
+export function useDrinkData(period: number = 7) {
   const [revision, setRevision] = useState(0);
   const [snapshot, setSnapshot] = useState<Snapshot>(EMPTY);
   const [loading, setLoading] = useState(true);

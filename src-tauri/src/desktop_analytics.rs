@@ -19,8 +19,9 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -34,12 +35,24 @@ const COLLECT_URL: &str = "https://www.google-analytics.com/mp/collect";
 const MAX_PARAMS: usize = 25;
 const MAX_STRING: usize = 100;
 const MAX_CHANNEL: usize = 32;
+/// GA4 Measurement Protocol 单次请求最多 25 条事件。
+const MAX_BATCH: usize = 25;
+/// 离线队列上限：超过就丢最旧的，避免状态文件无限膨胀。
+const MAX_PENDING: usize = 200;
 
 /// 上报里区分端的维度值。不能叫 `platform`：GA4 自带同名维度会覆盖自定义值。
 #[cfg(desktop)]
 const PLATFORM: &str = "desktop";
 #[cfg(target_os = "ios")]
 const PLATFORM: &str = "ios";
+
+/// 一条待上报的事件。落盘后即便弱网 / 断网也不会丢，下次启动继续补发。
+#[derive(Clone, Serialize, Deserialize)]
+struct PendingEvent {
+    id: u64,
+    name: String,
+    params: Value,
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -53,6 +66,9 @@ struct State {
     guide_status: String,
     install_channel: Option<String>,
     counters: BTreeMap<String, i64>,
+    /// 离线队列：上报失败的事件留在这里，按批重试。
+    pending: Vec<PendingEvent>,
+    next_event_id: u64,
 }
 
 impl Default for State {
@@ -67,6 +83,8 @@ impl Default for State {
             guide_status: "not_shown".to_string(),
             install_channel: None,
             counters: BTreeMap::new(),
+            pending: Vec::new(),
+            next_event_id: 0,
         }
     }
 }
@@ -357,6 +375,18 @@ fn user_properties(state: &State) -> Value {
         json!({ "value": PLATFORM }),
     );
     map.insert(
+        "active_days".to_string(),
+        json!({ "value": state.active_days.to_string() }),
+    );
+    // 安装天数作为用户属性常驻：漏斗按「用了多久才买」分组时，不必只依赖
+    // app_open 那一条事件带的值。
+    if let Some(first) = &state.first_open_date {
+        map.insert(
+            "install_days".to_string(),
+            json!({ "value": days_between(first, &today()).to_string() }),
+        );
+    }
+    map.insert(
         "app_env".to_string(),
         json!({ "value": if cfg!(debug_assertions) { "debug" } else { "release" } }),
     );
@@ -373,6 +403,31 @@ fn user_properties(state: &State) -> Value {
     Value::Object(map)
 }
 
+/// 距离上一条事件过去了多久（毫秒）。
+///
+/// GA4 会把每条事件的 `engagement_time_msec` 累加进会话参与度。以前固定写
+/// 100ms，等于把所有人的会话时长都压成同一个假值，`user_engagement` /
+/// 平均会话时长全部失真。这里按「距上一条事件的间隔」上报，更接近真实。
+fn engagement_time_msec() -> u64 {
+    static LAST_EVENT_AT: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+    let now = Instant::now();
+    let lock = LAST_EVENT_AT.get_or_init(|| Mutex::new(None));
+    let mut last = lock
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let millis = match *last {
+        // 首个事件没有参照点：给一个保守值，避免 0 被 GA4 忽略。
+        None => 1_000,
+        // 上限 30 分钟，防止长时间挂机后一条事件把参与度撑爆。
+        Some(prev) => now
+            .duration_since(prev)
+            .as_millis()
+            .min(30 * 60 * 1000) as u64,
+    };
+    *last = Some(now);
+    millis.max(1)
+}
+
 fn base_params() -> Map<String, Value> {
     let mut params = Map::new();
     params.insert("app_platform".to_string(), json!(PLATFORM));
@@ -383,18 +438,68 @@ fn base_params() -> Map<String, Value> {
     params.insert("app_version".to_string(), json!(env!("CARGO_PKG_VERSION")));
     params.insert("os".to_string(), json!(std::env::consts::OS));
     params.insert("session_id".to_string(), json!(session_id()));
-    params.insert("engagement_time_msec".to_string(), json!(100));
+    params.insert("engagement_time_msec".to_string(), json!(engagement_time_msec()));
     if cfg!(debug_assertions) {
         params.insert("debug_mode".to_string(), json!(1));
     }
     params
 }
 
-fn send(config: &'static Ga4Config, payload: Value) {
+/// 把事件放进离线队列。超过上限时丢最旧的，保证状态文件不无限增长。
+fn enqueue(state: &mut State, name: String, params: Value) {
+    let id = state.next_event_id;
+    state.next_event_id = state.next_event_id.wrapping_add(1);
+    state.pending.push(PendingEvent { id, name, params });
+    if state.pending.len() > MAX_PENDING {
+        let excess = state.pending.len() - MAX_PENDING;
+        state.pending.drain(0..excess);
+    }
+}
+
+/// 批量冲队列：单次最多 25 条，成功后才从队列移除；失败保留，下次事件再试。
+///
+/// 以前是一条事件一个 HTTP 请求、失败只打日志，弱网或离线时数据直接丢。
+/// 现在改成「落盘队列 + 批量发送 + 失败保留」，离线期间的事件会在恢复网络
+/// 或下次启动后补发。
+fn flush(app: &AppHandle) {
+    static FLUSHING: OnceLock<AtomicBool> = OnceLock::new();
+    let flushing = FLUSHING.get_or_init(|| AtomicBool::new(false));
+    if flushing.swap(true, Ordering::SeqCst) {
+        return;
+    }
+
+    let Some(config) = config() else {
+        flushing.store(false, Ordering::SeqCst);
+        return;
+    };
+
+    let (client_id, properties, batch) = {
+        let state = state(app);
+        if state.pending.is_empty() {
+            flushing.store(false, Ordering::SeqCst);
+            return;
+        }
+        let take = state.pending.len().min(MAX_BATCH);
+        let batch: Vec<PendingEvent> = state.pending[..take].to_vec();
+        (state.client_id.clone(), user_properties(&state), batch)
+    };
+
+    let ids: Vec<u64> = batch.iter().map(|event| event.id).collect();
+    let events: Vec<Value> = batch
+        .iter()
+        .map(|event| json!({ "name": event.name, "params": event.params }))
+        .collect();
+    let payload = json!({
+        "client_id": client_id,
+        "user_properties": properties,
+        "events": events,
+    });
     let url = format!(
         "{}?measurement_id={}&api_secret={}",
         COLLECT_URL, config.measurement_id, config.api_secret
     );
+    let handle = app.clone();
+
     tauri::async_runtime::spawn(async move {
         let client = match reqwest::Client::builder()
             .timeout(Duration::from_secs(8))
@@ -403,11 +508,27 @@ fn send(config: &'static Ga4Config, payload: Value) {
             Ok(client) => client,
             Err(error) => {
                 eprintln!("[analytics] 创建 HTTP 客户端失败: {error}");
+                flushing.store(false, Ordering::SeqCst);
                 return;
             }
         };
-        if let Err(error) = client.post(url).json(&payload).send().await {
-            eprintln!("[analytics] 上报失败: {error}");
+        let delivered = match client.post(&url).json(&payload).send().await {
+            Ok(response) => response.status().is_success(),
+            Err(error) => {
+                // 保留队列，等下一次事件或下次启动重试。
+                eprintln!("[analytics] 上报失败，队列保留待重试: {error}");
+                false
+            }
+        };
+        if delivered {
+            let mut state = state(&handle);
+            state.pending.retain(|event| !ids.contains(&event.id));
+            persist(&handle, &state);
+        }
+        flushing.store(false, Ordering::SeqCst);
+        // 还有积压（例如离线恢复后一次补发）就继续下一批。
+        if delivered {
+            flush(&handle);
         }
     });
 }
@@ -458,9 +579,8 @@ pub fn log_event(app: &AppHandle, name: &str, params: Value) {
     }
     apply_side_effects(&mut state, &safe_name, &incoming);
     let install_channel = ensure_install_channel(app, &mut state);
+    #[cfg(target_os = "ios")]
     let properties = user_properties(&state);
-    let client_id = state.client_id.clone();
-    persist(app, &state);
 
     let mut event_params = base_params();
     event_params.insert("install_channel".to_string(), json!(install_channel));
@@ -488,19 +608,18 @@ pub fn log_event(app: &AppHandle, name: &str, params: Value) {
     if native_transport
         && crate::mobile::firebase_log_event(app, &safe_name, &event_params_value, &properties)
     {
+        persist(app, &state);
         return;
     }
 
-    if let Some(config) = mp_config {
-        let payload = json!({
-            "client_id": client_id,
-            "user_properties": properties,
-            "events": [{
-                "name": safe_name,
-                "params": event_params_value
-            }]
-        });
-        send(config, payload);
+    if mp_config.is_some() {
+        // 先落盘进离线队列，再异步批量发送：发送失败也不会丢事件。
+        enqueue(&mut state, safe_name, event_params_value);
+        persist(app, &state);
+        drop(state);
+        flush(app);
+    } else {
+        persist(app, &state);
     }
 }
 

@@ -115,6 +115,18 @@ export async function ensureRelayKey(
   return stored.key;
 }
 
+/**
+ * 读取本机已落盘的设备级密钥（只读本地，不发网络请求）。
+ *
+ * 给「桌面记水后通知对端刷新小组件」用：Worker 用它鉴权，确认这条通知
+ * 确实来自房间内的一台设备。没有密钥时返回空串，调用方直接跳过。
+ */
+export async function readRelayKey(roomId: string): Promise<string> {
+  if (!roomId) return "";
+  const stored = await readStored(roomId);
+  return stored?.key ?? "";
+}
+
 /** 解绑 / 换房间时清掉本机密钥，避免旧房间的指纹继续可用。 */
 export async function clearRelayKey(): Promise<void> {
   memory = null;

@@ -1,6 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { detectPlatform } from "./mobile";
 import { EDITION, type ProChannel } from "./edition";
+import {
+  KNOWN_EVENT_NAMES,
+  type AnalyticsEventName,
+} from "./analytics/events";
+
+export type { AnalyticsEventName } from "./analytics/events";
 
 /**
  * Firebase 埋点的 JS 封装。
@@ -64,20 +70,32 @@ function withBuildContext(params: AnalyticsParams): AnalyticsParams {
   return { app_build: APP_BUILD, pro_status: proStatus, ...params };
 }
 
-export function track(name: string, params: AnalyticsParams = {}): void {
+export function track(
+  name: AnalyticsEventName,
+  params: AnalyticsParams = {}
+): void {
   if (!canTrack()) return;
+  if (process.env.NODE_ENV !== "production" && !KNOWN_EVENT_NAMES.has(name)) {
+    // 类型已经拦住绝大多数情况；这里兜住 any/as 绕过类型时的手误。
+    console.warn(`[analytics] 未登记的事件名: ${name}`);
+  }
   void invoke("analytics_log", { name, params: withBuildContext(params) }).catch(() => {
     // 埋点失败绝不影响业务：通知、记水、引导都要照常工作。
   });
 }
 
 /**
- * 同一会话内只上报一次。用于随 tab 切换反复挂载的曝光埋点，
- * 否则一次浏览会被放大成十几次，数据不可用。
+ * 会话级去重：同一 key 在一次 App 进程内只上报一次。
+ *
+ * 用于挂在 useEffect / 轮询里的「曝光类」事件（同步卡、跨端入口等），
+ * 避免组件反复挂载把一次曝光放大成十几次。用 sessionStorage 而不是
+ * localStorage：只要求本次会话内不重复，重启后重新计数才是真实曝光。
+ *
+ * 写入失败（隐私模式）时宁可照常上报，也不静默丢数据。
  */
 export function trackOnce(
   key: string,
-  name: string,
+  name: AnalyticsEventName,
   params: AnalyticsParams = {}
 ): void {
   if (typeof window === "undefined") {
@@ -99,7 +117,7 @@ export function trackOnce(
  * 普通业务埋点请用 track()，不要阻塞交互。
  */
 export async function trackNow(
-  name: string,
+  name: AnalyticsEventName,
   params: AnalyticsParams = {}
 ): Promise<void> {
   if (!canTrack()) return;
@@ -123,7 +141,14 @@ export function screenView(
   previous?: string,
   isSwitch = false
 ): void {
-  const params: AnalyticsParams = { screen_name: screen, is_switch: isSwitch };
+  const params: AnalyticsParams = {
+    screen_name: screen,
+    is_switch: isSwitch,
+    // GA4 的「页面/屏幕」报告只认这两个保留参数；只发 screen_name 的话
+    // 事件能落库，但标准屏幕报告一直是空的，只能在探索里手查。
+    firebase_screen: screen,
+    firebase_screen_class: "screen",
+  };
   if (previous) params.previous_screen = previous;
   track("screen_view", params);
   setCurrentScreen(screen);
@@ -203,16 +228,24 @@ export function installDaysBucket(days: number): string {
  * surface 标记事件发生在哪个入口（侧栏/统计锁定/同步teaser/购买页），
  * 便于按入口算转化率；platform 由原生侧自动补齐，install_days 以
  * user property 形式随事件附带（原生实现负责），这里不重复计算。
+ *
+ * `onceKey` 用于「需求信号」这类会随点击/重渲染反复触发的事件：
+ * 传入后本次会话只报一次，同时仍保留 platform 等漏斗维度。
  */
 export function trackFunnel(
   name: ProFunnelEvent,
-  params: { surface?: ProSurface; channel?: ProChannel; [key: string]: string | number | boolean | undefined } = {}
+  params: { surface?: ProSurface; channel?: ProChannel; [key: string]: string | number | boolean | undefined } = {},
+  onceKey?: string
 ): void {
   const clean: AnalyticsParams = { platform: platformKind() };
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined) clean[key] = value;
   }
-  track(name, clean);
+  if (onceKey) {
+    trackOnce(onceKey, name, clean);
+  } else {
+    track(name, clean);
+  }
 }
 
 /**

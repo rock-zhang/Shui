@@ -10,8 +10,9 @@
  * 这张卡只负责「状态」，不做导航：进「账号与同步」统一走下面的入口行，
  * 免得同一件事在首屏有两个入口。
  *
- * Pro 包：已登录时把 Pro 权益并进同一张卡（身份在上、权益在下），
- * 未登录时权益行仍单独放在登录卡下方，保持「先登录才能解锁」的路径。
+ * Pro 包：身份卡只负责身份。Pro 权益行统一放在卡外单独一行，已登录时也不再
+ * 并进卡里——把价格塞进账号卡会让人误以为「登录是为了购买 Pro」，也更容易被
+ * 当成广告位。价格本身留在 Pro 介绍面板里展示。
  * 免费包不进这一段——它没有 Pro 代码，升级引导在同步子页里按需展开。
  */
 import { UserRound } from "lucide-react";
@@ -156,16 +157,16 @@ export function MeIdentityCard({
   const initial = (email[0] ?? "?").toUpperCase();
 
   return (
-    <section className="mb-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm">
-      <div className="flex items-center gap-3">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-medium text-primary">
-          {initial}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium leading-5">
-            {email || t("settings.data.account.title")}
+    <>
+      <section className="mb-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm">
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-medium text-primary">
+            {initial}
           </span>
-          {proRow && (
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium leading-5">
+              {email || t("settings.data.account.title")}
+            </span>
             <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
               {t(
                 provider === "apple"
@@ -173,22 +174,17 @@ export function MeIdentityCard({
                   : "account.googleAccount"
               )}
             </span>
-          )}
-        </span>
-        {/* 退出登录是账户级操作，放在首屏身份卡里：用户一看就知道
-            「这是我的账号，退出在这里」，不用再钻到备份二级页。 */}
-        <SignOutButton
-          variant="ghost"
-          size="sm"
-          className="shrink-0 text-muted-foreground"
-        />
-      </div>
-      {proRow && (
-        <>
-          <div className="my-3 h-px bg-border/70" aria-hidden="true" />
-          {proRow}
-        </>
-      )}
-    </section>
+          </span>
+          {/* 退出登录是账户级操作，放在首屏身份卡里：用户一看就知道
+              「这是我的账号，退出在这里」，不用再钻到备份二级页。 */}
+          <SignOutButton
+            variant="ghost"
+            size="sm"
+            className="shrink-0 text-muted-foreground"
+          />
+        </div>
+      </section>
+      {proRow && <div className="mb-3 px-1">{proRow}</div>}
+    </>
   );
 }

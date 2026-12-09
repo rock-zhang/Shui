@@ -41,11 +41,6 @@ fn register_escape_shortcut(app: &tauri::AppHandle) {
                         "reminder_outcome",
                         serde_json::json!({ "outcome": "skipped", "trigger": "desktop" }),
                     );
-                    crate::desktop_analytics::log_event(
-                        &app,
-                        "fullscreen_skip",
-                        serde_json::json!({ "trigger": "desktop" }),
-                    );
                 } else {
                     // 会话已经结束（例如页面异常时倒计时兜底先关过一次）但 Esc 仍
                     // 注册着：这里顺手注销，避免全局快捷键被永久占用。
@@ -89,15 +84,12 @@ fn countdown_async(app_handle: tauri::AppHandle) {
                     let _ = app_handle.emit("countdown", countdown);
                     if countdown <= 0 {
                         if reminder_session::close(&app_handle, token.as_deref(), Outcome::TimedOut) {
+                            // 超时只记 reminder_outcome 一条，outcome 参数已能区分
+                            // timedOut；不再重复发 fullscreen_timeout。
                             crate::desktop_analytics::log_event(
                                 &app_handle,
                                 "reminder_outcome",
                                 serde_json::json!({ "outcome": "timedOut", "trigger": "desktop" }),
-                            );
-                            crate::desktop_analytics::log_event(
-                                &app_handle,
-                                "fullscreen_timeout",
-                                serde_json::json!({ "trigger": "desktop" }),
                             );
                             reset_timer();
                         }
@@ -305,6 +297,61 @@ pub async fn get_app_runtime_info(
         os_arch,
         chip_info,
     })
+}
+
+/// 桌面小组件与托盘共用的计时器状态。
+///
+/// 小组件之前用 `now + gap` 自己推算「预计下一杯」，忽略了当前这一轮已经流逝的
+/// 计时进度，托盘却是按「锚点 + gap」倒计时的，两边结束时间自然对不上。
+/// 这里把托盘真正在用的那个绝对时间点交给前端，保证两处显示同一时刻。
+#[cfg(desktop)]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopTimerState {
+    /// 托盘此刻是否正在显示本地倒计时：暂停 / 达标 / 非工作日 / 时段外 / 白名单暂停都为 false。
+    counting: bool,
+    /// 倒计时结束的绝对时间（毫秒），与托盘倒计时同一锚点；未倒计时为 0。
+    next_at: i64,
+    /// 这台电脑让出了主设备身份，本地不再倒计时，改由另一台设备负责提醒。
+    suppressed: bool,
+    /// 另一台设备承诺的下一次提醒时间（毫秒），0 表示未知。
+    remote_at: i64,
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+pub fn get_desktop_timer_state(app_handle: tauri::AppHandle) -> DesktopTimerState {
+    // 同步抑制时本地表已停，唯一有意义的时间由同步层写入。
+    if timer::is_sync_suppressed() {
+        return DesktopTimerState {
+            counting: false,
+            next_at: 0,
+            suppressed: true,
+            remote_at: timer::remote_reminder_at(),
+        };
+    }
+
+    let settings = AppSettings::load_from_store::<tauri::Wry>(&app_handle);
+    let today_total = crate::drink_store::today_amount_with_remote(&app_handle);
+    // 口径与 core::setup::run_timer 完全一致：只有内层计时循环走到倒计时分支，
+    // 托盘标题才是剩余时间；其余状态托盘根本没有「结束时间」可比。
+    let whitelist_paused =
+        settings.whitelist_behavior == crate::core::store::settings::WhitelistBehavior::Pause
+            && util::is_frontapp_in_whitelist(&settings.whitelist_apps);
+    let counting = IS_RUNNING.load(Ordering::SeqCst)
+        && !whitelist_paused
+        && settings.should_run_timer_after(today_total);
+
+    DesktopTimerState {
+        counting,
+        next_at: if counting {
+            timer::next_reminder_at()
+        } else {
+            0
+        },
+        suppressed: false,
+        remote_at: 0,
+    }
 }
 
 #[tauri::command]

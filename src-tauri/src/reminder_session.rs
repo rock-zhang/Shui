@@ -145,15 +145,11 @@ pub fn end_save(app: &AppHandle, id: &str, success: bool) -> Option<ClosedSessio
         crate::commands::cancel_reminder_countdown();
         crate::commands::reset_timer();
         if closed.outcome == Outcome::TimedOut {
+            // 与 commands.rs 同一口径：只记 reminder_outcome，避免双算。
             crate::desktop_analytics::log_event(
                 app,
                 "reminder_outcome",
                 serde_json::json!({ "outcome": "timedOut", "trigger": "desktop" }),
-            );
-            crate::desktop_analytics::log_event(
-                app,
-                "fullscreen_timeout",
-                serde_json::json!({ "trigger": "desktop" }),
             );
         }
     }

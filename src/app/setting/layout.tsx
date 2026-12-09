@@ -51,6 +51,8 @@ export default function RootLayout({
   const [tourOpen, setTourOpen] = useState(false);
   const tourBooted = useRef(false);
   const tourPending = useRef(false);
+  // 首帧就绪只上报一次：导航会改 pathname，不能让它触发第二次 app_ready。
+  const readyLogged = useRef(false);
   const pathname = usePathname();
   const router = useRouter();
 
@@ -133,6 +135,16 @@ export default function RootLayout({
     installErrorTracking();
     syncAnalyticsProperties();
   }, [ready, mobile]);
+
+  useEffect(() => {
+    if (!ready || mobile || readyLogged.current) return;
+    // 与移动端对齐：首帧就绪统一上报 app_ready，否则桌面只有 app_open、
+    // 移动只有 app_ready，启动/留存口径对不上。
+    readyLogged.current = true;
+    const initialScreen =
+      pathname.replace(/^\/setting\/?/, "").replace(/\/$/, "") || "overview";
+    track("app_ready", { initial_screen: initialScreen, cold_start: true });
+  }, [ready, mobile, pathname]);
 
   useEffect(() => {
     if (!ready || mobile) return;
