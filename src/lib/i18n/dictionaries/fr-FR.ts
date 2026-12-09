@@ -588,6 +588,18 @@ export const frFR = {
   "desktop.onboarding.time.body":
     "Choisissez l'heure de début et de fin des rappels. Par défaut 09:00 à 18:00, en dehors tout reste silencieux.",
 
+  "desktop.phoneHandoff.title": "Des rappels aussi sur le téléphone",
+  "desktop.phoneHandoff.body":
+    "Capot fermé, écran verrouillé ou fin de journée : les rappels s'arrêtent. Installez l'app sur votre téléphone pour être rappelé hors du bureau, et ce que vous buvez compte dans la même journée.",
+  "desktop.phoneHandoff.android": "Android",
+  "desktop.phoneHandoff.ios": "iOS",
+  "desktop.phoneHandoff.playCta": "Obtenir sur Google Play",
+  "desktop.phoneHandoff.appStoreCta": "Télécharger sur l'App Store",
+  "desktop.phoneHandoff.iosPending":
+    "La version iOS est encore en développement. Le lien de téléchargement apparaîtra ici dès sa sortie.",
+  "desktop.phoneHandoff.qrHint": "Scanner pour installer",
+  "desktop.phoneHandoff.pairedLine": "Téléphone connecté — les rappels suivent automatiquement",
+
   "streak.pill": "Série : {days} jours d'affilée",
   "streak.milestone":
     "{days} jours d'affilée au niveau de l'objectif. Continuez !",
@@ -1070,6 +1082,10 @@ export const frFR = {
   "crossDevice.installMobile": "Installer sur le téléphone",
   "crossDevice.installDesktop": "Installer sur l'ordinateur",
   "crossDevice.installMobileHint": "Gratuit sur Google Play — connectez-vous avec le code après installation",
+  "crossDevice.scanTitle": "Scannez avec votre téléphone",
+  "crossDevice.scanHint":
+    "Le scan ouvre Google Play sur votre téléphone : un appui pour installer. Revenez ensuite ici pour connecter avec le code.",
+  "crossDevice.openInBrowser": "Ouvrir Play dans le navigateur",
   "crossDevice.confirmUnbind": "Confirmer la dissociation",
   "crossDevice.desktop": "Ordinateur",
   "crossDevice.mobile": "Téléphone",

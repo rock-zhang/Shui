@@ -593,6 +593,18 @@ export const ptBR = {
   "desktop.onboarding.time.body":
     "Escolha o horário de início e de fim. O padrão é 09:00 às 18:00; fora desse período, fica em silêncio.",
 
+  "desktop.phoneHandoff.title": "Lembretes também no celular",
+  "desktop.phoneHandoff.body":
+    "Ao fechar a tampa, bloquear a tela ou sair do trabalho, os avisos param. Instale o app no celular para continuar recebendo lembretes fora da mesa e o que você beber entra no mesmo dia.",
+  "desktop.phoneHandoff.android": "Android",
+  "desktop.phoneHandoff.ios": "iOS",
+  "desktop.phoneHandoff.playCta": "Baixar no Google Play",
+  "desktop.phoneHandoff.appStoreCta": "Baixar na App Store",
+  "desktop.phoneHandoff.iosPending":
+    "A versão para iOS ainda está em desenvolvimento. O link de download aparecerá aqui quando for lançada.",
+  "desktop.phoneHandoff.qrHint": "Escaneie para instalar",
+  "desktop.phoneHandoff.pairedLine": "Celular conectado — os lembretes passam sozinhos",
+
   "streak.pill": "Sequência de {days} dias na meta",
   "streak.milestone":
     "{days} dias seguidos na meta. Continue assim!",
@@ -1126,6 +1138,10 @@ export const ptBR = {
   "crossDevice.installMobile": "Instalar no celular",
   "crossDevice.installDesktop": "Instalar no computador",
   "crossDevice.installMobileHint": "Grátis no Google Play — conecte com o código após instalar",
+  "crossDevice.scanTitle": "Escaneie com o celular",
+  "crossDevice.scanHint":
+    "Ao escanear, o Google Play abre no celular: um toque para instalar. Depois volte aqui e conecte com o código.",
+  "crossDevice.openInBrowser": "Abrir o Play no navegador",
   "crossDevice.confirmUnbind": "Confirmar desvinculação",
   "crossDevice.desktop": "Computador",
   "crossDevice.mobile": "Celular",

@@ -26,6 +26,7 @@ import {
 } from "@/lib/analytics";
 import { useI18n } from "@/lib/i18n";
 import { LanguagePicker } from "@/components/language-picker";
+import { PhoneHandoff } from "@/components/desktop/phone-handoff";
 import { SectionHeading } from "@/components/ui/section-heading";
 
 /**
@@ -156,6 +157,8 @@ export default function Home() {
       <h3 className="mb-4 text-lg font-medium">
         {t("settings.general.title")}
       </h3>
+
+      <PhoneHandoff />
 
       <SectionHeading first>{t("settings.section.appearance")}</SectionHeading>
 

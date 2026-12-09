@@ -545,6 +545,18 @@ export const zhTW = {
   "desktop.onboarding.time.body":
     "選擇每天從幾點提醒到幾點；預設 09:00 至 18:00，其餘時間保持安靜。",
 
+  "desktop.phoneHandoff.title": "手機上也能提醒",
+  "desktop.phoneHandoff.body":
+    "電腦闔蓋、鎖定螢幕、下班路上不會響。手機上裝一個，離開座位照常提醒，喝的那杯也記進今天。",
+  "desktop.phoneHandoff.android": "Android",
+  "desktop.phoneHandoff.ios": "iOS",
+  "desktop.phoneHandoff.playCta": "在 Google Play 下載",
+  "desktop.phoneHandoff.appStoreCta": "在 App Store 下載",
+  "desktop.phoneHandoff.iosPending":
+    "iOS 版還在開發中，上架後這裡會出現下載入口。",
+  "desktop.phoneHandoff.qrHint": "掃碼安裝",
+  "desktop.phoneHandoff.pairedLine": "手機已連接，提醒會自動接力",
+
   "streak.pill": "連續達標 {days} 天",
   "streak.milestone": "連續 {days} 天達成目標，繼續保持",
   "streak.badge": "{days} 天",
@@ -999,6 +1011,10 @@ export const zhTW = {
   "crossDevice.installMobile": "在手機上安裝",
   "crossDevice.installDesktop": "在電腦上安裝",
   "crossDevice.installMobileHint": "在 Google Play 免費下載，裝好後用配對碼連接",
+  "crossDevice.scanTitle": "用手機掃一下",
+  "crossDevice.scanHint":
+    "掃碼會直接開啟手機上的 Google Play，點一下就能安裝。裝好回到這裡，用配對碼連上。",
+  "crossDevice.openInBrowser": "在瀏覽器開啟 Play",
   "crossDevice.confirmUnbind": "確認解除",
   "crossDevice.desktop": "電腦",
   "crossDevice.mobile": "手機",

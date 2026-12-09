@@ -18,6 +18,7 @@ import Link from "next/link";
 import { ChevronRight, Check, Download, Monitor, MonitorSmartphone, Smartphone } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button } from "@/components/ui/button";
+import { PlayStoreQr } from "@/components/play-store-qr";
 import { WaterProgress } from "@/components/ui/progress";
 import {
   Dialog,
@@ -103,6 +104,7 @@ export function CrossDeviceCard({
   const [code, setCode] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [unbindOpen, setUnbindOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<string | null>(null);
   const viewedRef = useRef(false);
 
@@ -160,13 +162,24 @@ export function CrossDeviceCard({
   };
 
   const openOtherDevice = () => {
+    // 手机端装桌面版：手机上扫这张码扫到的是自己，没意义，只能回官网下载页自选。
+    if (isMobile) {
+      track("cross_device_cta_click", {
+        surface: variant,
+        action: "download_desktop",
+      });
+      void openUrl(DOWNLOAD_URL).catch(() => {});
+      return;
+    }
+    // 桌面端装手机版：桌面浏览器打开 Play 网页版时，「安装」推不到设备——
+    // 它要求当前浏览器登录 Google 账号且账号绑定过安卓机，多数人到这一步就断了。
+    // 改成先弹二维码，让用户的手机直接进 Play 应用内页面，一步装完；
+    // 弹窗页脚再留「在浏览器打开」兜底。
     track("cross_device_cta_click", {
       surface: variant,
-      action: isMobile ? "download_desktop" : "download_mobile",
+      action: "download_mobile",
     });
-    // 桌面端装手机版固定进 Play 商店页；手机端装桌面版只能回官网下载。
-    const target = isMobile ? DOWNLOAD_URL : PLAY_STORE_URL;
-    void openUrl(target).catch(() => {});
+    setQrOpen(true);
   };
 
   // Pro 预告卡的排版抽出来：桌面渲染成链接、手机渲染成按钮，两边必须一致。
@@ -790,6 +803,32 @@ export function CrossDeviceCard({
               }
             >
               {t("crossDevice.confirmUnbind")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* 桌面端装手机版：二维码比跳浏览器更能装成，弹窗里只留一张码和一个兜底链接。 */}
+      <Dialog open={qrOpen} onOpenChange={setQrOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("crossDevice.scanTitle")}</DialogTitle>
+            <DialogDescription>{t("crossDevice.scanHint")}</DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-center py-1">
+            <PlayStoreQr size={148} />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setQrOpen(false)}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              onClick={() => {
+                void openUrl(PLAY_STORE_URL).catch(() => {});
+                setQrOpen(false);
+              }}
+            >
+              {t("crossDevice.openInBrowser")}
             </Button>
           </DialogFooter>
         </DialogContent>
