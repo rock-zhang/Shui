@@ -548,6 +548,18 @@ export const zhCN = {
   "desktop.onboarding.time.body":
     "选择每天从几点提醒到几点；默认 09:00 至 18:00，其余时间保持安静。",
 
+  "desktop.phoneHandoff.title": "手机上也能提醒",
+  "desktop.phoneHandoff.body":
+    "电脑合盖、锁屏、下班路上不会响。手机上装一个，离开工位照常提醒，喝的那杯也记进今天。",
+  "desktop.phoneHandoff.android": "Android",
+  "desktop.phoneHandoff.ios": "iOS",
+  "desktop.phoneHandoff.playCta": "在 Google Play 下载",
+  "desktop.phoneHandoff.appStoreCta": "在 App Store 下载",
+  "desktop.phoneHandoff.iosPending":
+    "iOS 版还在开发中，上架后这里会出现下载入口。",
+  "desktop.phoneHandoff.qrHint": "扫码安装",
+  "desktop.phoneHandoff.pairedLine": "手机上已连接，提醒会自动接力",
+
   "streak.pill": "连续达标 {days} 天",
   "streak.milestone": "连续 {days} 天达成目标，继续保持",
   "streak.badge": "{days} 天",
@@ -1002,6 +1014,10 @@ export const zhCN = {
   "crossDevice.installMobile": "在手机上安装",
   "crossDevice.installDesktop": "在电脑上安装",
   "crossDevice.installMobileHint": "在 Google Play 免费下载，装好后用配对码连接",
+  "crossDevice.scanTitle": "用手机扫一下",
+  "crossDevice.scanHint":
+    "扫码直接打开手机上的 Google Play，点一下就能装。装好回到这里，用配对码连上。",
+  "crossDevice.openInBrowser": "在浏览器打开 Play",
   "crossDevice.confirmUnbind": "确认解除",
   "crossDevice.desktop": "电脑",
   "crossDevice.mobile": "手机",

@@ -587,6 +587,18 @@ export const enUS = {
   "desktop.onboarding.time.body":
     "Choose the start and end time for reminders. The default is 09:00 to 18:00, and it stays quiet outside that range.",
 
+  "desktop.phoneHandoff.title": "Reminders on your phone",
+  "desktop.phoneHandoff.body":
+    "Closing the lid, locking the screen or heading home stops them. Install the app on your phone to keep reminders going off the desk, and the cup you drink counts toward the same day.",
+  "desktop.phoneHandoff.android": "Android",
+  "desktop.phoneHandoff.ios": "iOS",
+  "desktop.phoneHandoff.playCta": "Get it on Google Play",
+  "desktop.phoneHandoff.appStoreCta": "Download on the App Store",
+  "desktop.phoneHandoff.iosPending":
+    "The iOS version is still in development. A download link will appear here once it ships.",
+  "desktop.phoneHandoff.qrHint": "Scan to install",
+  "desktop.phoneHandoff.pairedLine": "Your phone is connected — reminders carry over automatically",
+
   "streak.pill": "{days}-day streak on goal",
   "streak.milestone":
     "{days} days in a row on goal. Keep it going!",
@@ -1070,6 +1082,10 @@ export const enUS = {
   "crossDevice.installMobile": "Install on phone",
   "crossDevice.installDesktop": "Install on computer",
   "crossDevice.installMobileHint": "Free on Google Play — pair with the code after installing",
+  "crossDevice.scanTitle": "Scan with your phone",
+  "crossDevice.scanHint":
+    "Scanning opens Google Play on your phone — one tap to install. Then come back here and pair with the code.",
+  "crossDevice.openInBrowser": "Open Play in browser",
   "crossDevice.confirmUnbind": "Confirm unbind",
   "crossDevice.desktop": "Computer",
   "crossDevice.mobile": "Phone",

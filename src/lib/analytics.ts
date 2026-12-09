@@ -72,6 +72,29 @@ export function track(name: string, params: AnalyticsParams = {}): void {
 }
 
 /**
+ * 同一会话内只上报一次。用于随 tab 切换反复挂载的曝光埋点，
+ * 否则一次浏览会被放大成十几次，数据不可用。
+ */
+export function trackOnce(
+  key: string,
+  name: string,
+  params: AnalyticsParams = {}
+): void {
+  if (typeof window === "undefined") {
+    track(name, params);
+    return;
+  }
+  const storageKey = `shui.analytics.once.${key}`;
+  try {
+    if (window.sessionStorage.getItem(storageKey)) return;
+    window.sessionStorage.setItem(storageKey, "1");
+  } catch {
+    // 忽略：下面照常上报。
+  }
+  track(name, params);
+}
+
+/**
  * 等待上报完成。只用于「关闭统计」这类必须在停止采集前落地的最后一条事件，
  * 普通业务埋点请用 track()，不要阻塞交互。
  */

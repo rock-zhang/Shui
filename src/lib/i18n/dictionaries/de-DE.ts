@@ -595,6 +595,18 @@ export const deDE = {
   "desktop.onboarding.time.body":
     "Wählen Sie Start- und Endzeit der Erinnerungen. Standard ist 09:00 bis 18:00; außerhalb bleibt es ruhig.",
 
+  "desktop.phoneHandoff.title": "Erinnerungen auch auf dem Handy",
+  "desktop.phoneHandoff.body":
+    "Deckel zu, Bildschirm gesperrt oder Feierabend: Dann kommt keine Erinnerung mehr. Installiere die App auf dem Handy, damit sie dich auch außerhalb des Schreibtischs erinnert und Getrunkenes in denselben Tag einträgt.",
+  "desktop.phoneHandoff.android": "Android",
+  "desktop.phoneHandoff.ios": "iOS",
+  "desktop.phoneHandoff.playCta": "Bei Google Play holen",
+  "desktop.phoneHandoff.appStoreCta": "Im App Store laden",
+  "desktop.phoneHandoff.iosPending":
+    "Die iOS-Version ist noch in Entwicklung. Sobald sie erscheint, steht hier der Download-Link.",
+  "desktop.phoneHandoff.qrHint": "Zum Installieren scannen",
+  "desktop.phoneHandoff.pairedLine": "Handy verbunden – Erinnerungen werden automatisch übernommen",
+
   "streak.pill": "{days}-Tage-Serie im Ziel",
   "streak.milestone":
     "{days} Tage am Stück im Ziel. Weiter so!",
@@ -1078,6 +1090,10 @@ export const deDE = {
   "crossDevice.installMobile": "Auf dem Handy installieren",
   "crossDevice.installDesktop": "Auf dem Computer installieren",
   "crossDevice.installMobileHint": "Kostenlos bei Google Play – nach der Installation mit dem Code verbinden",
+  "crossDevice.scanTitle": "Mit dem Handy scannen",
+  "crossDevice.scanHint":
+    "Beim Scannen öffnet sich Google Play auf dem Handy – ein Tipp zum Installieren. Komm danach hierher zurück und verbinde mit dem Code.",
+  "crossDevice.openInBrowser": "Play im Browser öffnen",
   "crossDevice.confirmUnbind": "Trennen bestätigen",
   "crossDevice.desktop": "Computer",
   "crossDevice.mobile": "Handy",

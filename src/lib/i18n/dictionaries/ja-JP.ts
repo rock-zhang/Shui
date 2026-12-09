@@ -561,6 +561,18 @@ export const jaJP = {
   "desktop.onboarding.time.body":
     "毎日の通知の開始時刻と終了時刻を選びます。デフォルトは 09:00〜18:00 で、それ以外の時間は静かにしています。",
 
+  "desktop.phoneHandoff.title": "スマホでも通知を受け取る",
+  "desktop.phoneHandoff.body":
+    "フタを閉じたり、画面をロックしたり、退社したあとは通知が止まります。スマホにも入れておけば、席を外しても通知が続き、飲んだ分も今日の記録に入ります。",
+  "desktop.phoneHandoff.android": "Android",
+  "desktop.phoneHandoff.ios": "iOS",
+  "desktop.phoneHandoff.playCta": "Google Play で入手",
+  "desktop.phoneHandoff.appStoreCta": "App Store でダウンロード",
+  "desktop.phoneHandoff.iosPending":
+    "iOS 版は開発中です。公開されるとここにダウンロード入口が表示されます。",
+  "desktop.phoneHandoff.qrHint": "スキャンしてインストール",
+  "desktop.phoneHandoff.pairedLine": "スマホと接続済み。通知は自動で引き継がれます",
+
   "streak.pill": "連続達成 {days} 日",
   "streak.milestone": "{days} 日連続で目標達成。この調子で続けましょう",
   "streak.badge": "{days} 日",
@@ -1023,6 +1035,10 @@ export const jaJP = {
   "crossDevice.installMobile": "スマホにインストール",
   "crossDevice.installDesktop": "パソコンにインストール",
   "crossDevice.installMobileHint": "Google Play で無料ダウンロード。インストール後にペアリングコードで接続",
+  "crossDevice.scanTitle": "スマホでスキャン",
+  "crossDevice.scanHint":
+    "読み取るとスマホの Google Play が開きます。ワンタップでインストールし、ここに戻ってコードで接続してください。",
+  "crossDevice.openInBrowser": "ブラウザで Play を開く",
   "crossDevice.confirmUnbind": "解除する",
   "crossDevice.desktop": "パソコン",
   "crossDevice.mobile": "スマホ",

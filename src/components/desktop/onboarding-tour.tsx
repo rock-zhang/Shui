@@ -274,16 +274,32 @@ export function DesktopOnboardingTour({
           {t(text.body)}
         </p>
 
-        {/* 最后一步顺带提一句手机端，不额外加弹窗或引导步骤。 */}
+        {/* 最后一步顺带提一句手机端，不额外加弹窗或引导步骤。
+            这里以前是一个 11px 的灰色文字链接，实测等于没有入口；
+            改成一张小卡，让「离开电脑就没提醒」这件事被看见。 */}
         {last && (
-          <button
-            type="button"
-            onClick={() => void openUrl(PLAY_STORE_URL).catch(() => {})}
-            className="mt-2 inline-flex items-center gap-1 text-[11px] text-sky-600 hover:underline dark:text-sky-400"
-          >
-            <Smartphone className="h-3 w-3" aria-hidden />
-            {t("pro.account.installMobile")}
-          </button>
+          <div className="mt-3 rounded-md border bg-muted/40 p-2.5">
+            <p className="text-xs font-medium">
+              {t("desktop.phoneHandoff.title")}
+            </p>
+            <p className="mt-1 text-[0.7rem] leading-4 text-muted-foreground">
+              {t("desktop.phoneHandoff.body")}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                track("phone_handoff_click", {
+                  os: "android",
+                  kind: "onboarding",
+                });
+                void openUrl(PLAY_STORE_URL).catch(() => {});
+              }}
+              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-sky-600 hover:underline dark:text-sky-400"
+            >
+              <Smartphone className="h-3 w-3" aria-hidden />
+              {t("desktop.phoneHandoff.playCta")}
+            </button>
+          </div>
         )}
 
         <div className="mt-3 flex items-center justify-between gap-2">

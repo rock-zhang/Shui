@@ -583,6 +583,18 @@ export const esES = {
   "desktop.onboarding.time.body":
     "Elige la hora de inicio y fin de los recordatorios. Por defecto de 09:00 a 18:00; fuera de ese rango, silencio.",
 
+  "desktop.phoneHandoff.title": "Recordatorios también en el móvil",
+  "desktop.phoneHandoff.body":
+    "Al cerrar la tapa, bloquear la pantalla o salir del trabajo, los avisos se detienen. Instala la app en el móvil para que te avise fuera del escritorio y lo que bebas cuente en el mismo día.",
+  "desktop.phoneHandoff.android": "Android",
+  "desktop.phoneHandoff.ios": "iOS",
+  "desktop.phoneHandoff.playCta": "Consíguelo en Google Play",
+  "desktop.phoneHandoff.appStoreCta": "Descargar en el App Store",
+  "desktop.phoneHandoff.iosPending":
+    "La versión de iOS sigue en desarrollo. El enlace de descarga aparecerá aquí cuando esté disponible.",
+  "desktop.phoneHandoff.qrHint": "Escanea para instalar",
+  "desktop.phoneHandoff.pairedLine": "Móvil conectado: los avisos se traspasan solos",
+
   "streak.pill": "Racha de {days} días en objetivo",
   "streak.milestone": "{days} días seguidos en objetivo. ¡Sigue así!",
   "streak.badge": "{days} días",
@@ -1112,6 +1124,10 @@ export const esES = {
   "crossDevice.installMobile": "Instalar en el teléfono",
   "crossDevice.installDesktop": "Instalar en el ordenador",
   "crossDevice.installMobileHint": "Gratis en Google Play: tras instalarlo, conecta con el código",
+  "crossDevice.scanTitle": "Escanea con el móvil",
+  "crossDevice.scanHint":
+    "Al escanear se abre Google Play en tu móvil: un toque para instalar. Después vuelve aquí y conecta con el código.",
+  "crossDevice.openInBrowser": "Abrir Play en el navegador",
   "crossDevice.confirmUnbind": "Confirmar desvinculación",
   "crossDevice.desktop": "Ordenador",
   "crossDevice.mobile": "Teléfono",

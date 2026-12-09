@@ -546,6 +546,18 @@ export const koKR = {
   "desktop.onboarding.time.body":
     "매일 몇 시부터 몇 시까지 알려드릴지 정해요. 기본은 09:00~18:00이고, 그 밖에는 조용해요.",
 
+  "desktop.phoneHandoff.title": "휴대폰에서도 알림 받기",
+  "desktop.phoneHandoff.body":
+    "노트북을 덮거나 화면을 잠그거나 퇴근하면 알림이 멈춥니다. 휴대폰에도 설치하면 자리를 비워도 알림이 이어지고, 마신 양도 오늘 기록에 함께 남습니다.",
+  "desktop.phoneHandoff.android": "Android",
+  "desktop.phoneHandoff.ios": "iOS",
+  "desktop.phoneHandoff.playCta": "Google Play에서 받기",
+  "desktop.phoneHandoff.appStoreCta": "App Store에서 다운로드",
+  "desktop.phoneHandoff.iosPending":
+    "iOS 버전은 아직 개발 중입니다. 출시되면 여기에 다운로드 링크가 표시됩니다.",
+  "desktop.phoneHandoff.qrHint": "스캔하여 설치",
+  "desktop.phoneHandoff.pairedLine": "휴대폰이 연결되었습니다. 알림이 자동으로 이어집니다",
+
   "streak.pill": "연속 목표 달성 {days}일",
   "streak.milestone": "{days}일 연속 목표 달성! 계속 이렇게 해요",
   "streak.badge": "{days}일",
@@ -1000,6 +1012,10 @@ export const koKR = {
   "crossDevice.installMobile": "휴대폰에 설치",
   "crossDevice.installDesktop": "컴퓨터에 설치",
   "crossDevice.installMobileHint": "Google Play에서 무료로 받고, 설치 후 페어링 코드로 연결",
+  "crossDevice.scanTitle": "휴대폰으로 스캔하세요",
+  "crossDevice.scanHint":
+    "스캔하면 휴대폰의 Google Play가 열립니다. 한 번 눌러 설치한 뒤 여기로 돌아와 코드로 연결하세요.",
+  "crossDevice.openInBrowser": "브라우저에서 Play 열기",
   "crossDevice.confirmUnbind": "연결 해제",
   "crossDevice.desktop": "컴퓨터",
   "crossDevice.mobile": "휴대폰",
