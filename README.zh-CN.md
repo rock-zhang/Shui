@@ -110,9 +110,22 @@ Android 版作为独立 App 发布，与桌面端共用同一套饮水数据，�
 
 #### Android
 
-Android 端与桌面端同批发布，产物位于同一个 Release 页面（目前仅提供 arm64 通用包）：
+推荐从 Google Play 安装：版本自动更新，也不用开「未知来源」。
 
-- 侧载安装：下载 `app-universal-release.apk`，在手机上允许「安装未知来源应用」后直接安装
+<p align="center">
+  <a href="https://play.google.com/store/apps/details?id=com.shui.app"><img alt="Google Play 下载" src="https://img.shields.io/badge/Google_Play-立即安装-3DDC84?style=flat-square&logo=googleplay&logoColor=white" /></a>
+</p>
+
+<p align="center">
+  <img src="public/play-qr.png" alt="扫码从 Google Play 安装" width="180"/>
+</p>
+
+<details>
+<summary>不想用应用商店？</summary>
+
+每个 Release 页面同时提供 `app-universal-release.apk`（arm64 通用包）。下载后在手机上允许「安装未知来源应用」即可直接安装。这条路不会自动更新，新版本需要手动下载。
+
+</details>
 
 #### 注意
 
