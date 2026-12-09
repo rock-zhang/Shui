@@ -126,16 +126,13 @@ export function FullscreenReminder({
       );
       // 会话结果（确认/跳过/超时）在这里统一上报，预览也带 trigger=preview，
       // 分析时可以按来源过滤掉。
+      // 会话结果统一由 reminder_outcome 承载，outcome 参数区分
+      // confirmed / skipped / timedOut；不再另发 fullscreen_skip / fullscreen_timeout。
       track("reminder_outcome", {
         outcome,
         display_seconds: displaySeconds,
         trigger,
       });
-      if (outcome === "skipped") {
-        track("fullscreen_skip", { trigger });
-      } else if (outcome === "timedOut") {
-        track("fullscreen_timeout", { trigger });
-      }
       // 先播关闭动画，再做原生结算。反过来的话，原生桥接慢或卡住时页面会
       // 一直完整可见，而 closed 已置位、按钮和返回键全部失效，看起来像死机。
       setClosing(true);

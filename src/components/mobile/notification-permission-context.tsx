@@ -112,15 +112,21 @@ export function NotificationPermissionProvider({
     (successKey: MessageKey, source: string, reportResult: boolean) => {
       stopWatching();
       const deadline = Date.now() + WATCH_TOTAL_MS;
+      // 轮询的 tick 可能重入（初始 tick + setInterval 排队的那次），同一次
+      // watch 只允许落一条结果，否则一次授权会被放大成好几条 permission_result。
+      let reported = false;
+      const report = (result: "granted" | "timeout") => {
+        if (!reportResult || reported) return;
+        reported = true;
+        track("permission_result", { source, result });
+      };
       const tick = async () => {
         const granted = await read();
         if (granted) {
           stopWatching();
           // 系统授权框的拒绝/允许由原生 onRequestPermissionsResult 上报；
           // 设置页返回没有回调，只能在这里补一条结果。
-          if (reportResult) {
-            track("permission_result", { source, result: "granted" });
-          }
+          report("granted");
           // 权限刚被打开：这是用户特意去系统里改回来的结果，值得一次成功触感。
           haptic("success");
           toast.success(t(successKey));
@@ -128,9 +134,7 @@ export function NotificationPermissionProvider({
         }
         if (!alive.current || Date.now() >= deadline) {
           stopWatching();
-          if (reportResult) {
-            track("permission_result", { source, result: "timeout" });
-          }
+          report("timeout");
         }
       };
       void tick();

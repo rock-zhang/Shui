@@ -74,6 +74,7 @@ const GENERAL_ANALYTICS_KEYS: Record<string, string> = {
   quietEnabled: "quiet_enabled",
   quietStart: "quiet_start",
   quietEnd: "quiet_end",
+  isLiveActivity: "is_live_activity",
 };
 
 function formatSetting(value: unknown): string {

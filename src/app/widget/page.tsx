@@ -23,6 +23,7 @@ import {
   onRefresh,
 } from "@/lib/mobile";
 import {
+  describeNextAt,
   describeNextReminder,
   findNextReminder,
   type ReminderSchedule,
@@ -49,6 +50,14 @@ interface ThemeColors {
   ringTrack: string;
   ringProgress: string;
   pills: Array<[string, string]>;
+}
+
+/** 托盘计时器的真实状态（`get_desktop_timer_state`）。 */
+interface DesktopTimerState {
+  counting: boolean;
+  nextAt: number;
+  suppressed: boolean;
+  remoteAt: number;
 }
 
 // 与 Android 4x2 小组件同源的配色（values / values-night 两套）。
@@ -97,11 +106,25 @@ export default function WidgetPage() {
   const [schedule, setSchedule] = useState<ReminderSchedule | null>(null);
   // 「预计下一杯」是相对时间，跟着 now 走；30 秒兜底刷新一次分钟位。
   const [now, setNow] = useState(() => new Date());
-  // 同步抑制：手机负责提醒时，小窗显示「由手机负责」而不是本地排期。
-  const [remote, setRemote] = useState<{ suppressed: boolean; at: number }>({
+  // 托盘计时器的真实状态：倒计时中就用它锚定的结束时间，和托盘保持同一时刻；
+  // 同步抑制时改用另一台设备承诺的时间。
+  const [timer, setTimer] = useState<DesktopTimerState>({
+    counting: false,
+    nextAt: 0,
     suppressed: false,
-    at: 0,
+    remoteAt: 0,
   });
+
+  // 只读托盘计时器的锚定时间点，比重读两个 store 轻，30 秒巡检也走它。
+  const loadTimerState = useCallback(async () => {
+    try {
+      const state = await invoke<DesktopTimerState>("get_desktop_timer_state");
+      setTimer(state);
+    } catch {
+      // 拿不到就当本地没在倒计时，退回排期推算，别把小窗留白。
+      setTimer({ counting: false, nextAt: 0, suppressed: false, remoteAt: 0 });
+    }
+  }, []);
 
   const loadData = useCallback(async () => {
     try {
@@ -161,20 +184,9 @@ export default function WidgetPage() {
     } catch (error) {
       console.error("小组件读取数据失败:", error);
     }
-    // 主设备状态是独立链路：同步层不可用、命令缺失都不能影响小窗展示。
-    try {
-      const state = await invoke<{
-        reason?: string;
-        remoteReminderAt?: number;
-      }>("sync_desktop_state");
-      setRemote({
-        suppressed: state.reason === "suppressed",
-        at: typeof state.remoteReminderAt === "number" ? state.remoteReminderAt : 0,
-      });
-    } catch {
-      setRemote({ suppressed: false, at: 0 });
-    }
-  }, []);
+    // 计时器状态单独取：同步层不可用、命令缺失都不能影响小窗展示。
+    void loadTimerState();
+  }, [loadTimerState]);
 
   const reload = useCallback(() => {
     void loadData();
@@ -219,7 +231,12 @@ export default function WidgetPage() {
         void loadData();
       }
     });
-    const tick = window.setInterval(() => setNow(new Date()), 30_000);
+    // 分钟位推进顺带复查计时器状态：进出提醒时段、暂停等不一定写 store，
+    // 不复查会让「预计下一杯」停在已经失效的时间点上。
+    const tick = window.setInterval(() => {
+      setNow(new Date());
+      void loadTimerState();
+    }, 30_000);
     return () => {
       unlistenDrinkRecorded.then((unlisten) => unlisten());
       unlistenRefresh.then((unlisten) => unlisten());
@@ -228,17 +245,21 @@ export default function WidgetPage() {
       unlistenRefreshLocal();
       window.clearInterval(tick);
     };
-  }, [loadData]);
+  }, [loadData, loadTimerState]);
 
   const colors = resolvedTheme === "dark" ? DARK : LIGHT;
   const combinedTotal = total + remoteAmount;
   const percent =
     goal > 0 ? Math.min(100, Math.round((combinedTotal / goal) * 100)) : 0;
-  const nextText = remote.suppressed
-    ? widgetRemoteText(remote.at, t, locale)
-    : schedule
-      ? describeNextText(describeNextReminder(findNextReminder(schedule), now), t)
-      : null;
+  // 倒计时中直接用托盘锚定的结束时间，两处显示同一时刻；其余状态（暂停、达标、
+  // 非工作日、时段外）托盘没有倒计时，按排期推算下一次。
+  const nextText = timer.suppressed
+    ? widgetRemoteText(timer.remoteAt, t, locale)
+    : timer.counting && timer.nextAt > 0
+      ? describeNextText(describeNextAt(timer.nextAt, now.getTime()), t)
+      : schedule
+        ? describeNextText(describeNextReminder(findNextReminder(schedule), now), t)
+        : null;
 
   const handleRecord = async (amount: number) => {
     try {

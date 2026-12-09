@@ -181,7 +181,12 @@ export function DesktopOnboardingTour({
 
   useEffect(() => {
     if (!open) return;
-    track("onboarding_step_view", { step: index, step_name: step });
+    track("onboarding_step_view", {
+      step: index,
+      step_index: index,
+      steps_total: DESKTOP_ONBOARDING_STEPS.length,
+      step_name: step,
+    });
   }, [open, index, step]);
 
   const next = useCallback(() => {

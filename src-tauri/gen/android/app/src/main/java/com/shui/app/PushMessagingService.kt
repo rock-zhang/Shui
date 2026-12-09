@@ -25,6 +25,26 @@ class PushMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(remoteMessage: RemoteMessage) {
         val data = remoteMessage.data
+        // 对端（桌面）记水后的静默刷新：App 没打开时 Firestore 监听是断的，
+        // 这里把服务端带来的对端今日水量写进小组件缓存并重绘。
+        if (data["kind"] == "drink") {
+            // App 还在运行（哪怕在后台）：WebView 里的 Firestore 监听会自己
+            // 更新缓存，这里再叠一次会把同一杯算两次。只有进程已经不在时，
+            // 推送才是唯一能把这一段补进小组件的通道。
+            if (MainActivity.alive) {
+                Log.i(ReminderScheduler.TAG, "App 存活，跳过跨端水量推送（Web 会同步）")
+                return
+            }
+            val dateKey = data["dateKey"].orEmpty()
+            val delta = data["delta"]?.toLongOrNull()
+            if (delta == null || !WidgetViews.applyRemoteToday(this, dateKey, delta)) {
+                Log.w(
+                    ReminderScheduler.TAG,
+                    "忽略无效的跨端水量推送：dateKey=$dateKey delta=${data["delta"]}"
+                )
+            }
+            return
+        }
         // 只有服务端明确标了 kind=reminder 的才当提醒处理，其余消息直接忽略。
         if (data["kind"] != "reminder") {
             Log.i(ReminderScheduler.TAG, "忽略非提醒推送：kind=${data["kind"]}")

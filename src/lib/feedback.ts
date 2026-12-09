@@ -1,15 +1,18 @@
 import { invoke } from "@tauri-apps/api/core";
+import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 import type { MessageKey } from "./i18n";
+import { cloudFirestore, ensureCloudUid } from "./firebase/identity";
 
 /**
- * 用户反馈的投递层，对齐 easy china（china_travel_essentials）的 FeedbackService。
+ * 用户反馈的投递层。
  *
  * 设计原则：
- * 1. 主路径是 `mailto:` + 系统邮件客户端，不经过任何自建后端、不自动上传。
- * 2. 最小化信息：正文只含用户主动填写的内容、分类、界面语言、App 版本，
- *    不含设备标识 / 广告 ID / 位置 / 账号，也不从系统账号推断回信地址。
- * 3. 不谎报「提交成功」：拉起邮件客户端只代表预填草稿已生成，
- *    邮件是否真正发出由用户在邮件 App 里确认。
+ * 1. 主路径是写入 Firestore 的 `feedback` 集合（客户端只写，读取仅限控制台），
+ *    用户不必配置邮件客户端也能提交。
+ * 2. 最小化信息：只写用户主动填写的内容、分类、界面语言、App 版本与系统环境，
+ *    不写 uid、设备标识 / 广告 ID / 位置，也不从系统账号推断回信地址。
+ * 3. 无 Firebase 配置或云端不可用时回落到 `mailto:`，不谎报「提交成功」：
+ *    拉起邮件客户端只代表预填草稿已生成，是否发出由用户在邮件 App 里确认。
  */
 
 /** 收件邮箱。换地址只需改这一处。 */
@@ -45,6 +48,77 @@ export const CATEGORY_MESSAGE_KEYS: Record<FeedbackCategory, MessageKey> = {
 
 /** 界面上的最大输入长度（与 easy china 反馈页一致）。 */
 export const MAX_FEEDBACK_LENGTH = 2000;
+
+/** Firestore 反馈集合：客户端只创建，读取 / 修改 / 删除都只在控制台或 Admin 侧。 */
+export const FEEDBACK_COLLECTION = "feedback";
+
+/** 提交来源平台，与 Firestore 规则里的白名单保持一致。 */
+export type FeedbackPlatform = "desktop" | "android" | "ios";
+
+export type SubmitFeedbackInput = {
+  message: string;
+  category: FeedbackCategory;
+  locale: string;
+  version: string;
+  platform: FeedbackPlatform;
+  replyEmail?: string;
+  environment?: string;
+};
+
+/** 没有 Firebase 配置（纯 Web 预览 / 未注入环境变量）时抛出，调用方回落到邮件。 */
+export class FeedbackCloudUnavailableError extends Error {
+  constructor() {
+    super("feedback_cloud_unavailable");
+    this.name = "FeedbackCloudUnavailableError";
+  }
+}
+
+/** 反馈写入的超时时间：离线时 Firestore 会把写操作挂起，不能一直转圈。 */
+const FEEDBACK_WRITE_TIMEOUT_MS = 20000;
+
+/**
+ * 写入 Firestore。匿名登录只用于通过规则校验，uid 不会写进文档，
+ * 因此反馈本身不与账号或云备份身份关联。
+ */
+export async function submitFeedback(
+  input: SubmitFeedbackInput
+): Promise<void> {
+  const db = cloudFirestore();
+  if (!db) throw new FeedbackCloudUnavailableError();
+
+  const uid = await ensureCloudUid();
+  if (!uid) throw new FeedbackCloudUnavailableError();
+
+  const payload: Record<string, unknown> = {
+    message: input.message.trim().slice(0, MAX_FEEDBACK_LENGTH),
+    category: input.category,
+    locale: input.locale,
+    version: input.version || "",
+    platform: input.platform,
+    createdAt: serverTimestamp(),
+  };
+
+  // 选填字段只在用户真的填写时出现，避免空串占用规则里的字段白名单。
+  const reply = input.replyEmail?.trim();
+  if (reply) payload.replyEmail = reply;
+  const environment = input.environment?.trim();
+  if (environment) payload.environment = environment;
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      addDoc(collection(db, FEEDBACK_COLLECTION), payload),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("feedback_timeout")),
+          FEEDBACK_WRITE_TIMEOUT_MS
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 /** 邮件正文里正文段的上限，防止超长内容塞爆 mailto URI。 */
 const MAX_MESSAGE_LENGTH = 4000;

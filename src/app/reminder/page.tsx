@@ -36,10 +36,9 @@ type GoalCelebrationState = {
 };
 
 async function hideWindowAction(outcome: "confirmed" | "skipped" = "confirmed", expectedSession?: string) {
+  // 会话结果只上报 reminder_outcome 一条主事件，outcome 参数区分
+  // confirmed / skipped；不再额外发 fullscreen_skip，避免同一会话双算。
   track("reminder_outcome", { outcome, trigger: "desktop" });
-  if (outcome === "skipped") {
-    track("fullscreen_skip", { trigger: "desktop" });
-  }
   try {
     await invoke("hide_reminder_windows", { outcome, expectedSession: expectedSession ?? null });
   } catch (error) {

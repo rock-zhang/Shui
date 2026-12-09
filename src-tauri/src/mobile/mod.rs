@@ -194,7 +194,9 @@ pub(crate) fn record_pending_drink(app: &tauri::AppHandle, item: &PendingDrink) 
     } else {
         item.request_id.clone()
     };
-    crate::drink_store::save_drink_at(app, item.amount, &format!("manual:{id}"), at).is_ok()
+    crate::drink_store::save_drink_at(app, item.amount, &format!("manual:{id}"), at)
+        .map(|receipt| receipt.added)
+        .unwrap_or(false)
 }
 
 /// 今日页「预计下一杯」的统一形状，两端 command 都返回它。

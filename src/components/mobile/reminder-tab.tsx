@@ -230,7 +230,14 @@ export function ReminderTab() {
         description={t("mobile.reminder.gap.description")}
         tourId="gap"
       >
-        <div className="grid grid-cols-5 gap-1.5">
+        <div
+          className={cn(
+            "grid gap-1.5",
+            // 调试版会多一个「1 分钟」快测项，5 列会把第 6 个挤到下一行；
+            // 正式版仍是 5 项，和 Android 一致。
+            GAP_OPTIONS.length > 5 ? "grid-cols-6" : "grid-cols-5"
+          )}
+        >
           {GAP_OPTIONS.map((value) => (
             <Chip
               key={value}
@@ -359,6 +366,21 @@ export function ReminderTab() {
             />
           }
         />
+        {detectPlatform() === "ios" && (
+          <MobileRow
+            title={t("mobile.reminder.liveActivity.title")}
+            description={t("mobile.reminder.liveActivity.description")}
+            control={
+              <Switch
+                checked={general.isLiveActivity}
+                onCheckedChange={(value) =>
+                  patchGeneral({ isLiveActivity: value })
+                }
+                aria-label={t("mobile.reminder.liveActivity.title")}
+              />
+            }
+          />
+        )}
         <MobileRow
           title={t("mobile.reminder.sound.title")}
           description={t("mobile.reminder.sound.description")}

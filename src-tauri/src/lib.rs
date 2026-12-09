@@ -22,6 +22,9 @@ mod timer;
 mod desktop_widget;
 
 #[cfg(desktop)]
+mod desktop_relay;
+
+#[cfg(desktop)]
 mod autostart;
 #[cfg(any(desktop, target_os = "ios"))]
 mod desktop_analytics;
@@ -328,6 +331,7 @@ pub fn run() {
         crate::pro::sync_desktop_state,
         commands::start_timer,
         commands::get_app_runtime_info,
+        commands::get_desktop_timer_state,
         commands::get_installed_apps,
         crate::statistics_export::save_drink_history_csv,
         crate::statistics_export::save_stats_png,

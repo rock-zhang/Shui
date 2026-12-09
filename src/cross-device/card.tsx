@@ -29,7 +29,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { track, trackFunnel } from "@/lib/analytics";
+import { track, trackFunnel, trackOnce } from "@/lib/analytics";
 import { useI18n } from "@/lib/i18n";
 import { DOWNLOAD_URL, PLAY_STORE_URL } from "@/lib/pro-links";
 import {
@@ -120,7 +120,8 @@ export function CrossDeviceCard({
       if (viewedRef.current) return;
       viewedRef.current = true;
       const current = getCrossDeviceState();
-      track("cross_device_entry_view", {
+      // 卡片会随 tab 切换反复挂载，曝光按会话去重，避免一次浏览被放大成十几次。
+      trackOnce(`cross_device_entry_view:${variant}`, "cross_device_entry_view", {
         surface: variant,
         paired: Boolean(current.room),
       });

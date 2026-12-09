@@ -133,8 +133,8 @@ export function MeTab({
           位移量由 mobile-app 统一生成，顶栏与 tab bar 用的是同一份 style。
           aria-hidden 在子页展开时挂上，避免读屏器读到被盖住的内容。 */}
       <div style={parallaxStyle} aria-hidden={subpageOpen}>
-        {/* Pro 包：已登录时身份卡把 Pro 权益并进同一张卡；未登录时权益行仍
-            挂在登录卡下方。免费包不放整卡广告：升级引导跟着「多设备同步」
+        {/* Pro 包：身份卡只做身份，Pro 权益行统一挂在卡外单独一行；价格留在
+            Pro 介绍面板里。免费包不放整卡广告：升级引导跟着「多设备同步」
             入口走，在同步子页里按需展开（SyncCard 的 onUpgrade）。 */}
         <MeIdentityCard onUnlockPro={() => setProIntroOpen(true)} />
 

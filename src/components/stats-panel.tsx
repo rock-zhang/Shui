@@ -77,6 +77,7 @@ export function StatsPanel({
   showExport = true,
   fill = false,
   embedded = false,
+  showSummary = true,
 }: StatsPanelProps & {
   showExport?: boolean;
   /**
@@ -89,6 +90,8 @@ export function StatsPanel({
    * 边框与标题/描述，避免与外层容器的标题、边框重复。
    */
   embedded?: boolean;
+  /** 外层已经展示周视图统计时，不再重复渲染达标/连续/环比三格。 */
+  showSummary?: boolean;
 }) {
   const { t, locale } = useI18n();
   const [exporting, setExporting] = useState(false);
@@ -213,6 +216,7 @@ export function StatsPanel({
   const body = (
     <>
       {!embedded && header}
+      {showSummary && (
       <div className="mt-4 grid grid-cols-3 gap-2">
         <div className="rounded-md bg-muted/40 p-2.5">
           <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
@@ -249,6 +253,7 @@ export function StatsPanel({
           </p>
         </div>
       </div>
+      )}
 
       <div className={fillCells ? "mt-4" : "mt-4 overflow-x-auto"}>
         {/* 按行渲染（每行是同一个星期几），列数由周数决定：

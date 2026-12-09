@@ -110,17 +110,19 @@ function readStoredTab(): MobileTabId {
 /**
  * 原生提醒事件桥接。
  *
- * 必须放在 MobileConfigProvider 内部：「全屏提醒」关掉后，系统通知与定时器照常
- * 到达（统计、账本都照常记），但不再弹出全屏页。此前这个开关只写进配置、没有
- * 任何地方消费，关掉后前台照样弹全屏——界面在骗人。
+ * 必须放在 MobileConfigProvider 内部：「全屏提醒」开关控制整屏页的两种触发源——
+ * 到点自动弹出（前台计时）与点通知主体拉起。关掉后系统通知与定时器照常到达
+ * （统计、账本都照常记），只是不再弹整屏页；点通知仅正常打开 App 并落到今日页。
  */
 function ReminderEvents({
   openReminder,
+  goToToday,
 }: {
   openReminder: (trigger: ReminderTrigger) => void;
+  goToToday: () => void;
 }) {
   const { isTauri } = usePlatform();
-  const { general } = useMobileConfig();
+  const { general, hydrated } = useMobileConfig();
   // 回调不在渲染闭包里，用 ref 取最新值，避免改配置时重绑所有原生监听。
   const fullScreen = useRef(general.isFullScreen);
   fullScreen.current = general.isFullScreen;
@@ -154,17 +156,26 @@ function ReminderEvents({
     return () => disposers.forEach((dispose) => dispose());
   }, [isTauri, openReminder]);
 
-  // 通知主体点击：Kotlin 记下 pending 标志并让 WebView 派发 check 事件。
+  // 通知主体点击：原生记下 pending 标志并让 WebView 派发 check 事件。
   // 冷启动时该事件可能早于 React 挂载，因此启动时与恢复前台时各查一次；
   // 标志由 Rust 侧消费，保证一次点击只弹一次。
+  //
+  // 必须等配置 hydrate 完再消费：默认值是「开启」，若在读到真实配置前就按默认
+  // 弹了整屏，用户明明关了开关也会被弹一次。pending 标志不会被别处清掉，
+  // 晚一拍消费不会丢点击。
   useEffect(() => {
-    if (!isTauri) return;
+    if (!isTauri || !hydrated) return;
     const consume = () => {
       invoke<boolean>("consume_pending_reminder")
         .then((pending) => {
           if (!pending) return;
+          // 开关关掉：不拉起整屏页、不开启提醒会话，只把用户带到今日页承接这次点击。
+          if (!fullScreen.current) {
+            goToToday();
+            return;
+          }
           invoke("begin_mobile_reminder").catch(() => {});
-          if (fullScreen.current) openReminder("notification_click");
+          openReminder("notification_click");
         })
         .catch(() => {
           // 桌面预览没有这个命令。
@@ -180,7 +191,7 @@ function ReminderEvents({
       stop();
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [isTauri, openReminder]);
+  }, [isTauri, hydrated, openReminder, goToToday]);
 
   return null;
 }
@@ -407,6 +418,9 @@ export function MobileApp() {
     []
   );
 
+  // 「全屏提醒」关掉时，点通知栏落到今日页承接这次提醒。
+  const goToToday = useCallback(() => changeTab("today"), [changeTab]);
+
   // 评分弹窗要等整屏浮层落定再问：首启引导、通知三步引导、漏报弹窗、全屏提醒、
   // 反馈面板任一在屏上都算忙，交给下一次回前台再试（判定与冷却全在 Rust）。
   // 用 ref 镜像状态，避免这些值变化时反复重挂监听。
@@ -459,7 +473,7 @@ export function MobileApp() {
   return (
     <MobileConfigProvider>
       <NotificationPermissionProvider>
-        <ReminderEvents openReminder={openReminder} />
+        <ReminderEvents openReminder={openReminder} goToToday={goToToday} />
         <div className="mobile-root flex flex-col overflow-hidden bg-background text-foreground">
           <header className="shrink-0 px-5 pb-2 pt-2" style={headerStyle}>
             {/* 大标题范式：34px 粗体、无 eyebrow、副标题压到 13px 灰字。

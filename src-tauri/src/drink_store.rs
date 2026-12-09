@@ -206,10 +206,30 @@ fn save_drink_typed(
     now: DateTime<Local>,
 ) -> Result<Receipt, String> {
     let goal = goal_amount(app);
+    // 时间戳要在 now 被移进 record 之前取出来。
+    #[cfg(desktop)]
+    let stamped_at = now.timestamp_millis();
     let store = app
         .store("drink_history_store.json")
         .map_err(|e| e.to_string())?;
-    record(store.as_ref(), amount, request_id, drink_type, goal, now)
+    let receipt = record(store.as_ref(), amount, request_id, drink_type, goal, now)?;
+    // 桌面端主窗口常常隐藏在托盘，WebView 里的同步层跑不起来。这里复用通知栏
+    // 记水的设备级密钥直传，保证这一杯不依赖 WebView 也能到云端。
+    // 只直传 `manual:` 前缀的记录：Worker 固定写成 `manual:<requestId>`，
+    // 其它前缀（如 reminder:）本地 id 对不上，交给主窗口的常规上传处理。
+    #[cfg(desktop)]
+    if receipt.added {
+        if let Some(relay_id) = request_id.strip_prefix("manual:") {
+            crate::desktop_relay::relay_drink(
+                app,
+                amount,
+                stamped_at,
+                relay_id,
+                receipt.total,
+            );
+        }
+    }
+    Ok(receipt)
 }
 
 /// 每日目标；读不到时与 `record` 的兜底保持一致。
@@ -248,7 +268,11 @@ pub(crate) fn remote_today_amount(app: &tauri::AppHandle) -> u64 {
             if value["dateKey"].as_str() != Some(today.as_str()) {
                 return None;
             }
-            value["remoteAmount"].as_u64()
+            // pendingAmount 是对端记水后静默推送写入的增量：App 没打开时
+            // Web 层缓存还停在旧值，展示口径要把这一段补上。
+            let remote = value["remoteAmount"].as_u64().unwrap_or(0);
+            let pending = value["pendingAmount"].as_u64().unwrap_or(0);
+            Some(remote.saturating_add(pending))
         })
         .unwrap_or(0)
 }

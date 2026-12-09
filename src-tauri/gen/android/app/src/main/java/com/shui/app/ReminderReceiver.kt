@@ -258,7 +258,11 @@ object ReminderScheduler {
             val today = JSONObject(file.readText()).optJSONObject("today") ?: return 0
             val key = SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date())
             if (today.optString("dateKey") != key) return 0
-            today.optLong("remoteAmount", 0).coerceAtLeast(0)
+            val remote = today.optLong("remoteAmount", 0).coerceAtLeast(0)
+            // 对端记水后由服务端静默推送写入的增量：App 没打开时 Web 层的
+            // 缓存还停在旧值，这部分用来把「这一段」补上。
+            val pending = today.optLong("pendingAmount", 0).coerceAtLeast(0)
+            remote + pending
         } catch (_: Exception) {
             0
         }
@@ -488,6 +492,42 @@ object ReminderScheduler {
         context.getSharedPreferences(ReminderPlugin.PREFS, Context.MODE_PRIVATE)
             .getString(KEY_LAST_GOAL_RESULT, "") ?: ""
 
+    /**
+     * 此刻是否落在「该发提醒」的时段内（提醒时段 + 避开勿扰）。
+     *
+     * 排期算法（Kotlin scheduleNext / Rust next_slots）会把候选点对齐到时段起点，
+     * 但闹钟真正什么时候响不归我们管：Android 12+ 新装应用默认拿不到
+     * SCHEDULE_EXACT_ALARM，降级成 setAndAllowWhileIdle 后系统可能提前投递；
+     * 部分国产 ROM 还会把闹钟对齐到附近的 5 分钟刻度。真机出现过「设 09:00
+     * 开始、08:58 就响」，而且那条通知被当成有效提醒写进账本，下一杯顺着
+     * 08:58 的网格走到 09:18——不是排期算错，是发通知前少了一道时段复核。
+     *
+     * 发通知前统一拦一道，把所有「提前触发」的来源一网打尽，不必纠结到底是
+     * ROM 还是非精确闹钟。拦下后 onReceive 末尾照常 scheduleNext，把闹钟
+     * 重排到时段内的下一个点（08:58 被拦 → 重排到 09:00）。
+     *
+     * gap==1 测试档绕过，与 [shouldNotify] 的约定一致。
+     */
+    fun inReminderWindowNow(context: Context): Boolean {
+        if (gapMinutes(context) == 1L) return true
+        val alert = config(context)?.optJSONObject("alert") ?: return true
+        val minute = minutesOfDay(Calendar.getInstance())
+        if (!inWindow(
+                minute,
+                parseTime(alert.optString("timeStart", "09:00")),
+                parseTime(alert.optString("timeEnd", "18:00"))
+            )
+        ) return false
+        val general = config(context)?.optJSONObject("general")
+        if (general?.optBoolean("quietEnabled", false) == true && inWindow(
+                minute,
+                parseTime(general.optString("quietStart", "22:00")),
+                parseTime(general.optString("quietEnd", "07:00"))
+            )
+        ) return false
+        return true
+    }
+
     fun shouldNotify(context: Context): Boolean {
         if (!alertsEnabled(context)) return false
         if (config(context)?.optJSONObject("alert") == null) return false
@@ -497,6 +537,9 @@ object ReminderScheduler {
         if (general?.optBoolean("remoteSuppressed", false) == true) return false
         // gap==1 是测试档：即使今日已达标也要发，否则测试时喝够一杯就再也测不到。
         if (gapMinutes(context) == 1L) return true
+        // 时段闸门：闹钟被系统提前触发（08:58 响 09:00 的提醒）时在这里拦下，
+        // 由 onReceive 末尾的 scheduleNext 重排到时段内的下一个点。
+        if (!inReminderWindowNow(context)) return false
         val goal = goalAmount(context)
         // 达标判定按两端合计：今日页与通知进度已经显示合并后的进度，
         // 对端水量把目标喝满后就该停止提醒，否则会出现「100% 还在催」。

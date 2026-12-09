@@ -65,6 +65,8 @@ export interface GeneralConfig {
   quietEnabled: boolean;
   quietStart: string;
   quietEnd: string;
+  /** iOS：在灵动岛 / 锁屏实时活动里显示下一杯倒计时，可直接记水（16.1+）。 */
+  isLiveActivity: boolean;
 }
 
 /** 快捷杯量的合法范围与编辑步进（今日页长按卡片可自定义）。 */
@@ -113,6 +115,8 @@ export const DEFAULT_GENERAL: GeneralConfig = {
   quietEnabled: false,
   quietStart: "22:00",
   quietEnd: "07:00",
+  // 默认关闭：实时活动会出现在锁屏/灵动岛，必须由用户主动开启。
+  isLiveActivity: false,
 };
 
 export const GOLD_OPTIONS = [
@@ -483,6 +487,28 @@ export function onOpenSync(callback: () => void) {
   if (typeof window === "undefined") return () => {};
   window.addEventListener(OPEN_SYNC_EVENT, callback);
   return () => window.removeEventListener(OPEN_SYNC_EVENT, callback);
+}
+
+/**
+ * 注册远程推送并取回 token（仅手机端有实现）。
+ *
+ * 免费同步也要用它：手机 App 没运行时，桌面记的水只能靠服务端静默推送
+ * 刷进桌面小组件。桌面端 / 未配置推送时返回 null，调用方保持原样即可。
+ */
+export async function registerPushToken(
+  amounts: number[]
+): Promise<{ token: string; platform: string } | null> {
+  try {
+    const result = await invoke<{ token?: string; platform?: string }>("push_register", {
+      amounts,
+    });
+    return result?.token
+      ? { token: result.token, platform: result.platform ?? "" }
+      : null;
+  } catch {
+    // 桌面端没有这个命令；iOS 缺 GoogleService-Info.plist 时也会失败。
+    return null;
+  }
 }
 
 /** 移动端小组件读的是原生快照，水量变化后叫醒原生化重画。 */
