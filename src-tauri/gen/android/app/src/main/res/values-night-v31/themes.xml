@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深色下的启动画面：与 .shui-splash 的 .dark 纸色 token sp-paper (#0B0F12) 对齐。 -->
+    <style name="Theme.shui" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/shui_surface_dark</item>
+        <item name="android:windowSplashScreenBackground">@color/shui_splash_dark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
+    </style>
+</resources>

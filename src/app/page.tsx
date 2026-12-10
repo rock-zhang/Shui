@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { MobileApp } from "@/components/mobile/mobile-app";
+import { MobileSplash } from "@/components/mobile/splash-screen";
 import { detectPlatform } from "@/lib/mobile";
 
 type Shell = "loading" | "mobile" | "desktop";
@@ -13,17 +14,31 @@ type Shell = "loading" | "mobile" | "desktop";
  */
 export default function Home() {
   const [shell, setShell] = useState<Shell>("loading");
+  // 开屏只在本次 WebView 生命周期里播一次：React 树在前后台切换时不重挂。
+  const [splashOpen, setSplashOpen] = useState(true);
 
   useEffect(() => {
     const kind = detectPlatform();
     setShell(kind === "android" || kind === "ios" ? "mobile" : "desktop");
   }, []);
 
-  // Neutral first frame: no desktop flash, no hydration mismatch.
-  if (shell === "loading") {
-    return <div className="h-dvh w-full bg-background" aria-hidden="true" />;
-  }
-  if (shell === "mobile") return <MobileApp />;
-  // 桌面窗口直接指向 /setting/，这里仅作为不应到达的中性兜底，不显示任何语言相关的占位文案。
-  return <div className="h-dvh w-full bg-background" aria-hidden="true" />;
+  return (
+    <>
+      {shell === "mobile" ? (
+        <MobileApp key="app" />
+      ) : (
+        // Neutral first frame: no desktop flash, no hydration mismatch.
+        <div
+          key="placeholder"
+          className="h-dvh w-full bg-background"
+          aria-hidden="true"
+        />
+      )}
+      {/* 从首帧就盖住 WebView 的空白底：先按「loading」渲染，确认是桌面后再撤掉。
+          key 固定，平台判定完成后同一个实例继续播，不会重头再来。 */}
+      {shell !== "desktop" && splashOpen && (
+        <MobileSplash key="splash" onDone={() => setSplashOpen(false)} />
+      )}
+    </>
+  );
 }
