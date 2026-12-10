@@ -7,6 +7,11 @@
     <color name="shui_surface_light">#FFFFFFFF</color>
     <color name="shui_surface_dark">#FF020618</color>
 
+    <!-- Android 12+ 系统启动画面的背景色：必须与前端开屏 .shui-splash 的
+         纸色 token sp-paper 完全一致，否则「系统启动图 → WebView 开屏」会闪一次色差。 -->
+    <color name="shui_splash_light">#FFFBFAF6</color>
+    <color name="shui_splash_dark">#FF0B0F12</color>
+
     <!-- 桌面小组件（亮色）：糖果色板。
          底板 = 淡紫到淡蓝的梦幻渐变；进度环天蓝、达标薄荷绿；
          三档快捷按钮分别用薄荷 / 天蓝 / 蜜橙，像游戏里的道具按钮。

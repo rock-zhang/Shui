@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ 强制绘制系统启动画面，默认居中显示应用图标。
+         这里把背景换成开屏纸色、图标换成全透明，让系统启动图与 WebView
+         的开屏首帧连成同一张空纸，不再先闪一次应用图标。
+         前端对应：src/app/globals.css 的 .shui-splash 纸色 token sp-paper。 -->
+    <style name="Theme.shui" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/shui_surface_light</item>
+        <item name="android:windowSplashScreenBackground">@color/shui_splash_light</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
+    </style>
+</resources>

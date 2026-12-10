@@ -467,6 +467,169 @@ html[data-os="ios"] .mobile-tab-bar {
 .goal-lift { animation: goal-lift 420ms 160ms ease-out both; }
 .streak-banner { animation: streak-banner-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 
+/* ---- 开屏：青瓷盏注水。挂 Portal 到 body，只在冷启动播一次，纯 CSS/SVG。
+   色值全部走局部变量，深色下换成「墨夜 + 发光水面」，避免白屏闪一下。 ---- */
+.shui-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: var(--sp-paper);
+  transition: opacity 420ms var(--ease-ios);
+  --sp-paper: #fbfaf6;
+  --sp-porcelain-1: #f8fbf9;
+  --sp-porcelain-2: #ecf4f0;
+  --sp-porcelain-3: #ddebe5;
+  --sp-rim: #c3d7cf;
+  --sp-gloss: #ffffff;
+  --sp-foot: #d6e6df;
+  --sp-shadow: #7a8f88;
+  --sp-water-1: #eaf9fd;
+  --sp-water-2: #b7e4ee;
+  --sp-water-3: #8dcbdd;
+  --sp-stream: #a9deec;
+  --sp-mist: #d9f2f8;
+  --sp-ink: #3f3f39;
+}
+
+.dark .shui-splash {
+  --sp-paper: #0b0f12;
+  --sp-porcelain-1: #263637;
+  --sp-porcelain-2: #1a2628;
+  --sp-porcelain-3: #101a1c;
+  --sp-rim: #3d5556;
+  --sp-gloss: #b7e6e0;
+  --sp-foot: #16211f;
+  --sp-shadow: #000000;
+  --sp-water-1: #8fe3f2;
+  --sp-water-2: #3f9fb8;
+  --sp-water-3: #1f6c86;
+  --sp-stream: #77cfe4;
+  --sp-mist: #a9e6f2;
+  --sp-ink: #e6e3da;
+}
+
+.shui-splash[data-leaving="true"] { opacity: 0; }
+.shui-splash svg { display: block; width: 100%; height: 100%; }
+
+.splash-porcelain { fill: url(#splashPorcelain); stroke: var(--sp-rim); }
+.splash-rim { stroke: var(--sp-gloss); }
+.splash-gloss { stroke: var(--sp-gloss); }
+.splash-foot { fill: var(--sp-foot); }
+.splash-shadow { fill: url(#splashShadow); }
+.splash-stream { stroke: var(--sp-stream); }
+.splash-stream-light { stroke: var(--sp-gloss); }
+.splash-water-fill { fill: url(#splashWater); }
+.splash-ripple { stroke: var(--sp-gloss); }
+.splash-drop { fill: var(--sp-mist); }
+.splash-brand { fill: var(--sp-ink); }
+
+.splash-pot-body { fill: url(#splashPorcelain); stroke: var(--sp-rim); }
+.splash-pot-spout { fill: url(#splashPorcelain); stroke: var(--sp-rim); }
+.splash-pot-line { fill: none; stroke: var(--sp-rim); }
+.splash-pot-rib { fill: none; stroke: var(--sp-rim); opacity: 0.75; }
+.splash-pot-gloss { fill: none; stroke: var(--sp-gloss); }
+.splash-pot-lid { fill: var(--sp-porcelain-1); stroke: var(--sp-rim); }
+.splash-pot-mouth { fill: var(--sp-rim); }
+.splash-pot-foot { fill: var(--sp-foot); }
+
+.splash-stop-a { stop-color: var(--sp-porcelain-1); }
+.splash-stop-b { stop-color: var(--sp-porcelain-2); }
+.splash-stop-c { stop-color: var(--sp-porcelain-3); }
+.splash-wa { stop-color: var(--sp-water-1); }
+.splash-wb { stop-color: var(--sp-water-2); }
+.splash-wc { stop-color: var(--sp-water-3); }
+.splash-sh { stop-color: var(--sp-shadow); stop-opacity: 0.18; }
+
+@keyframes shui-splash-in {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes shui-splash-pour {
+  0%, 17% { opacity: 0; }
+  22% { opacity: 0.95; }
+  58% { opacity: 0.9; }
+  64%, 100% { opacity: 0; }
+}
+
+@keyframes shui-splash-fill {
+  0%, 18% { transform: translateY(400px); }
+  58%, 100% { transform: translateY(288px); }
+}
+
+@keyframes shui-splash-sway {
+  from { transform: translateX(0); }
+  to { transform: translateX(-42px); }
+}
+
+@keyframes shui-splash-ripple {
+  0% { opacity: 0; transform: scale(0.14); }
+  14% { opacity: 0.5; }
+  100% { opacity: 0; transform: scale(1); }
+}
+
+@keyframes shui-splash-drop {
+  0% { opacity: 0; transform: translateY(0) scale(0.6); }
+  24% { opacity: 0.85; transform: translateY(0) scale(1); }
+  70% { opacity: 0; transform: translateY(-11px) scale(0.7); }
+  100% { opacity: 0; }
+}
+
+@keyframes shui-splash-brand {
+  from { opacity: 0; letter-spacing: 10.5px; }
+  to { opacity: 1; letter-spacing: 5.2px; }
+}
+
+@keyframes shui-splash-pot {
+  0% { opacity: 0; transform: rotate(0deg) translateY(-5px); }
+  8% { opacity: 1; transform: rotate(0deg) translateY(0); }
+  18%, 58% { transform: rotate(-6deg) translateY(2px); }
+  74%, 100% { transform: rotate(0deg) translateY(0); }
+}
+
+@keyframes shui-splash-tail {
+  0%, 58% { opacity: 0; transform: translate(0, 0) scale(0.7); }
+  63% { opacity: 0.9; transform: translate(-3px, 10px) scale(1); }
+  72% { opacity: 0; transform: translate(-7px, 30px) scale(0.8); }
+  100% { opacity: 0; }
+}
+
+.splash-vessel { animation: shui-splash-in 320ms 60ms cubic-bezier(0.37, 0, 0.63, 1) both; }
+.splash-pot {
+  transform-box: view-box;
+  transform-origin: 152px 162px;
+  animation: shui-splash-pot 2000ms cubic-bezier(0.37, 0, 0.63, 1) both;
+}
+.splash-pour { animation: shui-splash-pour 2000ms cubic-bezier(0.37, 0, 0.63, 1) both; }
+.splash-fill { animation: shui-splash-fill 2000ms cubic-bezier(0.37, 0, 0.63, 1) both; }
+.splash-sway { animation: shui-splash-sway 7s linear infinite; }
+.splash-ripple-run {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: shui-splash-ripple 900ms 1150ms cubic-bezier(0.33, 0, 0.67, 1) both;
+}
+.splash-ripple-late { animation-delay: 1430ms; }
+.splash-drop-run { animation: shui-splash-drop 620ms 1150ms cubic-bezier(0.3, 0, 0.7, 1) both; }
+.splash-brand-run { animation: shui-splash-brand 460ms 1650ms cubic-bezier(0.22, 0.8, 0.28, 1) both; }
+
+/* 减弱动态效果：直接落到最终帧，不播过程。 */
+@media (prefers-reduced-motion: reduce) {
+  .splash-vessel,
+  .splash-pot,
+  .splash-pour,
+  .splash-sway,
+  .splash-ripple-run,
+  .splash-drop-run,
+  .splash-brand-run {
+    animation: none !important;
+  }
+  .splash-pour,
+  .splash-ripple-run,
+  .splash-drop-run { opacity: 0; }
+  .splash-fill { animation: none !important; transform: translateY(288px); }
+  .splash-brand-run { opacity: 1; letter-spacing: 5.2px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mobile-root *,
   .mobile-root *::before,
