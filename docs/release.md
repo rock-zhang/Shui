@@ -50,6 +50,8 @@ git push origin v0.3.0      # 再推 tag，推送即触发发布流水线
 | `SHUI_GA4_API_SECRET` | 桌面端 GA4 Measurement Protocol API secret | 桌面统计跳过 |
 | `SHUI_GOOGLE_OAUTH_CLIENT_ID` | 桌面 Google 登录的 OAuth client（与 Pro 仓同值） | 桌面构建失败（登录入口不可用） |
 | `SHUI_GOOGLE_OAUTH_CLIENT_SECRET` | 同上，OAuth client secret | 同上 |
+| `SHUI_APPLE_WEB_CLIENT_ID` | 桌面 Apple 登录的 Services ID（Apple Developer → Identifiers → Services IDs） | 桌面构建失败（Apple 登录入口不可用） |
+| `SHUI_APPLE_WEB_ENDPOINT` | Apple Web 授权的中转地址，即 Worker 根地址（`https://shui-purchase-verify.<子域>.workers.dev`） | 同上 |
 | `ANDROID_KEYSTORE_BASE64` | release keystore 的 base64 | 本地构建回退 debug；CI tag 发布直接失败 |
 | `ANDROID_KEYSTORE_PASSWORD` | keystore 密码 | 同上 |
 | `ANDROID_KEY_ALIAS` | key alias | 同上 |

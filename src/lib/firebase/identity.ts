@@ -13,10 +13,13 @@ import {
   EmailAuthProvider,
   GoogleAuthProvider,
   OAuthProvider,
+  browserLocalPersistence,
   getAuth,
+  initializeAuth,
   isSignInWithEmailLink,
   linkWithCredential,
   onAuthStateChanged,
+  reauthenticateWithCredential,
   sendSignInLinkToEmail,
   signInAnonymously,
   signInWithCredential,
@@ -25,9 +28,21 @@ import {
   type ActionCodeSettings,
   type Auth,
   type AuthCredential,
+  type User,
 } from "firebase/auth";
-import { getFirestore, type Firestore } from "firebase/firestore";
+import {
+  deleteDoc,
+  doc,
+  getFirestore,
+  type Firestore,
+} from "firebase/firestore";
 import { FIREBASE_APP_NAME } from "@/lib/constants";
+import { detectPlatform } from "@/lib/mobile";
+import {
+  requestAppleIdToken,
+  revokeAppleAuthorization,
+  type AppleCredential,
+} from "@/lib/firebase/apple";
 
 interface CloudFirebaseConfig {
   apiKey: string;
@@ -40,6 +55,8 @@ export interface CloudIdentity {
   uid: string;
   email: string | null;
   anonymous: boolean;
+  /** 已绑定的登录方式（`google.com` / `apple.com`），用于区分账号来源。 */
+  providerIds?: string[];
 }
 
 /** 必须写成静态的 `process.env.NEXT_PUBLIC_*`，Next 才会在编译期内联。 */
@@ -81,8 +98,28 @@ export function cloudAuth(): Auth | null {
   if (auth) return auth;
   const instance = cloudApp();
   if (!instance) return null;
-  auth = getAuth(instance);
+  auth = createCloudAuth(instance);
   return auth;
+}
+
+/**
+ * 建 Auth 实例。
+ *
+ * iOS 的 WKWebView 跑在 `tauri://localhost` 自定义 scheme 上：localStorage 读写
+ * 正常，但 IndexedDB 的打开回调 / 事务在部分系统版本上永远不返回。Firebase
+ * Auth 默认优先用 indexedDBLocalPersistence，于是 `authStateReady()` 与登录
+ * 请求会一直挂着——表现就是「点了登录，按钮永远停在 Working…」，且拿不到任何
+ * 错误码。iOS 固定改走 localStorage 持久化，绕开这条不回调的链路；
+ * 其余平台保持默认（IndexedDB 更稳、容量更大）。
+ */
+function createCloudAuth(instance: FirebaseApp): Auth {
+  if (detectPlatform() !== "ios") return getAuth(instance);
+  try {
+    return initializeAuth(instance, { persistence: browserLocalPersistence });
+  } catch {
+    // Pro 同步层等入口可能已经先调过 getAuth，沿用那个实例即可。
+    return getAuth(instance);
+  }
 }
 
 export function cloudFirestore(): Firestore | null {
@@ -126,6 +163,9 @@ export function currentCloudIdentity(): CloudIdentity | null {
     uid: user.uid,
     email: user.email,
     anonymous: user.isAnonymous,
+    providerIds: user.providerData
+      .map((info) => info?.providerId ?? "")
+      .filter(Boolean),
   };
 }
 
@@ -144,7 +184,14 @@ export function watchCloudIdentity(
   return onAuthStateChanged(instance, (user) => {
     listener(
       user
-        ? { uid: user.uid, email: user.email, anonymous: user.isAnonymous }
+        ? {
+            uid: user.uid,
+            email: user.email,
+            anonymous: user.isAnonymous,
+            providerIds: user.providerData
+              .map((info) => info?.providerId ?? "")
+              .filter(Boolean),
+          }
         : null
     );
   });
@@ -188,6 +235,125 @@ export async function signOutCloudAccount(): Promise<void> {
   await ensureCloudUid();
 }
 
+/** 当前账号是否由 Sign in with Apple 创建（看实际绑定，不看本次登录方式）。 */
+function isAppleAccount(user: User): boolean {
+  return user.providerData.some((info) => info?.providerId === "apple.com");
+}
+
+/**
+ * 删号前撤销 Apple 侧授权（5.1.1(v)）。
+ *
+ * Apple 的 /auth/revoke 不认 identity token，只认 refresh/access token；客户端
+ * 唯一能现拿的是一次性 authorizationCode（5 分钟），所以必须重新拉起授权面板。
+ * Firebase 也要求删号前 recent login，这次重新授权正好一并满足。
+ *
+ * 全程 best-effort：Apple 规定即使撤销失败也必须完成删号，任何一步失败都只
+ * 记日志、不向上抛——否则用户会被卡在一个删不掉的账号上。需要用户手动撤销
+ * 的兜底（系统设置里移除授权）由 UI 文案承担。
+ */
+async function revokeAppleAuthorizationIfNeeded(user: User): Promise<void> {
+  // 桌面端走 Web 授权：授权码在登录换 token 时就已被消耗，删号时拿不到新
+  // code；5.1.1(v) 只约束 App Store 分发包，因此桌面跳过，由文案引导用户
+  // 在 Apple ID 设置里手动移除。
+  if (detectPlatform() !== "ios" || !isAppleAccount(user)) return;
+
+  // 重新授权一次，同一份凭据里 code 用于撤销、idToken+nonce 用于刷新登录，
+  // 不能弹两次面板。用户取消是正常路径，静默跳过。
+  let credential: AppleCredential;
+  try {
+    credential = await requestAppleIdToken();
+  } catch (error) {
+    const code = error instanceof Error ? error.message : String(error);
+    if (code !== "apple_cancelled") {
+      console.error(`[deleteAccount] apple re-auth failed code=${code}`);
+    }
+    return;
+  }
+  const { authorizationCode } = credential;
+  if (!authorizationCode) {
+    console.warn("[deleteAccount] apple re-auth returned no authorizationCode");
+    return;
+  }
+
+  // 删号要求近期登录过；用这次重新授权的 idToken reauthenticate，避免
+  // user.delete() 抛 auth/requires-recent-login。失败不阻断，后面 delete 自己报。
+  try {
+    const provider = new OAuthProvider("apple.com");
+    await reauthenticateWithCredential(
+      user,
+      provider.credential({
+        idToken: credential.idToken,
+        rawNonce: credential.rawNonce,
+      })
+    );
+  } catch (error) {
+    console.error("[deleteAccount] apple reauthenticate failed", error);
+  }
+
+  // 用删号前仍有效的 Firebase ID token 调 Worker 撤销。
+  try {
+    const idToken = await user.getIdToken();
+    await revokeAppleAuthorization(authorizationCode, idToken);
+  } catch (error) {
+    console.error("[deleteAccount] apple revoke failed", error);
+  }
+}
+
+/**
+ * 永久删除云账号（Apple App Review 5.1.1(v) 硬性要求：支持建号就必须能在
+ * App 内删除）。删除 Firebase Auth 用户后 uid 立即失效，因此必须**先**用它
+ * 删掉自己名下的云数据，最后才删 Auth 账号本身——顺序反了就再也没有权限。
+ *
+ * 清理范围：
+ *  - Sign in with Apple 的 token 撤销：删除前 best-effort 完成（见上方 helper）；
+ *  - entitlements/{uid}：买断权益（规则放行本人删除），删掉等于放弃 Pro；
+ *  - users/{uid}：云备份快照（规则已放行本人删除）；
+ *  - Auth 账号本身。
+ *
+ * 不在本函数处理的（保持数据完整性 / 需要服务端权限）：
+ *  - rooms/*：跨设备共享，删的是「账号」不是「房间」，其他成员还要继续同步；
+ *    设备对本机的解绑由上层 sync 引擎的 deleteAccount 负责。
+ *  - purchases/{hash}、transactions/{id}：退款对账凭据，服务端持有，客户端无权限。
+ *
+ * 删完不重建匿名身份：删除账号后用户应停留在「未登录」，由上层决定是否
+ * 重新 initialize——否则会立刻生成一个新 uid，看起来像「删了又建」。
+ */
+export async function deleteCloudAccount(): Promise<void> {
+  const instance = cloudAuth();
+  if (!instance) throw new Error("cloud_not_configured");
+  await instance.authStateReady();
+  const user = instance.currentUser;
+  if (!user) throw new Error("cloud_no_user");
+  const uid = user.uid;
+
+  // 必须在 user.delete() 之前：删号后 idToken 立即失效，再也调不动撤销端点。
+  await revokeAppleAuthorizationIfNeeded(user);
+
+  const db = cloudFirestore();
+  if (db) {
+    // 单条文档删除，逐条容错：某一条失败（例如文档本就不存在）不该卡住整
+    // 个删除流程。真正必须成功的是最后的 Auth 删除——它决定了账号是否真删。
+    for (const path of [`entitlements/${uid}`, `users/${uid}`]) {
+      try {
+        await deleteDoc(doc(db, path));
+      } catch (error) {
+        const code =
+          error && typeof error === "object"
+            ? String((error as { code?: unknown }).code ?? "")
+            : "";
+        // permission-denied / not-found 都视为「已无此数据」，继续删账号。
+        if (code !== "permission-denied" && code !== "not-found") {
+          console.error(`[deleteAccount] cleanup ${path} failed code=${code}`);
+        }
+      }
+    }
+  }
+
+  // Firebase 要求「近期登录过」才能删账号，否则抛 auth/requires-recent-login。
+  // 上层捕获后提示用户重新登录再删，不在底层吞掉。
+  await user.delete();
+}
+
 function authErrorCode(error: unknown): string {
   return error && typeof error === "object"
     ? String((error as { code?: unknown }).code ?? "")
@@ -214,11 +380,17 @@ function isCredentialAlreadyInUse(error: unknown): boolean {
  * 匿名用户先 `link`：买断权益与云备份都挂在 uid 上，直接 `signIn` 会把它们
  * 留在旧账号里。凭据已属于另一个 Firebase 用户时 link 必然失败，此时退回
  * 登录到那个既有账号——这也是「先把匿名身份升级成账号」的唯一合理路径。
+ *
+ * 注意：link 请求失败时，这份凭据可能已被服务端消费（Apple 尤其明显：
+ * 同一 id_token 重放会报 `MISSING_OR_INVALID_NONCE: Duplicate credential`）。
+ * 因此调用方必须传入 `refreshCredential`，重新走一次授权换一份新凭据再登录，
+ * 不能直接拿旧凭据重试 signIn。
  */
 async function linkOrSignIn(
   instance: Auth,
   credential: AuthCredential,
-  tag: string
+  tag: string,
+  refreshCredential?: () => Promise<AuthCredential>
 ): Promise<void> {
   // 恢复完成前 currentUser 为 null，会被误判成「没有匿名身份」而跳过 link。
   await instance.authStateReady();
@@ -232,6 +404,9 @@ async function linkOrSignIn(
         // 打码：只输出错误码，不输出 token。
         console.error(`[${tag}] link failed code=${authErrorCode(error)}`);
         throw error;
+      }
+      if (refreshCredential) {
+        credential = await refreshCredential();
       }
     }
   }
@@ -255,11 +430,23 @@ export async function signInWithGoogleIdToken(idToken: string): Promise<void> {
   await linkOrSignIn(instance, GoogleAuthProvider.credential(idToken), "google");
 }
 
+function appleFirebaseCredential(idToken: string, rawNonce: string): AuthCredential {
+  return new OAuthProvider("apple.com").credential({ idToken, rawNonce });
+}
+
 /**
  * Sign in with Apple。
  *
- * `rawNonce` 是原生发起授权时的未哈希 nonce——Apple 把它的 SHA256 写进了
- * identityToken，Firebase 用原值校验，缺了会报 invalid-credential。
+ * `rawNonce` 是原生发起授权时的未哈希 nonce——Apple 把它的 SHA256（小写
+ * hex）写进了 identityToken，Firebase 用原值重算校验，缺了会报
+ * invalid-credential。桌面与 iOS 的 nonce 口径一致，都是 lowercase hex；
+ * 交给 Apple 的 hash 由 Rust / Swift 生成，这里只需把未哈希原值透传。
+ *
+ * 这里**直接** `signInWithCredential`：Apple 身份不能同时属于两个 Firebase
+ * 账号，先 link 匿名 uid 必然失败（credential-already-in-use），且失败时
+ * id_token 已被消费，只能再授权一次——用户会被迫点两次。直接登录以已有
+ * Apple 账号的数据为准；本机匿名 uid 上的云备份不迁移（买断权益本身就要求
+ * 先登录，匿名 uid 上不会有）。
  */
 export async function signInWithAppleIdToken(
   idToken: string,
@@ -267,12 +454,15 @@ export async function signInWithAppleIdToken(
 ): Promise<void> {
   const instance = cloudAuth();
   if (!instance) throw new Error("cloud_not_configured");
-  const provider = new OAuthProvider("apple.com");
-  await linkOrSignIn(
-    instance,
-    provider.credential({ idToken, rawNonce }),
-    "apple"
-  );
+  try {
+    await signInWithCredential(
+      instance,
+      appleFirebaseCredential(idToken, rawNonce)
+    );
+  } catch (error) {
+    console.error(`[apple] signIn failed code=${authErrorCode(error)}`);
+    throw error;
+  }
 }
 
 /** 邮箱魔法链接需要公网落地页；未配置时调用方应隐藏入口。 */

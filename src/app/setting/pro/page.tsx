@@ -30,7 +30,7 @@ import {
   proCompareKey,
   type ProCompareRow,
 } from "@/lib/pro-copy";
-import { PLAY_STORE_URL } from "@/lib/pro-links";
+import { APP_STORE_URL, PLAY_STORE_URL } from "@/lib/pro-links";
 import { openProDesktop } from "@/components/pro-desktop-build";
 import { useEntitlement } from "@/hooks/use-entitlement";
 import { useCloudAccount } from "@/hooks/use-cloud-account";
@@ -236,10 +236,12 @@ function ProAccountStatus() {
   const {
     account,
     configured,
-    provider,
+    providers,
     signInAvailable,
     busy,
+    pendingProvider,
     failed,
+    failedProvider,
     signIn,
     signOut,
   } = useCloudAccount();
@@ -260,10 +262,17 @@ function ProAccountStatus() {
 
   const unlocked = isProUnlocked(entitlement);
 
-  // 桌面端装不了 Play 版本，这里给一条「去手机上装」的明确入口。
-  const openPlay = () => {
-    trackFunnel("pro_cta_click", { surface: "pro_page", channel: "play" });
-    void openUrl(PLAY_STORE_URL).catch(() => {});
+  // 桌面端装不了手机版，给 Android / iOS 两条入口让用户自己选。
+  // 不按登录渠道推断手机系统：Apple 登录也可能配 Android 手机，送错商店
+  // 等于把人带到装不了的应用页。
+  const openMobileStore = (os: "android" | "ios") => {
+    const url = os === "ios" ? APP_STORE_URL : PLAY_STORE_URL;
+    if (!url) return;
+    trackFunnel("pro_cta_click", {
+      surface: "pro_page",
+      channel: os === "ios" ? "appstore" : "play",
+    });
+    void openUrl(url).catch(() => {});
   };
 
   // 权益读取是异步的，给一次可见的反馈，否则点完像没反应。
@@ -299,15 +308,25 @@ function ProAccountStatus() {
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {/* 未登录：唯一的动作是登录，登录后同一张卡会自动变成已解锁。 */}
           {!account && configured && signInAvailable && (
-            <Button size="sm" disabled={busy} onClick={() => void signIn()}>
-              {busy
-                ? t("settings.data.cloud.working")
-                : t(
-                    provider === "apple"
-                      ? "settings.data.cloud.continueWithApple"
-                      : "settings.data.cloud.continueWithGoogle"
-                  )}
-            </Button>
+            <>
+              {providers.map((item, index) => (
+                <Button
+                  key={item}
+                  size="sm"
+                  variant={index === 0 ? "default" : "outline"}
+                  disabled={busy}
+                  onClick={() => void signIn(item)}
+                >
+                  {busy && pendingProvider === item
+                    ? t("settings.data.cloud.working")
+                    : t(
+                        item === "apple"
+                          ? "settings.data.cloud.continueWithApple"
+                          : "settings.data.cloud.continueWithGoogle"
+                      )}
+                </Button>
+              ))}
+            </>
           )}
           {/* 已登录但没有权益：给「重新检查」和「换账号」两条路。 */}
           {account && !unlocked && (
@@ -340,7 +359,11 @@ function ProAccountStatus() {
 
       {failed && (
         <p role="alert" className="mt-2 text-xs text-destructive">
-          {t("settings.data.cloud.error.google")}
+          {t(
+            failedProvider === "apple"
+              ? "settings.data.cloud.error.apple"
+              : "settings.data.cloud.error.google"
+          )}
         </p>
       )}
 
@@ -359,15 +382,34 @@ function ProAccountStatus() {
         </p>
       )}
 
-      {/* 已解锁的用户也可能还没装手机端；这一条始终显示，Pro 桌面包同样有。 */}
-      <button
-        type="button"
-        onClick={openPlay}
-        className="mt-2 inline-flex items-center gap-1.5 text-xs text-sky-600 hover:underline dark:text-sky-400"
-      >
-        <Smartphone className="h-3.5 w-3.5" aria-hidden />
-        {t("pro.account.installMobile")}
-      </button>
+      {/* 已解锁的用户也可能还没装手机端；这一条始终显示。两个商店都列出来
+          让用户按自己手机选，不按登录渠道猜（Apple 登录也可能配 Android）。 */}
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+        <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+          <Smartphone className="h-3.5 w-3.5" aria-hidden />
+          {t("pro.account.installMobile")}
+        </span>
+        <button
+          type="button"
+          onClick={() => openMobileStore("android")}
+          className="text-sky-600 hover:underline dark:text-sky-400"
+        >
+          {t("desktop.phoneHandoff.playCta")}
+        </button>
+        {APP_STORE_URL ? (
+          <button
+            type="button"
+            onClick={() => openMobileStore("ios")}
+            className="text-sky-600 hover:underline dark:text-sky-400"
+          >
+            {t("desktop.phoneHandoff.appStoreCta")}
+          </button>
+        ) : (
+          <span className="text-muted-foreground">
+            {t("desktop.phoneHandoff.iosPending")}
+          </span>
+        )}
+      </div>
 
       {/* 已买断却还在免费包里跑：钱已经花了，必须明确给出「换 Pro 桌面版」
           这一步，否则用户会以为买了个寂寞。 */}

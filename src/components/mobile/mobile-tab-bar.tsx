@@ -43,8 +43,9 @@ export function MobileTabBar({
   const showUpdateDot = available && !seen;
   return (
     <nav
-      className="mobile-tab-bar flex shrink-0 items-stretch px-2 pt-1.5"
+      className="mobile-tab-bar relative z-10 flex shrink-0 items-stretch px-2 pt-1.5"
       aria-label={t("mobile.nav.label")}
+      data-skin={active === "today" ? "c" : undefined}
       style={style}
     >
       {MOBILE_TABS.map((tab) => {
@@ -67,7 +68,12 @@ export function MobileTabBar({
               selected ? "text-primary" : "text-muted-foreground"
             )}
           >
-            <span className="relative inline-flex">
+            <span
+              className={cn(
+                "relative inline-flex",
+                selected && active === "today" && "c-tab-pill"
+              )}
+            >
               <Icon
                 className="h-6 w-6"
                 strokeWidth={selected ? 2.1 : 1.7}

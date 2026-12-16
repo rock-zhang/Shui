@@ -23,6 +23,8 @@ import {
   emitRefresh,
   onCheckReminder,
   onShowReminder,
+  readHealthSyncState,
+  syncHealthToday,
   type MobileTabId,
 } from "@/lib/mobile";
 import {
@@ -117,9 +119,12 @@ function readStoredTab(): MobileTabId {
 function ReminderEvents({
   openReminder,
   goToToday,
+  celebrateDrink,
 }: {
   openReminder: (trigger: ReminderTrigger) => void;
   goToToday: () => void;
+  /** 锁屏卡片 / 灵动岛点了杯量：那一笔已由原生记过，只播独立的成功动画。 */
+  celebrateDrink: (amount: number) => void;
 }) {
   const { isTauri } = usePlatform();
   const { general, hydrated } = useMobileConfig();
@@ -127,11 +132,65 @@ function ReminderEvents({
   const fullScreen = useRef(general.isFullScreen);
   fullScreen.current = general.isFullScreen;
 
+  // 配置可能还没读完（冷启动尤其常见）。杯量按钮的礼炮不依赖配置，可以立刻播；
+  // 「点通知主体」要不要弹整屏对话取决于「全屏提醒」开关，必须等配置就绪，
+  // 先把结果存下来，等 hydrated 再处理。
+  const hydratedRef = useRef(hydrated);
+  hydratedRef.current = hydrated;
+  const queuedPlainClick = useRef(false);
+
+  // 消费原生留下的一次性标记。多条入口（启动/回前台、原生通知、Rust 轮询）共用它：
+  // 标记只会被取走一次，谁先到谁处理，避免礼炮放两遍。
+  const consume = useCallback(() => {
+    // iOS 返回杯量（0 = 只是点了通知主体，没有具体金额）；Android 仍是布尔。
+    invoke<number | boolean | null>("consume_pending_reminder")
+      .then((result) => {
+        if (result === null || result === false) return;
+        const amount =
+          typeof result === "number" && Number.isFinite(result) && result > 0
+            ? result
+            : 0;
+        // 卡片 / 灵动岛的杯量按钮：水已经由 AppIntent 记过了，这里只播一次
+        // 独立的成功动画，不再拉起「喝了么」整屏提醒——那条链路是给「到点提醒」
+        // 和「点通知主体」用的，两件事不该挤在同一屏。
+        if (amount > 0) {
+          celebrateDrink(amount);
+          return;
+        }
+        if (!hydratedRef.current) {
+          queuedPlainClick.current = true;
+          return;
+        }
+        // 开关关掉：不拉起整屏页、不开启提醒会话，只把用户带到今日页承接这次点击。
+        if (!fullScreen.current) {
+          goToToday();
+          return;
+        }
+        invoke("begin_mobile_reminder").catch(() => {});
+        openReminder("notification_click");
+      })
+      .catch(() => {
+        // 桌面预览没有这个命令。
+      });
+  }, [celebrateDrink, goToToday, openReminder]);
+
+  // 配置就绪后补上刚才被推迟的那次「点通知主体」。
+  useEffect(() => {
+    if (!hydrated || !queuedPlainClick.current) return;
+    queuedPlainClick.current = false;
+    if (!fullScreen.current) {
+      goToToday();
+      return;
+    }
+    invoke("begin_mobile_reminder").catch(() => {});
+    openReminder("notification_click");
+  }, [hydrated, goToToday, openReminder]);
+
   useEffect(() => {
     if (!isTauri) return;
     const disposers: Array<() => void> = [];
-    const bind = (event: string, handler: () => void) => {
-      listen(event, handler)
+    const bind = (event: string, handler: (payload: unknown) => void) => {
+      listen(event, (e) => handler(e.payload))
         .then((unlisten) => disposers.push(unlisten))
         .catch(() => {
           // Browser preview has no native event bus.
@@ -150,11 +209,15 @@ function ReminderEvents({
       remind("alarm");
     });
     bind("timer-complete", () => remind("alarm"));
+    // 灵动岛 / 锁屏卡片的杯量按钮：Rust 每 2 秒轮询到待消费金额后推过来。
+    // 热启动（App 已经在后台）时 WKWebView 不一定触发 visibilitychange，
+    // 只靠启动时那次 consume 会漏掉，必须同时走事件。
+    bind("mobile-reminder-tap", () => consume());
     // A drink recorded from a notification action happens on the native side.
     bind("drink-recorded-from-notification", emitRefresh);
 
     return () => disposers.forEach((dispose) => dispose());
-  }, [isTauri, openReminder]);
+  }, [isTauri, openReminder, celebrateDrink, consume]);
 
   // 通知主体点击：原生记下 pending 标志并让 WebView 派发 check 事件。
   // 冷启动时该事件可能早于 React 挂载，因此启动时与恢复前台时各查一次；
@@ -164,39 +227,32 @@ function ReminderEvents({
   // 弹了整屏，用户明明关了开关也会被弹一次。pending 标志不会被别处清掉，
   // 晚一拍消费不会丢点击。
   useEffect(() => {
-    if (!isTauri || !hydrated) return;
-    const consume = () => {
-      invoke<boolean>("consume_pending_reminder")
-        .then((pending) => {
-          if (!pending) return;
-          // 开关关掉：不拉起整屏页、不开启提醒会话，只把用户带到今日页承接这次点击。
-          if (!fullScreen.current) {
-            goToToday();
-            return;
-          }
-          invoke("begin_mobile_reminder").catch(() => {});
-          openReminder("notification_click");
-        })
-        .catch(() => {
-          // 桌面预览没有这个命令。
-        });
-    };
+    // 不等配置 hydrate：杯量按钮的礼炮要在 App 首帧就出来，配置只影响
+    // 「点通知主体」那条路径，交给上面的 queuedPlainClick 延后处理。
+    if (!isTauri) return;
     const onVisible = () => {
       if (document.visibilityState === "visible") consume();
     };
     const stop = onCheckReminder(consume);
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    window.addEventListener("pageshow", onVisible);
     consume();
     return () => {
       stop();
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+      window.removeEventListener("pageshow", onVisible);
     };
-  }, [isTauri, hydrated, openReminder, goToToday]);
+  }, [isTauri, consume]);
 
   return null;
 }
 
-type ActiveReminder = { session: string | null; trigger: ReminderTrigger };
+type ActiveReminder = {
+  session: string | null;
+  trigger: ReminderTrigger;
+};
 
 /**
  * iOS：子页推入时盖在底层上的黑色压暗遮罩。
@@ -235,7 +291,11 @@ function MobileParallaxDim({ active }: { active: boolean }) {
   );
 }
 
-export function MobileApp() {
+/**
+ * @param splashReady 开屏是否已经退场。开屏是盖在整个 App 之上的 fixed 层，
+ * 冷启动时礼炮若在它下面播放就完全看不到，必须等它撤掉再放。
+ */
+export function MobileApp({ splashReady = true }: { splashReady?: boolean }) {
   const { t, locale } = useI18n();
   const [tab, setTab] = useState<MobileTabId>("today");
   const [activeReminder, setActiveReminder] = useState<ActiveReminder | undefined>(
@@ -265,6 +325,34 @@ export function MobileApp() {
   useEffect(() => {
     if (isAndroid) installBackToClose();
   }, [isAndroid]);
+  // iOS：回前台时把「健康」里其他 App 记的水读回来，合并进今日进度。
+  // 只在用户开启同步后运行；数值有变化时 Rust 会顺带刷新小组件与实时活动，
+  // 这里再广播一次 refresh，让今日页与统计跟着重读。
+  useEffect(() => {
+    if (!isIOS) return;
+    let stopped = false;
+    const sync = () => {
+      if (document.visibilityState !== "visible") return;
+      void readHealthSyncState()
+        .then((state) => {
+          if (stopped || !state.enabled) return undefined;
+          return syncHealthToday().then((total) => {
+            if (stopped || total === null) return;
+            emitRefresh();
+          });
+        })
+        .catch(() => {});
+    };
+    sync();
+    const onForeground = () => sync();
+    document.addEventListener("visibilitychange", onForeground);
+    window.addEventListener("shui:foreground", onForeground);
+    return () => {
+      stopped = true;
+      document.removeEventListener("visibilitychange", onForeground);
+      window.removeEventListener("shui:foreground", onForeground);
+    };
+  }, [isIOS]);
   // 宿主标记挂在 <html> 上而不是 .mobile-root：sheet / dialog 走 Portal 渲染到
   // body 下，挂在 .mobile-root 上的选择器管不到它们。iOS 专属的滚动条、按压态、
   // 动效曲线、安全区补白都靠这个标记隔离，Android 审核版的观感保持不变。
@@ -290,21 +378,42 @@ export function MobileApp() {
   );
   const scrollOffsets = useRef<Partial<Record<MobileTabId, number>>>({});
 
-  // 从系统设置改权限返回时，Android 可能重建 Activity（部分 ROM 甚至会重启
-  // 进程来应用权限变更），WebView 重新加载会让整棵 React 树重挂载，内存里的
-  // tab 就退回「今日」——看起来像 App 自己重启了。落到 localStorage 后恢复，
-  // 重挂载在视觉上完全无感。
+  // 从系统设置改权限返回时，Android 可能重建 Activity，WebView 重新加载会让整棵
+  // React 树重挂载，内存里的 tab 就退回「今日」——看起来像 App 自己重启了。这种
+  // 「进程还活着、只重载了 WebView」的情况恢复上次停留的 tab；真正杀掉 App 再打开
+  // 则应该回到今日页。两者在 JS 侧长得一模一样，只能问 Rust 的进程状态。
   // 用 effect 而非 useState 初始值：静态导出的 HTML 里必须是「今日」，
   // 否则首帧 hydration 与服务端不一致。
   useEffect(() => {
-    const initial = readStoredTab();
-    tabRef.current = initial;
-    setTab(initial);
-    // 首帧挂载完成：记录初始 tab、安装 JS 异常捕获并同步一次用户属性。
-    track("app_ready", { initial_tab: initial });
-    screenView(initial);
+    // 首帧挂载：安装 JS 异常捕获并同步一次用户属性。
     installErrorTracking();
     syncAnalyticsProperties();
+    let cancelled = false;
+    void (async () => {
+      let coldStart = false;
+      try {
+        coldStart = await invoke<boolean>("consume_cold_start");
+      } catch {
+        // 浏览器预览、桌面壳预览没有这条命令，照旧恢复上次停留的页。
+      }
+      if (cancelled) return;
+      if (coldStart) {
+        // 初始 state 已经是「今日」，这里不能再 setTab：新人引导会切到「提醒」页
+        // 并在可见 tab 里高亮目标，晚一步的「今日」会把它冲掉。也不写回存储，
+        // 避免覆盖引导刚选中的 tab。
+        track("app_ready", { initial_tab: "today", cold_start: true });
+        screenView("today");
+        return;
+      }
+      const initial = readStoredTab();
+      tabRef.current = initial;
+      setTab(initial);
+      track("app_ready", { initial_tab: initial, cold_start: false });
+      screenView(initial);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // 冷启动即恢复多端同步，不能等用户打开「我的」页才初始化：
@@ -419,7 +528,42 @@ export function MobileApp() {
   );
 
   // 「全屏提醒」关掉时，点通知栏落到今日页承接这次提醒。
-  const goToToday = useCallback(() => changeTab("today"), [changeTab]);
+  // 首启引导期间例外：高亮目标都在「提醒」页，此时把 tab 切走会让引导量到
+  // 隐藏元素（0×0），气泡贴到屏幕左上角、压暗面板铺满整屏。
+  const onboardingOpenRef = useRef(false);
+  onboardingOpenRef.current = onboardingOpen;
+  const goToToday = useCallback(() => {
+    if (onboardingOpenRef.current) return;
+    changeTab("today");
+  }, [changeTab]);
+  // 引导的高亮锚点全部在「提醒」页；目标不可见时由引导回调切回去。
+  const showOnboardingTab = useCallback(() => changeTab("reminder"), [changeTab]);
+
+  // 锁屏卡片 / 灵动岛点了杯量：这一笔在原生侧已经记过，落到今日页后由
+  // WaterPourOverlay 播一段水流注入圆环的动画（不盖全屏遮罩）。
+  const [pourAmount, setPourAmount] = useState<number | null>(null);
+  // 开屏还没退场时先攒着，等它撤掉再放，否则动画整段躲在开屏底下白播。
+  const pendingCelebration = useRef<number | null>(null);
+  const splashReadyRef = useRef(splashReady);
+  splashReadyRef.current = splashReady;
+  const celebrateDrink = useCallback(
+    (amount: number) => {
+      changeTab("today");
+      if (splashReadyRef.current) {
+        setPourAmount(amount);
+        return;
+      }
+      pendingCelebration.current = amount;
+    },
+    [changeTab]
+  );
+
+  useEffect(() => {
+    if (!splashReady || pendingCelebration.current === null) return;
+    const amount = pendingCelebration.current;
+    pendingCelebration.current = null;
+    setPourAmount(amount);
+  }, [splashReady]);
 
   // 评分弹窗要等整屏浮层落定再问：首启引导、通知三步引导、漏报弹窗、全屏提醒、
   // 反馈面板任一在屏上都算忙，交给下一次回前台再试（判定与冷却全在 Rust）。
@@ -460,22 +604,35 @@ export function MobileApp() {
   // 子页开合由 MeTab 上报；意见反馈也是同一类全屏推入页，一起计入。
   // 顶栏、内容、tab bar 必须共用同一份 style：三层各自跑会错帧。
   const [meSubpageOpen, setMeSubpageOpen] = useState(false);
-  const parallaxStyle = useParallax(meSubpageOpen || feedbackOpen, isIOS);
+  // 数据 tab 的徽章墙也是同款全屏推入子页（「我的」页之外的另一处入口），
+  // 同样上报给这里，让底层内容、顶栏与 tab bar 跟子页一起进退。
+  const [dataSubpageOpen, setDataSubpageOpen] = useState(false);
+  const subpageOpen = meSubpageOpen || dataSubpageOpen || feedbackOpen;
+  const parallaxStyle = useParallax(subpageOpen, isIOS);
   // 遮罩与视差同一份「是否有子页占用屏幕」信号：iOS 用黑色遮罩压暗底层，
   // 开合/拖动都直写它的 opacity；其它端的压暗仍在 useParallax 的 filter 里。
-  const dimActive = meSubpageOpen || feedbackOpen;
+  const dimActive = subpageOpen;
   // 顶栏只在「我的」页挂位移：StreakBadge 的里程碑横幅是 fixed 定位，
   // 挂在 header 内，而 header 一旦有 transform/filter 就会成为它的包含块，
   // 横幅会跑到页头里。视差只可能在「我的」页触发（此时 StreakBadge 不渲染），
   // 所以按 tab 跳过即可，不用把它 portal 出去。
-  const headerStyle = tab === "me" ? parallaxStyle : undefined;
+  const headerStyle =
+    tab === "me" || dataSubpageOpen ? parallaxStyle : undefined;
 
   return (
     <MobileConfigProvider>
       <NotificationPermissionProvider>
-        <ReminderEvents openReminder={openReminder} goToToday={goToToday} />
-        <div className="mobile-root flex flex-col overflow-hidden bg-background text-foreground">
-          <header className="shrink-0 px-5 pb-2 pt-2" style={headerStyle}>
+        <ReminderEvents
+          openReminder={openReminder}
+          goToToday={goToToday}
+          celebrateDrink={celebrateDrink}
+        />
+        <div
+          className="mobile-root flex flex-col overflow-hidden bg-background text-foreground"
+          data-skin={tab === "today" ? "c" : undefined}
+        >
+          {tab === "today" && <div className="today-backdrop" aria-hidden="true" />}
+          <header className="relative z-10 shrink-0 px-5 pb-2 pt-2" style={headerStyle}>
             {/* 大标题范式：34px 粗体、无 eyebrow、副标题压到 13px 灰字。
                 原先那行 10px 全大写「SHUI · 品牌」是 Web/桌面味，系统 App 不这么写。 */}
             <div className="flex items-end justify-between gap-3">
@@ -483,10 +640,21 @@ export function MobileApp() {
                 {t(header.titleKey)}
               </h1>
               <div className="flex shrink-0 items-center gap-2 pb-1">
-                {tab === "today" && <StreakBadge />}
-                <span className="m-text-caption text-[13px] text-muted-foreground">
-                  {dateLabel}
-                </span>
+                {/* 今日页页头右侧只放连续天数胶囊（C 方案）；新用户还没有连续
+                    天数时退回日期，其它页仍显示日期。 */}
+                {tab === "today" ? (
+                  <StreakBadge
+                    fallback={
+                      <span className="m-text-caption text-[13px] text-muted-foreground">
+                        {dateLabel}
+                      </span>
+                    }
+                  />
+                ) : (
+                  <span className="m-text-caption text-[13px] text-muted-foreground">
+                    {dateLabel}
+                  </span>
+                )}
               </div>
             </div>
             <p className="m-text-caption mt-0.5 truncate text-[13px] leading-[18px] text-muted-foreground">
@@ -511,9 +679,23 @@ export function MobileApp() {
                 }}
                 className="mobile-scroll absolute inset-0 overflow-y-auto px-4 pb-6"
               >
-                {id === "today" && <TodayTab />}
+                {id === "today" && (
+                  <TodayTab
+                    pour={pourAmount}
+                    onPourDone={() => {
+                      setPourAmount(null);
+                      emitRefresh();
+                    }}
+                    onOpenTab={changeTab}
+                  />
+                )}
                 {id === "reminder" && <ReminderTab />}
-                {id === "data" && <DataTab />}
+                {id === "data" && (
+                  <DataTab
+                    parallaxStyle={parallaxStyle}
+                    onSubpageChange={setDataSubpageOpen}
+                  />
+                )}
                 {id === "me" && (
                   <MeTab
                     onOpenFeedback={() => setFeedbackOpen(true)}
@@ -535,7 +717,12 @@ export function MobileApp() {
           <MissedAlarmDialog onVisibleChange={setAlarmDialogVisible} />
 
           {onboardingOpen && (
-            <OnboardingTour open onDone={finishOnboarding} />
+            <OnboardingTour
+              open
+              onDone={finishOnboarding}
+              visibleTab={tab}
+              onNeedTargetTab={showOnboardingTab}
+            />
           )}
 
           <MobileTabBar

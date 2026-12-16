@@ -1,7 +1,13 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { Download } from "lucide-react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
+import { Download, Trophy } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { load } from "@tauri-apps/plugin-store";
 import { toast } from "sonner";
@@ -10,60 +16,52 @@ import { useYearHeatmap } from "@/hooks/use-year-heatmap";
 import { useEntitlement } from "@/hooks/use-entitlement";
 import { useBillingPrice } from "@/hooks/use-billing-price";
 import { StatsPanel } from "@/components/stats-panel";
-import { exportDrinkBackup } from "@/lib/data-backup";
 import { STORE_NAME } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import { ProUncertainHint } from "@/components/pro-uncertain";
 import {
   exportDrinkHistoryCsv,
   getLocalDateKey,
-  getRecentDates,
-  summarizeDrinkDays,
   type DrinkDaySummary,
-  type DrinkPatternAnalysis,
-  type DrinkTimeBucket,
-  type DrinkTypeBucket,
 } from "@/lib/drink-history";
-import type { DrinkHistoryValue } from "@/lib/drink-day";
-import type { ReminderSummary } from "@/lib/reminder-history";
 import {
-  MobileEmpty,
-  MobileRow,
-  MobileSection,
-} from "./ui";
+  DrinkIntervalCard,
+  DrinkTimingCard,
+  DrinkTypeCard,
+  ReminderStatsCard,
+} from "@/components/stats-insights";
+import type { DrinkHistoryValue } from "@/lib/drink-day";
+import { MobileEntryRow, MobileSection } from "./ui";
 import { ProIntroSheet } from "./pro-intro-sheet";
+import { GrowthPanel, useGrowthProfile } from "./growth";
+import { MobileSettingsPage } from "./settings-page";
+import { onOpenBadges } from "@/lib/mobile";
 import { cn } from "@/lib/utils";
-import { track, trackFunnel } from "@/lib/analytics";
-import { useI18n, WEEKDAY_SHORT_KEYS, type MessageKey } from "@/lib/i18n";
-import { DRINK_TYPE_LABEL_KEYS } from "@/lib/drink-types";
-import { drinkTypeBarClass } from "@/components/drink-type-picker";
-
-const BUCKET_LABEL_KEYS: Record<DrinkTimeBucket["key"], MessageKey> = {
-  overnight: "settings.statistics.bucket.overnight",
-  morning: "settings.statistics.bucket.morning",
-  afternoon: "settings.statistics.bucket.afternoon",
-  evening: "settings.statistics.bucket.evening",
-};
-
-type Translate = ReturnType<typeof useI18n>["t"];
+import { trackFunnel } from "@/lib/analytics";
+import {
+  useI18n,
+  WEEKDAY_SHORT_KEYS,
+  type Locale,
+} from "@/lib/i18n";
 
 const RANGE = 30; // 习惯、饮品、提醒统一按近 30 天统计
 const WEEK = 7;
 
-function formatInterval(minutes: number | null, t: Translate) {
-  if (minutes === null) return "--";
-  if (minutes < 1) return t("settings.statistics.interval.lessThanMinute");
-  const rounded = Math.round(minutes);
-  if (rounded < 60)
-    return t("settings.statistics.interval.minutes", { minutes: rounded });
-  const hours = Math.floor(rounded / 60);
-  const remaining = rounded % 60;
-  return remaining
-    ? t("settings.statistics.interval.hoursMinutes", {
-        hours,
-        minutes: remaining,
-      })
-    : t("settings.statistics.interval.hours", { hours });
+/** 自然周的第一天（0=周日）。优先按语言的 weekInfo，取不到时按周一。 */
+function firstWeekday(locale: Locale): number {
+  try {
+    const info = new Intl.Locale(locale) as unknown as {
+      weekInfo?: { firstDay?: number };
+      getWeekInfo?: () => { firstDay?: number };
+    };
+    const firstDay = info.weekInfo?.firstDay ?? info.getWeekInfo?.().firstDay;
+    if (typeof firstDay === "number" && firstDay >= 1 && firstDay <= 7) {
+      return firstDay % 7;
+    }
+  } catch {
+    // 浏览器不支持 weekInfo 时按周一开始。
+  }
+  return 1;
 }
 
 function averageOf(days: DrinkDaySummary[]) {
@@ -234,191 +232,6 @@ function WeekCompare({
   );
 }
 
-function HabitCard({ analysis }: { analysis: DrinkPatternAnalysis }) {
-  const { t, locale } = useI18n();
-  const format = (value: number) => new Intl.NumberFormat(locale).format(value);
-  const best = analysis.timeBuckets.reduce<DrinkTimeBucket | null>(
-    (top, bucket) =>
-      bucket.amount > 0 && (!top || bucket.amount > top.amount) ? bucket : top,
-    null
-  );
-  return (
-    <MobileSection>
-      <CardHead
-        title={t("mobile.data.habit.title")}
-        chip={t("mobile.data.range30")}
-      />
-      {analysis.totalEntries === 0 ? (
-        <div className="mt-3">
-          <MobileEmpty
-            title={t("mobile.data.habit.emptyTitle")}
-            description={t("mobile.data.habit.emptyDescription")}
-          />
-        </div>
-      ) : (
-        <>
-          <div className="mt-4 space-y-3">
-            {analysis.timeBuckets.map((bucket) => (
-              <div key={bucket.key}>
-                <div className="mb-1 flex items-baseline justify-between gap-2 text-[12px]">
-                  <span>{t(BUCKET_LABEL_KEYS[bucket.key])}</span>
-                  <span className="text-muted-foreground tabular-nums">
-                    {format(bucket.amount)} ml
-                  </span>
-                </div>
-                <div className="h-2 overflow-hidden rounded-full bg-muted">
-                  <div
-                    className={cn(
-                      "h-full rounded-full",
-                      bucket.key === best?.key
-                        ? "bg-blue-500"
-                        : "bg-blue-300 dark:bg-blue-800"
-                    )}
-                    style={{ width: `${bucket.percentage}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="mt-4 flex items-start justify-between gap-3 border-t border-border/60 pt-3">
-            <div>
-              <p className="text-[11px] text-muted-foreground">
-                {t("mobile.data.interval.average")}
-              </p>
-              <p className="mt-0.5 text-[15px] font-semibold">
-                {formatInterval(analysis.averageIntervalMinutes, t)}
-              </p>
-            </div>
-            {best && (
-              <div className="text-right">
-                <p className="text-[11px] text-muted-foreground">
-                  {t("mobile.data.habit.best")}
-                </p>
-                <p className="mt-0.5 text-[15px] font-semibold">
-                  {t(BUCKET_LABEL_KEYS[best.key])}
-                </p>
-              </div>
-            )}
-          </div>
-        </>
-      )}
-    </MobileSection>
-  );
-}
-
-/** 饮品构成 + 提醒统计并排，两张低密度整卡合并成一张。 */
-function AnalysisCard({
-  buckets,
-  reminders,
-  error,
-}: {
-  buckets: DrinkTypeBucket[];
-  reminders: ReminderSummary;
-  error: boolean;
-}) {
-  const { t } = useI18n();
-  // 饮品类型最多 16 种，半栏里只展示 Top 3，其余合并成一段，避免把卡撑长。
-  const topBuckets = buckets.slice(0, 3);
-  const restPercentage = buckets
-    .slice(3)
-    .reduce((sum, bucket) => sum + bucket.percentage, 0);
-  const reminderRows: Array<[string, number]> = [
-    [t("mobile.data.reminder.done"), reminders.completed],
-    [t("mobile.data.reminder.confirmed"), reminders.confirmed],
-    [t("mobile.data.reminder.skipped"), reminders.skipped],
-    [t("mobile.data.reminder.timedOut"), reminders.timedOut],
-  ];
-  return (
-    <MobileSection>
-      <div className="grid grid-cols-[1.1fr_1fr] gap-4">
-        <div className="min-w-0">
-          <p className="text-[14px] font-medium">
-            {t("mobile.data.type.title")}
-          </p>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
-            {t("mobile.data.range30")}
-          </p>
-          {buckets.length === 0 ? (
-            <p className="mt-3 text-[12px] leading-5 text-muted-foreground">
-              {t("mobile.data.type.emptyDescription")}
-            </p>
-          ) : (
-            <>
-              <div className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-muted">
-                {topBuckets.map((bucket) => (
-                  <span
-                    key={bucket.type}
-                    className={drinkTypeBarClass(bucket.type)}
-                    style={{ width: `${bucket.percentage}%` }}
-                  />
-                ))}
-                {restPercentage > 0 && (
-                  <span
-                    className="bg-muted-foreground/30"
-                    style={{ width: `${restPercentage}%` }}
-                  />
-                )}
-              </div>
-              <div className="mt-3 space-y-2">
-                {topBuckets.map((bucket) => (
-                  <div
-                    key={bucket.type}
-                    className="flex items-center justify-between gap-2 text-[12px]"
-                  >
-                    <span className="truncate text-muted-foreground">
-                      {t(DRINK_TYPE_LABEL_KEYS[bucket.type])}
-                    </span>
-                    <span className="font-medium tabular-nums">
-                      {bucket.percentage}%
-                    </span>
-                  </div>
-                ))}
-                {restPercentage > 0 && (
-                  <div className="flex items-center justify-between gap-2 text-[12px]">
-                    <span className="truncate text-muted-foreground">
-                      {t(DRINK_TYPE_LABEL_KEYS.other)}
-                    </span>
-                    <span className="font-medium tabular-nums">
-                      {restPercentage}%
-                    </span>
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-        </div>
-        <div className="min-w-0 border-l border-border/60 pl-4">
-          <p className="text-[14px] font-medium">
-            {t("mobile.data.reminder.short")}
-          </p>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
-            {t("mobile.data.range30")}
-          </p>
-          {error ? (
-            <p role="alert" className="mt-3 text-[12px] text-destructive">
-              {t("mobile.data.reminder.error")}
-            </p>
-          ) : (
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              {reminderRows.map(([label, value]) => (
-                <div
-                  key={label}
-                  className="rounded-lg bg-muted/60 px-2 py-1.5"
-                >
-                  <p className="text-[10px] text-muted-foreground">{label}</p>
-                  <p className="mt-0.5 text-[13px] font-medium tabular-nums">
-                    {value}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    </MobileSection>
-  );
-}
-
 /** 权益还在读取 / 无法确认时的灰格占位，形状与真实热力图一致。 */
 function HeatmapPlaceholder() {
   return (
@@ -434,15 +247,49 @@ function HeatmapPlaceholder() {
   );
 }
 
-export function DataTab() {
-  const { t } = useI18n();
+export function DataTab({
+  parallaxStyle,
+  onSubpageChange,
+}: {
+  /** 由 mobile-app 传入：徽章墙推入时数据页内容同步左移压暗。 */
+  parallaxStyle: CSSProperties;
+  /** 子页开合上报上级，让顶栏与 tab bar 一起退回。 */
+  onSubpageChange: (open: boolean) => void;
+}) {
+  const { t, locale } = useI18n();
   const price = useBillingPrice();
   const unlockLabel = price
     ? t("pro.status.unlockWithPrice", { price })
     : t("pro.status.unlock");
   const [proOpen, setProOpen] = useState(false);
-  const [exporting, setExporting] = useState(false);
   const [exportingCsv, setExportingCsv] = useState(false);
+  // 成长与徽章从「我的」挪到「数据」：等级、任务和徽章都是饮水数据的回看，
+  // 与本周、年度热力图放在一起语义更顺；入口行右侧沿用今日页的 LV + 称号。
+  const { profile: growth } = useGrowthProfile();
+  const [badgesOpen, setBadgesOpen] = useState(false);
+  // 今日页的成长卡/徽章行也能直达：不切 tab，盖在当前页上，返回目标设为「今日」。
+  const [badgesFromToday, setBadgesFromToday] = useState(false);
+  useEffect(
+    () =>
+      onOpenBadges(() => {
+        setBadgesFromToday(true);
+        setBadgesOpen(true);
+      }),
+    []
+  );
+  const closeBadges = () => {
+    setBadgesOpen(false);
+    setBadgesFromToday(false);
+  };
+
+  // 徽章墙是全屏推入子页，与「我的」页的子页共用同一套视差：
+  // 底层数据页左移压暗、顶栏与 tab bar 退回，子页从右侧推入。
+  // 分开两个 effect，避免 subpageOpen 变化时先 false 再 true 重启视差。
+  const subpageOpen = badgesOpen || proOpen;
+  useEffect(() => {
+    onSubpageChange(subpageOpen);
+  }, [subpageOpen, onSubpageChange]);
+  useEffect(() => () => onSubpageChange(false), [onSubpageChange]);
 
   // 权益落定前（含超时确认不了）不能当成未解锁：否则已购用户每次进「数据」页
   // 都会先看到灰格 + 解锁按钮，再翻成热力图。
@@ -470,35 +317,61 @@ export function DataTab() {
     streak,
   } = useDrinkData(RANGE);
   const todayKey = getLocalDateKey(new Date());
-  // 新装或预览环境还没有记录时也要铺出 7 个空圆环，避免「本周」卡塌成一条标题。
-  const weekDays =
-    days.length > 0
-      ? days.slice(-WEEK)
-      : summarizeDrinkDays(getRecentDates(WEEK), [], goal);
-  const weekAverage = averageOf(weekDays);
-  const lastWeekAverage = averageOf(days.slice(-WEEK * 2, -WEEK));
+  // 「本周」按语言习惯的自然周铺 7 格（周一/周日开头），不再取滚动的最近 7 天：
+  // 否则周中打开时第一格会落在上周六，和「本周」的语义对不上。
+  const weekStart = useMemo(() => {
+    const start = new Date(
+      Number(todayKey.slice(0, 4)),
+      Number(todayKey.slice(4, 6)) - 1,
+      Number(todayKey.slice(6, 8))
+    );
+    const offset = (start.getDay() - firstWeekday(locale) + 7) % 7;
+    start.setDate(start.getDate() - offset);
+    return start;
+  }, [locale, todayKey]);
+  const weekDays = useMemo(() => {
+    const byKey = new Map(days.map((day) => [day.key, day]));
+    return Array.from({ length: WEEK }, (_, index) => {
+      const date = new Date(weekStart);
+      date.setDate(weekStart.getDate() + index);
+      const key = getLocalDateKey(date);
+      return (
+        byKey.get(key) ?? {
+          key,
+          date,
+          total: 0,
+          goal,
+          completed: false,
+          hasHistoricalGoal: false,
+        }
+      );
+    });
+  }, [days, weekStart, goal]);
+  // 未来几天还没有数据，日均只算到今天，避免被空白的后半周稀释。
+  const elapsedWeekDays = weekDays.filter((day) => day.key <= todayKey);
+  const weekAverage = averageOf(elapsedWeekDays);
+  // 上周取相同跨度，避免周一拿 1 天去比上周整周。
+  const lastWeekAverage = averageOf(
+    Array.from({ length: elapsedWeekDays.length }, (_, index) => {
+      const date = new Date(weekStart);
+      date.setDate(weekStart.getDate() - WEEK + index);
+      const key = getLocalDateKey(date);
+      return (
+        days.find((day) => day.key === key) ?? {
+          key,
+          date,
+          total: 0,
+          goal,
+          completed: false,
+          hasHistoricalGoal: false,
+        }
+      );
+    })
+  );
   // 全新安装每天都会写入当天目标；只有从桌面导入的旧格式数字总量才缺少它。
   const hasLegacyData = days.some(
     (day) => day.total > 0 && !day.hasHistoricalGoal
   );
-
-  /** 导出备份：与「我的 › 备份」同一个实现，这里只是更顺手的入口。 */
-  async function handleExport() {
-    setExporting(true);
-    try {
-      const path = await exportDrinkBackup();
-      track("backup_export", {
-        result: path ? "success" : "canceled",
-        surface: "data_tab",
-      });
-      if (path) toast.success(t("settings.data.backup.saved"));
-    } catch {
-      track("backup_export", { result: "failed", surface: "data_tab" });
-      toast.error(t("settings.data.error"));
-    } finally {
-      setExporting(false);
-    }
-  }
 
   /** Pro 的 CSV 导出：与桌面端同一套字段，手机端走系统分享面板。 */
   async function handleExportCsv() {
@@ -537,6 +410,26 @@ export function DataTab() {
 
   return (
     <>
+      <div style={parallaxStyle} aria-hidden={subpageOpen}>
+      <section className="mb-4 rounded-xl border border-border/70 bg-card px-3">
+        <MobileEntryRow
+          icon={<Trophy className="h-4 w-4" />}
+          title={t("mobile.growth.entry")}
+          status={
+            growth
+              ? t("mobile.growth.badges.count", {
+                  unlocked: growth.unlockedBadges,
+                  total: growth.totalBadges,
+                })
+              : undefined
+          }
+          onClick={() => {
+            setBadgesFromToday(false);
+            setBadgesOpen(true);
+          }}
+        />
+      </section>
+
       {error ? (
         <MobileSection>
           <p role="alert" className="text-sm text-destructive">
@@ -569,12 +462,26 @@ export function DataTab() {
             )}
           </MobileSection>
 
-          <HabitCard analysis={analysis} />
-          <AnalysisCard
-            buckets={analysis.typeBuckets}
-            reminders={reminders}
-            error={reminderError}
-          />
+          <MobileSection>
+            <DrinkTimingCard analysis={analysis} framed={false} />
+          </MobileSection>
+          <MobileSection>
+            <DrinkIntervalCard analysis={analysis} framed={false} />
+          </MobileSection>
+          <MobileSection>
+            <DrinkTypeCard
+              buckets={analysis.typeBuckets}
+              rangeLabel={t("mobile.data.range30")}
+              framed={false}
+            />
+          </MobileSection>
+          <MobileSection>
+            <ReminderStatsCard
+              reminders={reminders}
+              error={reminderError}
+              framed={false}
+            />
+          </MobileSection>
 
           {/*
             免费版给最近 30 天真实预览，Pro 才展开全年；未解锁时预览下方
@@ -661,37 +568,25 @@ export function DataTab() {
             </div>
           </MobileSection>
 
-          <MobileSection>
-            <MobileRow
-              title={t("mobile.data.export.title")}
-              description={t("mobile.data.export.desc")}
-              control={
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="min-h-10"
-                  disabled={exporting}
-                  onClick={() => void handleExport()}
-                >
-                  <Download className="mr-1 h-3.5 w-3.5" aria-hidden />
-                  {t("mobile.data.export.title")}
-                </Button>
-              }
-            />
-          </MobileSection>
-
           {hasLegacyData && (
-            <p className="px-1 text-[11px] leading-5 text-muted-foreground">
+            <p className="px-1 pb-2 text-[11px] leading-5 text-muted-foreground">
               {t("mobile.data.legacy", { goal: goal || "--" })}
             </p>
           )}
-          <p className="px-1 pb-2 text-[11px] leading-5 text-muted-foreground">
-            {t("mobile.data.note")}
-          </p>
         </>
       )}
+      </div>
 
       <ProIntroSheet open={proOpen} onClose={() => setProOpen(false)} />
+
+      <MobileSettingsPage
+        open={badgesOpen}
+        title={t("mobile.growth.entry")}
+        backLabel={badgesFromToday ? t("mobile.tab.today") : t("mobile.tab.data")}
+        onBack={closeBadges}
+      >
+        <GrowthPanel source={badgesFromToday ? "today" : "data"} />
+      </MobileSettingsPage>
     </>
   );
 }

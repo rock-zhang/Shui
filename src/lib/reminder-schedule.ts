@@ -129,6 +129,41 @@ export function findNextReminder(
   return { kind: "none" };
 }
 
+/**
+ * 今日节奏：按提醒时段把「已过时间」换算成期望完成度，再和实际完成度比较。
+ *
+ * 只是给今日页 C 方案的三格遥测提供「On track / Catch up / Goal met」，
+ * 不参与提醒排期；失败代价只有文案，所以规则保持克制：留 10% 的缓冲区间，
+ * 非重复日 / 没设目标 / 时段不合法时返回 null（界面显示「—」）。
+ */
+export type DayPace = "onTrack" | "behind" | "done";
+
+export function dayPace(input: {
+  now: Date;
+  timeStart: string;
+  timeEnd: string;
+  weekdays?: number[] | null;
+  total: number;
+  goal: number;
+}): DayPace | null {
+  const { now, total, goal } = input;
+  if (!(goal > 0)) return null;
+  if (total >= goal) return "done";
+  const weekdays =
+    input.weekdays && input.weekdays.length > 0
+      ? new Set(input.weekdays)
+      : EVERY_DAY;
+  if (!weekdays.has(now.getDay())) return null;
+  const start = parseTime(input.timeStart);
+  const end = parseTime(input.timeEnd);
+  const span = end - start;
+  if (span <= 0) return null;
+  const minute = now.getHours() * 60 + now.getMinutes();
+  const progress = clamp((minute - start) / span, 0, 1);
+  const ratio = total / goal;
+  return ratio + 0.1 >= progress ? "onTrack" : "behind";
+}
+
 export function describeNextReminder(
   result: NextReminder,
   now: Date = new Date()

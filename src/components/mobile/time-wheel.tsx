@@ -1,12 +1,11 @@
 "use client";
 
 /**
- * iOS 时间滚轮。
+ * 移动端时间滚轮。
  *
- * Android / 桌面沿用原生 `<input type="time">`，但 iOS 的 WKWebView 里它是
- * 一个「只显示小时分钟的文本框 + 系统弹层」，跟设置页里其它控件的观感对不上。
- * 这里按 UIDatePicker 的轮盘做一套：两列（时 / 分）滚动吸附、中间高亮带、
- * 上下渐隐、每次落档给一次选择触感。
+ * 原生 `<input type="time">` 在 iOS 与 Android 的 WebView 里各是一套系统弹层，
+ * 观感和设置页其它控件对不上，两端也不一致。这里按 UIDatePicker 的轮盘做一套：
+ * 两列（时 / 分）滚动吸附、中间高亮带、上下渐隐、每次落档给一次选择触感。
  *
  * 值只在点「完成」时提交：`patchAlert` 会立即写盘并重排原生闹钟，滚轮过程中
  * 每落一档都提交会让系统通知队列被反复重建。
@@ -16,6 +15,7 @@ import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { haptic } from "@/lib/haptics";
 import { useI18n } from "@/lib/i18n";
+import { useBackToClose } from "@/hooks/use-back-to-close";
 
 /** 单行高度与可见行数：5 行是系统滚轮的观感，中间一行即当前值。 */
 const ITEM_HEIGHT = 36;
@@ -126,6 +126,9 @@ export function TimeWheelSheet({
   const { t } = useI18n();
   const [draft, setDraft] = useState<[string, string]>(() => splitTime(value));
 
+  // Android 返回键先关面板，否则会直接把 App 切到后台。
+  useBackToClose(open, onClose);
+
   // 每次打开都从当前配置值重新起算：上一次取消掉的草稿不能留到下一次。
   useEffect(() => {
     if (open) setDraft(splitTime(value));
@@ -145,7 +148,10 @@ export function TimeWheelSheet({
     >
       <SheetContent
         side="bottom"
-        className="mx-auto max-w-sm rounded-t-2xl px-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+        /* 首启引导（z-60）会盖住默认 z-50 的面板，遮罩一并抬高：
+           面板打开期间引导退到遮罩下面，滚轮始终是可操作的最上层。 */
+        overlayClassName="z-[65]"
+        className="z-[65] mx-auto max-w-sm rounded-t-2xl px-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
       >
         <div
           data-sheet-drag

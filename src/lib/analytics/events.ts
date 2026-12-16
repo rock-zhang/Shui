@@ -34,10 +34,14 @@ export const ANALYTICS_EVENTS = {
   missed_acknowledged: "missed_acknowledged",
   // 原生侧事件（desktop_notification / reminder_session / Android 提醒链路）
   notification_shown: "notification_shown",
+  notification_shown_failed: "notification_shown_failed",
+  notification_blocked: "notification_blocked",
+  notification_skipped: "notification_skipped",
   notification_opened: "notification_opened",
   notification_dismissed: "notification_dismissed",
   notification_action_drink: "notification_action_drink",
   reminder_delivered: "reminder_delivered",
+  reminder_schedule_failed: "reminder_schedule_failed",
   goal_notification_shown: "goal_notification_shown",
 
   // 饮水记录
@@ -62,6 +66,8 @@ export const ANALYTICS_EVENTS = {
   guide_dismiss: "guide_dismiss",
   widget_guide_shown: "widget_guide_shown",
   widget_guide_action: "widget_guide_action",
+  live_activity_nudge_shown: "live_activity_nudge_shown",
+  live_activity_nudge_action: "live_activity_nudge_action",
 
   // 设置
   settings_opened: "settings_opened",
@@ -87,8 +93,15 @@ export const ANALYTICS_EVENTS = {
   health_item_action: "health_item_action",
   health_diagnostics_copy: "health_diagnostics_copy",
 
+  // 徽章墙：只回答一件事——徽章区有没有人看（今日页徽章行曝光、徽章墙打开）。
+  // 判定口径见 docs/product-todo.md 3.8。
+  growth_badges_view: "growth_badges_view",
+  growth_badges_open: "growth_badges_open",
+
   // 跨设备 / 同步
   cross_device_entry_view: "cross_device_entry_view",
+  // 提醒场景预设
+  scene_preset_apply: "scene_preset_apply",
   cross_device_cta_click: "cross_device_cta_click",
   cross_device_pair_result: "cross_device_pair_result",
   sync_card_view: "sync_card_view",
@@ -111,6 +124,9 @@ export const ANALYTICS_EVENTS = {
   update_check: "update_check",
   update_install: "update_install",
 
+  // 异常 / 诊断：WebView 内 JS 异常（桌面与 iOS 没有 Crashlytics 时走这条）
+  js_error: "js_error",
+
   // Pro 转化漏斗（trackFunnel 专用）
   pro_need_signal: "pro_need_signal",
   pro_view: "pro_view",
@@ -118,6 +134,8 @@ export const ANALYTICS_EVENTS = {
   pro_cta_click: "pro_cta_click",
   purchase_start: "purchase_start",
   purchase_success: "purchase_success",
+  // GA4 推荐事件：只有叫这个名字、且同时带 value + currency 才计入「总收入」。
+  in_app_purchase: "in_app_purchase",
   purchase_cancelled: "purchase_cancelled",
   purchase_pending: "purchase_pending",
   purchase_failed: "purchase_failed",
@@ -132,6 +150,9 @@ export const ANALYTICS_EVENTS = {
   // 统计 / 分析开关
   analytics_opt_in: "analytics_opt_in",
   analytics_opt_out: "analytics_opt_out",
+
+  // Apple 健康同步开关（仅 iOS）
+  health_sync_toggle: "health_sync_toggle",
 } as const;
 
 export type AnalyticsEventName =

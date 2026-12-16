@@ -51,6 +51,15 @@ const CloudBackupCard = dynamic(
   { ssr: false }
 );
 
+/** 删号入口跟着云端数据放在二级页底部；未登录时组件自身不渲染。 */
+const DeleteAccountButton = dynamic(
+  () =>
+    import("@/components/delete-account-button").then(
+      (mod) => mod.DeleteAccountButton
+    ),
+  { ssr: false }
+);
+
 type SubPage = "account" | "backup" | "appearance" | "privacy";
 
 export function MeTab({
@@ -223,6 +232,14 @@ export function MeTab({
           {t("settings.data.local.title")}
         </p>
         <MeLocalBackup />
+        {/* 账号级破坏性操作放在整页最底部：与云端备份同页（删号即删除云端
+            数据），但用灰字小号降到视觉末位，不干扰正常备份流程。 */}
+        <div className="mt-6 flex justify-center">
+          <DeleteAccountButton
+            variant="ghost"
+            className="text-xs text-muted-foreground"
+          />
+        </div>
       </MobileSettingsPage>
 
       <MobileSettingsPage

@@ -4,9 +4,12 @@ import { useState } from "react";
 import {
   ArrowRight,
   BellRing,
+  Briefcase,
+  Check,
   Laptop,
   Settings,
   Smartphone,
+  Sun,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -37,6 +40,11 @@ import {
   type MessageKey,
 } from "@/lib/i18n";
 import { endOfToday, isPauseActive, PAUSE_HOUR_MS } from "@/lib/pause";
+import {
+  REMINDER_PRESETS,
+  findActivePreset,
+  type ReminderPreset,
+} from "@/lib/scene-presets";
 function Chip({
   selected,
   onClick,
@@ -204,8 +212,76 @@ export function ReminderTab() {
   // 两者同时成立才会真正到达，所以只在这一行做联动提示，不再单列一个开关。
   const notifBlocked = general.isNotification && permission === "denied";
 
+  const activePreset = findActivePreset(alert, general);
+  const applyPreset = (preset: ReminderPreset) => {
+    if (activePreset?.id === preset.id) return;
+    haptic("selection");
+    // 先写节奏、再写文案语气/勿扰：语气由场景预设决定，不再单独暴露开关。
+    // 两次 patch 各写各的键，最终都落进 config store。
+    patchAlert({ ...preset.alert });
+    patchGeneral({ ...preset.general });
+    track("scene_preset_apply", { preset: preset.id });
+    toast.success(
+      t("mobile.reminder.scene.applied", { name: t(preset.titleKey) })
+    );
+  };
+
   return (
     <>
+      <MobileSection
+        title={t("mobile.reminder.scene.title")}
+        description={t("mobile.reminder.scene.description")}
+        tourId="scene"
+        className="pt-4"
+      >
+        {/* 两张预设并排，压缩成两行小卡：这块是入口不是主内容，别把首屏撑满。
+            安卓窄屏上长描述会被挤成竖排碎字：标题与描述各自占行、允许折行，
+            min-w-0 + break-words 防止长串把卡片撑破。 */}
+        <div className="grid grid-cols-2 gap-2">
+          {REMINDER_PRESETS.map((preset) => {
+            const active = activePreset?.id === preset.id;
+            const Icon = preset.id === "office" ? Briefcase : Sun;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                aria-pressed={active}
+                data-mobile-press
+                onClick={() => applyPreset(preset)}
+                className={cn(
+                  "flex min-w-0 flex-col items-stretch gap-1.5 rounded-xl border p-2.5 text-left transition-colors",
+                  active
+                    ? "border-sky-400/70 bg-sky-500/[0.07]"
+                    : "border-border/70 bg-background hover:border-primary/30"
+                )}
+              >
+                <span className="flex w-full min-w-0 items-center gap-1.5">
+                  <span
+                    className={cn(
+                      "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg",
+                      preset.id === "office"
+                        ? "bg-sky-500/10 text-sky-600 dark:text-sky-300"
+                        : "bg-indigo-500/10 text-indigo-600 dark:text-indigo-300"
+                    )}
+                  >
+                    <Icon className="h-3.5 w-3.5" aria-hidden />
+                  </span>
+                  <span className="min-w-0 flex-1 break-words text-[13px] font-medium leading-tight">
+                    {t(preset.titleKey)}
+                  </span>
+                  {active && (
+                    <Check className="h-3.5 w-3.5 shrink-0 text-sky-500" aria-hidden />
+                  )}
+                </span>
+                <span className="block w-full min-w-0 break-words text-[11px] leading-[17px] text-muted-foreground">
+                  {t(preset.descKey)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </MobileSection>
+
       <MobileSection
         title={t("mobile.reminder.goal.title")}
         description={t("mobile.reminder.goal.description")}
@@ -306,8 +382,44 @@ export function ReminderTab() {
         </div>
       </MobileSection>
 
-      <ExactAlarmNudge />
+      <MobileSection
+        title={t("mobile.reminder.quiet.title")}
+        description={t("mobile.reminder.quiet.description")}
+      >
+        <MobileRow
+          title={t("mobile.reminder.quiet.toggle")}
+          description={t("mobile.reminder.quiet.toggleDescription")}
+          control={
+            <Switch
+              checked={general.quietEnabled}
+              onCheckedChange={(value) => patchGeneral({ quietEnabled: value })}
+              aria-label={t("mobile.reminder.quiet.toggle")}
+            />
+          }
+        />
+        {general.quietEnabled && (
+          <div className="flex items-center gap-2 pb-1 pt-2">
+            <MobileTimeInput
+              label={t("mobile.reminder.quiet.start")}
+              value={general.quietStart}
+              onChange={(value) => patchGeneral({ quietStart: value })}
+            />
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {t("settings.reminder.time.separator")}
+            </span>
+            <MobileTimeInput
+              label={t("mobile.reminder.quiet.end")}
+              value={general.quietEnd}
+              onChange={(value) => patchGeneral({ quietEnd: value })}
+            />
+          </div>
+        )}
+      </MobileSection>
 
+      {/* 提醒语气不再单独成块：它已被两个场景预设绑定（上班族=打工人文案、
+          规律作息=标准文案）。单独开关会造出「选了场景又改语气 → 两张卡都不亮」
+          的怪状态，且属于低频文案偏好，不值得占一屏。底层 reminderTone 字段与
+          预设写入保持不变，老用户已存的语气继续生效。 */}
       <MobileSection
         title={t("mobile.reminder.methods.title")}
         description={t("mobile.reminder.methods.description")}
@@ -369,6 +481,11 @@ export function ReminderTab() {
         {detectPlatform() === "ios" && (
           <MobileRow
             title={t("mobile.reminder.liveActivity.title")}
+            badge={
+              <span className="rounded-full bg-sky-500/12 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-sky-600 dark:text-sky-300">
+                {t("mobile.reminder.liveActivity.badge")}
+              </span>
+            }
             description={t("mobile.reminder.liveActivity.description")}
             control={
               <Switch
@@ -433,6 +550,35 @@ export function ReminderTab() {
         />
       </MobileSection>
 
+      <ExactAlarmNudge />
+
+      {/* 通知体检读的是 Android 的通知通道、精确闹钟与后台策略，iOS 上这些概念
+          不存在，卡片只会显示「仅在 Android 内可用」。权限本身已由上方通知行
+          与权限引导覆盖，iOS 直接不渲染这一块。 */}
+      {detectPlatform() === "ios" ? null : <NotificationHealthCard />}
+      {/* 两列等宽网格 + 允许换行：英文文案比中文长得多，flex-1 搭配
+          Button 自带的 whitespace-nowrap/shrink-0 会把整行撑出屏幕，
+          导致页面可以左右滑动。这里锁定列宽并让文字折行。 */}
+      <div className="mb-3 grid grid-cols-2 gap-2">
+        <Button
+          className="h-auto min-h-12 min-w-0 whitespace-normal px-2.5 py-2 text-center text-[13px] leading-tight"
+          onClick={() => {
+            track("preview_reminder_click");
+            emitShowReminder();
+          }}
+        >
+          <BellRing className="h-4 w-4 shrink-0" />
+          <span className="min-w-0">{t("mobile.reminder.preview")}</span>
+        </Button>
+        <Button
+          variant="outline"
+          className="h-auto min-h-12 min-w-0 whitespace-normal px-2.5 py-2 text-center text-[13px] leading-tight"
+          onClick={sendTestNotification}
+        >
+          <span className="min-w-0">{t("mobile.reminder.testNotification")}</span>
+        </Button>
+      </div>
+
       {showRelayPro && (
         <button
           type="button"
@@ -462,67 +608,6 @@ export function ReminderTab() {
           </span>
         </button>
       )}
-
-      <MobileSection
-        title={t("mobile.reminder.quiet.title")}
-        description={t("mobile.reminder.quiet.description")}
-      >
-        <MobileRow
-          title={t("mobile.reminder.quiet.toggle")}
-          description={t("mobile.reminder.quiet.toggleDescription")}
-          control={
-            <Switch
-              checked={general.quietEnabled}
-              onCheckedChange={(value) => patchGeneral({ quietEnabled: value })}
-              aria-label={t("mobile.reminder.quiet.toggle")}
-            />
-          }
-        />
-        {general.quietEnabled && (
-          <div className="flex items-center gap-2 pb-1 pt-2">
-            <MobileTimeInput
-              label={t("mobile.reminder.quiet.start")}
-              value={general.quietStart}
-              onChange={(value) => patchGeneral({ quietStart: value })}
-            />
-            <span className="shrink-0 text-xs text-muted-foreground">
-              {t("settings.reminder.time.separator")}
-            </span>
-            <MobileTimeInput
-              label={t("mobile.reminder.quiet.end")}
-              value={general.quietEnd}
-              onChange={(value) => patchGeneral({ quietEnd: value })}
-            />
-          </div>
-        )}
-      </MobileSection>
-
-      {/* 通知体检读的是 Android 的通知通道、精确闹钟与后台策略，iOS 上这些概念
-          不存在，卡片只会显示「仅在 Android 内可用」。权限本身已由上方通知行
-          与权限引导覆盖，iOS 直接不渲染这一块。 */}
-      {detectPlatform() === "ios" ? null : <NotificationHealthCard />}
-      {/* 两列等宽网格 + 允许换行：英文文案比中文长得多，flex-1 搭配
-          Button 自带的 whitespace-nowrap/shrink-0 会把整行撑出屏幕，
-          导致页面可以左右滑动。这里锁定列宽并让文字折行。 */}
-      <div className="mb-3 grid grid-cols-2 gap-2">
-        <Button
-          className="h-auto min-h-12 min-w-0 whitespace-normal px-2.5 py-2 text-center text-[13px] leading-tight"
-          onClick={() => {
-            track("preview_reminder_click");
-            emitShowReminder();
-          }}
-        >
-          <BellRing className="h-4 w-4 shrink-0" />
-          <span className="min-w-0">{t("mobile.reminder.preview")}</span>
-        </Button>
-        <Button
-          variant="outline"
-          className="h-auto min-h-12 min-w-0 whitespace-normal px-2.5 py-2 text-center text-[13px] leading-tight"
-          onClick={sendTestNotification}
-        >
-          <span className="min-w-0">{t("mobile.reminder.testNotification")}</span>
-        </Button>
-      </div>
 
       <ProIntroSheet open={proOpen} onClose={() => setProOpen(false)} />
     </>

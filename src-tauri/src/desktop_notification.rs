@@ -743,7 +743,7 @@ pub fn send_desktop_reminder_notification(app: AppHandle, amounts: Vec<u64>) -> 
     let mut notification = notify_rust::Notification::new();
     let body = copy::pick(ratio);
     notification
-        .summary(crate::localization::t("notification.title"))
+        .summary(crate::localization::reminder_title())
         .body(body)
         .auto_icon();
     let progress = progress_label(total, goal);
@@ -829,7 +829,7 @@ pub fn send_desktop_reminder_notification(app: AppHandle, amounts: Vec<u64>) -> 
             .spawn(move || {
                 let started = Instant::now();
                 let mut mac_notification = mac_usernotifications::Notification::new()
-                    .title(crate::localization::t("notification.title"))
+                    .title(crate::localization::reminder_title())
                     .message(body);
                 if !progress.is_empty() {
                     mac_notification = mac_notification.subtitle(progress);
@@ -1035,63 +1035,66 @@ fn request_notification_authorization_once() {
 /// 发一条没有任何按钮的测试通知，用来验证权限链路是否打通。
 ///
 /// 和正式提醒走同一个后端（macOS 上是 `UNUserNotificationCenter`）。
-#[tauri::command]
+///
+/// 必须把真实投递结果返回给前端：Linux 上会话总线里没有
+/// `org.freedesktop.Notifications`（Server 版补装桌面、或只装了窗口管理器很常见）
+/// 时 D-Bus 会直接拒绝，若仍返回 `Ok` 用户只会看到「已发送」却什么都收不到。
+/// 命令标记为 `async`，让 `show()` 与 macOS 的授权等待都不占用主线程。
+#[tauri::command(async)]
 pub fn send_desktop_test_notification(app: AppHandle) -> Result<(), String> {
     configure_log(&app);
 
     #[cfg(target_os = "macos")]
-    request_notification_authorization();
+    {
+        // 系统授权弹窗需要用户先点一下，留一点时间再投递，避免被直接丢弃。
+        request_notification_authorization();
+        std::thread::sleep(std::time::Duration::from_millis(800));
 
-    let _ = &app;
-    std::thread::Builder::new()
-        .name("shui-notification-test".into())
-        .spawn(move || {
-            // 系统授权弹窗需要用户先点一下，留一点时间再投递，避免被直接丢弃。
-            std::thread::sleep(std::time::Duration::from_millis(800));
-
-            #[cfg(target_os = "macos")]
-            {
-                let notification = mac_usernotifications::Notification::new()
-                    .title(crate::localization::t("notification.test.title"))
-                    .message(crate::localization::t("notification.test.body"));
-                match tauri::async_runtime::block_on(notification.send()) {
-                    Ok(_handle) => {
-                        report("发送测试通知");
-                        crate::desktop_analytics::log_event(
-                            &app,
-                            "notification_shown",
-                            serde_json::json!({ "trigger": "test" }),
-                        );
-                    }
-                    Err(error) => report(&format!("测试通知发送失败：{error}")),
-                }
+        let notification = mac_usernotifications::Notification::new()
+            .title(crate::localization::t("notification.test.title"))
+            .message(crate::localization::t("notification.test.body"));
+        return match tauri::async_runtime::block_on(notification.send()) {
+            Ok(_handle) => {
+                report("发送测试通知");
+                crate::desktop_analytics::log_event(
+                    &app,
+                    "notification_shown",
+                    serde_json::json!({ "trigger": "test" }),
+                );
+                Ok(())
             }
-
-            #[cfg(not(target_os = "macos"))]
-            {
-                let mut notification = notify_rust::Notification::new();
-                notification
-                    .summary(crate::localization::t("notification.test.title"))
-                    .body(crate::localization::t("notification.test.body"))
-                    .auto_icon();
-
-                match notification.show() {
-                    Ok(handle) => {
-                        report("发送测试通知");
-                        crate::desktop_analytics::log_event(
-                            &app,
-                            "notification_shown",
-                            serde_json::json!({ "trigger": "test" }),
-                        );
-                        drop(handle);
-                    }
-                    Err(error) => report(&format!("测试通知发送失败：{error}")),
-                }
+            Err(error) => {
+                report(&format!("测试通知发送失败：{error}"));
+                Err(format!("测试通知发送失败：{error}"))
             }
-        })
-        .map_err(|error| format!("无法启动通知线程：{error}"))?;
+        };
+    }
 
-    Ok(())
+    #[cfg(not(target_os = "macos"))]
+    {
+        let mut notification = notify_rust::Notification::new();
+        notification
+            .summary(crate::localization::t("notification.test.title"))
+            .body(crate::localization::t("notification.test.body"))
+            .auto_icon();
+
+        match notification.show() {
+            Ok(handle) => {
+                report("发送测试通知");
+                crate::desktop_analytics::log_event(
+                    &app,
+                    "notification_shown",
+                    serde_json::json!({ "trigger": "test" }),
+                );
+                drop(handle);
+                Ok(())
+            }
+            Err(error) => {
+                report(&format!("测试通知发送失败：{error}"));
+                Err(format!("测试通知发送失败：{error}"))
+            }
+        }
+    }
 }
 
 #[cfg(test)]

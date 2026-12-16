@@ -40,6 +40,9 @@ export function PhoneHandoff() {
     getCrossDeviceState
   );
   const paired = Boolean(state.room && isCrossDevicePaired(state.room));
+  // 免费房间只同步今天的饮水量，接力提醒是 Pro 能力：文案必须跟着房间档位走，
+  // 否则免费用户会以为锁屏后手机也会响。
+  const freeRoom = paired && state.room?.tier === "free";
   const configured = isCrossDeviceConfigured();
 
   // 常规页是默认落地页，不该为了判断配对把 Firebase 链路拖进首屏：
@@ -76,7 +79,9 @@ export function PhoneHandoff() {
           aria-hidden
         />
         <span className="min-w-0 flex-1">
-          {t("desktop.phoneHandoff.pairedLine")}
+          {freeRoom
+            ? t("desktop.phoneHandoff.pairedLineFree")
+            : t("desktop.phoneHandoff.pairedLine")}
         </span>
         <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
       </Link>

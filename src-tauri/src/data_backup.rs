@@ -15,6 +15,7 @@ use std::{
     },
 };
 use tauri::AppHandle;
+#[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_store::StoreExt;
 

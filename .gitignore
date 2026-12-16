@@ -49,6 +49,9 @@ key.properties
 # 桌面端 Google OAuth 凭据（本地构建用，绝不入库）
 /src-tauri/google-oauth.local.json
 
+# 桌面端 Apple 登录的 Services ID 与中转端点（本地构建用，绝不入库）
+/src-tauri/apple-oauth.local.json
+
 # Firebase CLI 本地缓存（部署时自动生成）
 /.firebase/
 

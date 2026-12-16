@@ -177,9 +177,12 @@ class CrossDeviceSession {
       this.uid = next;
       if (!this.room) return;
       void this.rebindSeat().then((room) => {
-        if (!room) return;
+        // 换绑返回 null 说明席位已经是新账号的了（别的路径刚换过）：监听
+        // 可能已被权限错误断掉，同样重挂一次，别停在「已配对」却不再同步。
+        const target = room ?? this.room;
+        if (!target) return;
         this.stop();
-        void this.attach(room);
+        void this.attach(target);
       });
     });
   }
@@ -1096,6 +1099,34 @@ class CrossDeviceSession {
   }
 
   /**
+   * 等 Firebase 身份落地，返回当前 uid；等不到时返回空串。
+   *
+   * 退出账号会先清空用户、紧接着补一个匿名身份：这段窗口里任何读取都会被
+   * 规则拒绝，不能据此判定「被移出」，必须等新身份落地后再判断。
+   */
+  private awaitCloudUid(timeoutMs = 8000): Promise<string> {
+    const auth = cloudAuth();
+    if (!auth) return Promise.resolve("");
+    if (auth.currentUser) return Promise.resolve(auth.currentUser.uid);
+    return new Promise((resolve) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      let unsubscribe = () => {};
+      const finish = (uid: string) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        unsubscribe();
+        resolve(uid);
+      };
+      timer = setTimeout(() => finish(""), timeoutMs);
+      unsubscribe = watchCloudIdentity((identity) => {
+        if (identity?.uid) finish(identity.uid);
+      });
+    });
+  }
+
+  /**
    * 权限被拒后的恢复：账号切换会先尝试换绑；换绑成功后旧监听补报的
    * permission-denied 也要能识别出来，不能把「还在配对」误判成「被移除」。
    */
@@ -1103,14 +1134,26 @@ class CrossDeviceSession {
     if (this.recovering) return;
     this.recovering = true;
     try {
-      const rebound = await this.rebindSeat();
+      const room = this.room;
+      if (!room) return;
+      // 退出登录的窗口期：signOutCloudAccount 先清空用户、再补匿名身份，
+      // 这段间隙里的监听错误与手动读取都会是 permission-denied。等新身份
+      // 落地再判定，否则会把还在配对的房间清掉（用户只能重新输码）。
+      const uid = await this.awaitCloudUid();
+      if (!uid) {
+        // 身份迟迟没回来（离线 / 匿名登录失败）：保留配对按离线展示，
+        // 身份恢复后 watchIdentity 会重挂监听。
+        setCrossDeviceState({ status: "offline" });
+        return;
+      }
+      if (uid !== this.uid) this.uid = uid;
+      const rebound = await this.rebindSeat(room);
       if (rebound) {
         this.stop();
         await this.attach(rebound);
         return;
       }
-      const room = this.room;
-      if (room && this.db) {
+      if (this.db) {
         // 换绑刚成功时旧监听会补一次拒绝：能读回房间且席位还是自己的，
         // 说明只是旧监听错了，重挂即可。
         const snapshot = await getDocFromServer(

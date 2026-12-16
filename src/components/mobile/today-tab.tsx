@@ -4,6 +4,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -16,15 +17,11 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  Clock3,
   CupSoda,
   Droplet,
-  Droplets,
-  GlassWater,
   Plus,
   Undo2,
   X,
-  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -55,8 +52,10 @@ import {
   notifyGoalReached,
   onNextReminder,
   onRefresh,
+  type MobileTabId,
 } from "@/lib/mobile";
 import {
+  dayPace,
   describeNextAt,
   findNextReminder,
   type NextReminderText,
@@ -64,13 +63,20 @@ import {
 import { isPauseActive } from "@/lib/pause";
 import { isProUnlocked } from "@/lib/entitlement";
 import { useMobileConfig } from "./config-context";
+import { LiveActivityNudge } from "./live-activity-nudge";
 import { NotificationNudge } from "./notification-nudge";
 import { ProIntroSheet } from "./pro-intro-sheet";
 import { StreakProtectCard } from "./streak-protect-card";
+import { WaterPourOverlay } from "./water-pour";
 import { WidgetGuideNudge } from "./widget-guide-nudge";
-import { MobileEmpty, MobileSection, ProgressRing } from "./ui";
+import { MobileEmpty, ProgressRing } from "./ui";
 import { useI18n, WEEKDAY_LONG_KEYS, type MessageKey } from "@/lib/i18n";
 import { DrinkTypePicker, drinkTypeIcon } from "@/components/drink-type-picker";
+import {
+  TodayBadgesRow,
+  useGrowthCelebrations,
+  useGrowthProfile,
+} from "./growth";
 import {
   DEFAULT_DRINK_TYPE,
   DRINK_TYPE_LABEL_KEYS,
@@ -99,7 +105,7 @@ const CUP_HINT_BUBBLE_KEY = "shui.cupHint.bubbleDismissed";
 const CUP_HINT_CUSTOMIZED_KEY = "shui.cupHint.customized";
 const CUP_HINT_TOAST_KEY = "shui.cupHint.toastShown";
 
-/** 杯名按档位自动映射，与 AMOUNT_ICONS 的图标分档保持一致。 */
+/** 杯名按档位自动映射，与 LiquidCup 的液面分档保持一致。 */
 function cupHintKey(amount: number): MessageKey {
   if (amount <= 50) return "mobile.today.hint.50";
   if (amount <= 100) return "mobile.today.hint.100";
@@ -117,6 +123,8 @@ const QUICK_DEDUPE_MS = 1200;
 const CELEBRATE_MS = 1400;
 /** 主页面内联展示的明细条数，更早的记录收进底部抽屉。 */
 const DETAIL_INLINE_COUNT = 3;
+/** Reminder Loadout 的三档常用间隔；当前档位不在其中时会额外补在第一格。 */
+const LOADOUT_GAPS = ["30", "45", "60"] as const;
 
 type Celebration = { amount: number; token: number };
 
@@ -155,14 +163,17 @@ function nextReminderText(description: NextReminderText, t: Translate): string {
 }
 
 /**
- * 提醒节奏卡片的第二行。
+ * 下一次提醒的状态与文案。
  *
  * 绝对时间只来自原生已排定的闹钟，不再按「当前时间 + gap」现算——因此
  * 切换外观、切 tab 这类重渲染不会让文案跳动。水量真正变化（记水/撤销）
  * 时由 Rust 把账本锚点重置到「现在」并立即重排，这里收到 refresh 后重读，
  * 时间就会跟着更新。15s 节拍只更新「还有 N 分钟」和跨天文案。
+ *
+ * 返回的 `clock` 给主卡的「下一杯」浮标与遥测格用（HH:mm），`line` 给提醒
+ * 配置卡底部那行状态文案用（暂停时带「恢复」行内按钮、电脑提醒时带升级链接）。
  */
-function NextReminderLine({
+function useNextReminder({
   goalReached,
   goal,
   todayTotal,
@@ -173,7 +184,7 @@ function NextReminderLine({
   todayTotal: number;
   /** 只在未解锁时传入：电脑负责提醒时顺带解释接力规则。 */
   onOpenPro?: () => void;
-}) {
+}): { clock: string | null; line: ReactNode } {
   const { t, locale } = useI18n();
   const { alert, general, hydrated, patchGeneral, scheduleRevision } =
     useMobileConfig();
@@ -258,80 +269,72 @@ function NextReminderLine({
     };
   }, [load]);
 
+  const clockOf = (ms: number) =>
+    formatTimeLabel(new Date(ms).toISOString(), "--", locale);
+
   if (!hydrated) {
-    return (
-      <p className="mt-0.5 text-xs text-muted-foreground">
-        {t("mobile.today.next.loadingSettings")}
-      </p>
-    );
+    return { clock: null, line: t("mobile.today.next.loadingSettings") };
   }
   if (isPauseActive(general)) {
     // 限时暂停要把「什么时候回来提醒」写出来，否则用户只看到「已暂停」，
     // 分不清是两小时后自动恢复还是自己关掉了忘了开。恢复入口就放在同一行，
     // 这是首页唯一能看到暂停状态的地方，让用户不必再找设置。
     const until = general.pausedUntil ?? 0;
-    const resumeAt =
-      until > now
-        ? new Date(until).toLocaleTimeString(locale, {
-            hour: "2-digit",
-            minute: "2-digit",
-          })
-        : "";
-    return (
-      <p className="mt-0.5 text-xs text-muted-foreground">
-        {resumeAt
-          ? t("mobile.today.next.pausedUntil", { time: resumeAt })
-          : t("mobile.today.next.paused")}
-        <button
-          type="button"
-          onClick={() => patchGeneral({ isPaused: false, pausedUntil: 0 })}
-          className="ml-1 font-medium text-foreground underline underline-offset-2"
-        >
-          {t("mobile.today.next.resume")}
-        </button>
-      </p>
-    );
+    const resumeAt = until > now ? clockOf(until) : "";
+    return {
+      clock: null,
+      line: (
+        <>
+          {resumeAt
+            ? t("mobile.today.next.pausedUntil", { time: resumeAt })
+            : t("mobile.today.next.paused")}
+          <button
+            type="button"
+            onClick={() => patchGeneral({ isPaused: false, pausedUntil: 0 })}
+            className="ml-1 font-medium text-foreground underline underline-offset-2"
+          >
+            {t("mobile.today.next.resume")}
+          </button>
+        </>
+      ),
+    };
   }
   if (goalReached) {
-    return (
-      <p className="mt-0.5 text-xs text-muted-foreground">
-        {t("mobile.today.next.goalReached")}
-      </p>
-    );
+    return { clock: null, line: t("mobile.today.next.goalReached") };
   }
   // 电脑负责时本机不排期，直接说明归属；否则用户只看到「预计下一杯」却收不到提醒。
   if (peerReminderAt !== null) {
-    const time =
-      peerReminderAt > now
-        ? new Date(peerReminderAt).toLocaleTimeString(locale, {
-            hour: "2-digit",
-            minute: "2-digit",
-          })
-        : "";
-    return (
-      <p className="mt-0.5 text-xs text-muted-foreground">
-        {time
-          ? t("mobile.today.next.byDesktop", { time })
-          : t("mobile.today.next.byDesktopNoTime")}
-        {onOpenPro && (
-          <button
-            type="button"
-            onClick={onOpenPro}
-            className="ml-1.5 font-medium text-primary underline underline-offset-2"
-          >
-            {t("pro.relay.open")}
-          </button>
-        )}
-      </p>
-    );
+    const time = peerReminderAt > now ? clockOf(peerReminderAt) : "";
+    return {
+      clock: time || null,
+      line: (
+        <>
+          {time
+            ? t("mobile.today.next.byDesktop", { time })
+            : t("mobile.today.next.byDesktopNoTime")}
+          {onOpenPro && (
+            <button
+              type="button"
+              onClick={onOpenPro}
+              className="ml-1.5 font-medium text-primary underline underline-offset-2"
+            >
+              {t("pro.relay.open")}
+            </button>
+          )}
+        </>
+      ),
+    };
   }
 
   let text: string;
+  let clock: string | null = null;
   if (isTauri && nativeState === "ready") {
-    text =
-      nextAt === null || nextAt === undefined
-        ? t("mobile.today.next.none")
-        : nextReminderText(describeNextAt(nextAt, now), t);
+    if (nextAt === null || nextAt === undefined) {
+      text = t("mobile.today.next.none");
+    } else {
+      clock = clockOf(nextAt);
+      text = nextReminderText(describeNextAt(nextAt, now), t);
+    }
   } else if (isTauri && nativeState === "idle") {
     text = t("mobile.today.next.loadingTime");
   } else {
@@ -351,16 +354,28 @@ function NextReminderLine({
       },
       new Date(now)
     );
-    text =
-      result.kind === "time"
-        ? nextReminderText(describeNextAt(result.date.getTime(), now), t)
-        : t("mobile.today.next.none");
+    if (result.kind === "time") {
+      clock = clockOf(result.date.getTime());
+      text = nextReminderText(describeNextAt(result.date.getTime(), now), t);
+    } else {
+      text = t("mobile.today.next.none");
+    }
   }
 
-  return <p className="mt-0.5 text-xs text-muted-foreground">{text}</p>;
+  return { clock, line: text };
 }
 
-export function TodayTab() {
+export function TodayTab({
+  pour,
+  onPourDone,
+  onOpenTab,
+}: {
+  /** 灵动岛 / 锁屏卡片刚记的这一杯：非空时播一段水流注入圆环的动画。 */
+  pour?: number | null;
+  onPourDone?: () => void;
+  /** 提醒配置卡的 EDIT 用它跳到「提醒」tab。 */
+  onOpenTab?: (tab: MobileTabId) => void;
+}) {
   const { t, locale } = useI18n();
   const remoteDeviceLabel = useRemoteDeviceLabel();
   const { today, goal, error, streak, remoteAmount } = useDrinkData(7);
@@ -372,6 +387,8 @@ export function TodayTab() {
   const showRelayLink =
     !entitlementLoading && !uncertain && !isProUnlocked(entitlement);
   const { alert, hydrated, patchAlert } = useMobileConfig();
+  const { profile } = useGrowthProfile();
+  useGrowthCelebrations(profile);
   const quickAmounts = alert.quickAmounts;
   const [confirmUndo, setConfirmUndo] = useState<string | null>(null);
   const [celebration, setCelebration] = useState<Celebration | null>(null);
@@ -563,6 +580,37 @@ export function TodayTab() {
 
   const goalValue = goal || today.goal;
   const goalReached = goalValue > 0 && today.total >= goalValue;
+  const nextReminder = useNextReminder({
+    goalReached,
+    goal: goalValue,
+    todayTotal: today.total,
+    onOpenPro: showRelayLink ? () => setProOpen(true) : undefined,
+  });
+  // 固定三枚胶囊：当前间隔一定在列，其余用 30/45/60 补齐，避免出现四枚挤不下。
+  const loadoutGaps = Array.from(new Set<string>([alert.gap, ...LOADOUT_GAPS]))
+    .slice(0, 3)
+    .sort((a, b) => Number(a) - Number(b));
+  const pace = hydrated
+    ? dayPace({
+        now: new Date(),
+        timeStart: alert.timeStart,
+        timeEnd: alert.timeEnd,
+        weekdays: alert.weekdays,
+        total: today.total,
+        goal: goalValue,
+      })
+    : null;
+  const paceLabel =
+    pace === "done"
+      ? t("mobile.today.pace.done")
+      : pace === "onTrack"
+        ? t("mobile.today.pace.onTrack")
+        : pace === "behind"
+          ? t("mobile.today.pace.behind")
+          : "—";
+  const percent =
+    goalValue > 0 ? Math.round(Math.min(today.total / goalValue, 1) * 100) : 0;
+  const moodLabel = `${percent}%${pace ? ` · ${paceLabel}` : ""}`;
   // 新→旧的展示顺序；原始 entries 顺序保持不动，避免影响其它消费方。
   const latestEntries = [...today.entries].reverse();
 
@@ -689,39 +737,87 @@ export function TodayTab() {
     <>
       <NotificationNudge />
       <WidgetGuideNudge />
+      <LiveActivityNudge hasDrinkToday={today.total > 0} />
+      {/* 灵动岛 / 锁屏卡片杯量的注水动画：portal 到 body，不遮页面。 */}
+      {pour != null && (
+        <WaterPourOverlay
+          amount={pour}
+          onDone={() => onPourDone?.()}
+        />
+      )}
       {/* 补签入口：本月还有卡、且最近 3 天确有缺口时才出现（组件内部自判）。 */}
       <StreakProtectCard />
 
-      <MobileSection className="pt-5">
-        <ProgressRing total={today.total} goal={goal || today.goal} />
-        {remoteAmount > 0 && (
-          // 对端水量标签兼作同步入口：点一下去「我的 · 多端同步」，
-          // 设备名与同步卡列表同一套口径，不再显示笼统的「另一台设备」。
-          <div className="mt-1 text-center">
-            <button
-              type="button"
-              onClick={emitOpenSync}
-              aria-label={t("mobile.today.remoteAmount", {
+      <div className="c-glass c-hero mb-3 mt-1">
+        <div className="c-ring-wrap">
+          <ProgressRing
+            total={today.total}
+            goal={goalValue}
+            pourDelayMs={pour != null ? 1050 : 0}
+            mood={moodLabel}
+          />
+          {today.entries.length > 0 && (
+            <span className="c-float left">
+              <Droplet className="text-sky-500" aria-hidden="true" />
+              {t("mobile.today.ring.cups", { count: today.entries.length })}
+            </span>
+          )}
+        </div>
+        <div className="c-chips">
+          <div className="c-chip">
+            <span>{t("mobile.today.chip.remaining")}</span>
+            <b
+              className={goalReached ? "g" : undefined}
+            >
+              {goalReached ? "0 ml" : `${Math.max(goalValue - today.total, 0)} ml`}
+            </b>
+          </div>
+          <div className="c-chip">
+            <span>{t("mobile.today.chip.next")}</span>
+            <b className={nextReminder.clock ? "p" : undefined}>
+              {nextReminder.clock ?? "—"}
+            </b>
+          </div>
+          <div className="c-chip">
+            <span>{t("mobile.today.chip.pace")}</span>
+            <b className={pace === "onTrack" || pace === "done" ? "g" : undefined}>
+              {paceLabel}
+            </b>
+          </div>
+        </div>
+      </div>
+
+      {remoteAmount > 0 && (
+        // 对端水量标签兼作同步入口：点一下去「我的 · 多端同步」，
+        // 设备名与同步卡列表同一套口径，不再显示笼统的「另一台设备」。
+        <div className="mb-2 text-center">
+          <button
+            type="button"
+            onClick={emitOpenSync}
+            aria-label={t("mobile.today.remoteAmount", {
+              amount: remoteAmount,
+              device: remoteDeviceLabel,
+            })}
+            className="inline-flex max-w-full items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground active:scale-[0.98]"
+          >
+            <span className="truncate">
+              {t("mobile.today.remoteAmount", {
                 amount: remoteAmount,
                 device: remoteDeviceLabel,
               })}
-              className="inline-flex max-w-full items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground active:scale-[0.98]"
-            >
-              <span className="truncate">
-                {t("mobile.today.remoteAmount", {
-                  amount: remoteAmount,
-                  device: remoteDeviceLabel,
-                })}
-              </span>
-              <ChevronRight className="h-3 w-3 shrink-0 opacity-60" aria-hidden />
-            </button>
-          </div>
-        )}
-      </MobileSection>
+            </span>
+            <ChevronRight className="h-3 w-3 shrink-0 opacity-60" aria-hidden />
+          </button>
+        </div>
+      )}
 
+      <div className="c-sec">
+        <h4>{t("mobile.today.quick.title")}</h4>
+        <span>{t("mobile.today.quick.hint")}</span>
+      </div>
       <div className="relative mb-3">
         {cupHint.bubble && (
-          <div className="absolute -top-3 right-2 z-10 flex items-center gap-1.5 rounded-full border border-border/70 bg-card py-1.5 pl-3 pr-2 shadow-md">
+          <div className="absolute -top-3 right-2 z-10 flex items-center gap-1.5 rounded-full border border-white/80 bg-white/90 py-1.5 pl-3 pr-2 shadow-md backdrop-blur dark:border-white/10 dark:bg-slate-900/90">
             <span className="text-[11px] leading-none text-muted-foreground">
               {t("mobile.today.cup.hintBubble")}
             </span>
@@ -735,9 +831,8 @@ export function TodayTab() {
             </button>
           </div>
         )}
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="c-quick">
           {quickAmounts.map((amount, idx) => {
-            const Icon = amountIcon(amount);
             const hintKey = cupHintKey(amount);
             const celebrating = celebration?.amount === amount ? celebration : null;
             const holding = holdingIdx === idx;
@@ -753,23 +848,17 @@ export function TodayTab() {
                 onContextMenu={(event) => event.preventDefault()}
                 aria-label={t("mobile.today.record.aria", { amount })}
                 className={cn(
-                  "group relative flex min-h-[108px] flex-col justify-between overflow-hidden rounded-2xl border bg-card p-3.5 text-left shadow-sm transition-all duration-150 hover:shadow-md active:scale-[0.97]",
-                  celebrating
-                    ? "border-sky-400/60"
-                    : holding
-                      ? "scale-[0.98] border-primary/60"
-                      : "border-border/70 hover:border-primary/40"
+                  "c-card",
+                  `k${(idx % 4) + 1}`,
+                  celebrating && "is-active",
+                  holding && "is-holding"
                 )}
               >
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -right-5 -top-6 h-20 w-20 rounded-full bg-sky-500/10 transition-colors group-hover:bg-sky-500/20"
-                />
                 {/* 长按进度条：按住期间匀速充满，充满即进入编辑（时长跟随 CUP_HOLD_MS）。 */}
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "absolute inset-x-0 bottom-0 h-0.5 origin-left bg-primary ease-linear",
+                    "absolute inset-x-0 bottom-0 h-0.5 origin-left bg-sky-400 ease-linear",
                     holding ? "scale-x-100" : "scale-x-0"
                   )}
                   style={{
@@ -797,23 +886,15 @@ export function TodayTab() {
                   </span>
                 ) : (
                   <>
-                    <span className="relative flex items-start justify-between">
-                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400">
-                        <Icon className="h-4 w-4" strokeWidth={1.8} />
-                      </span>
-                      <Plus className="h-4.5 w-4.5 text-muted-foreground/50 transition-colors group-hover:text-primary" />
-                    </span>
-                    <span className="relative block">
-                      <span className="block text-[22px] font-semibold leading-none tabular-nums tracking-tight">
+                    <LiquidCup amount={amount} />
+                    <span className="c-cinfo">
+                      <b>
                         +{amount}
-                        <span className="ml-1 text-[11px] font-medium tracking-normal text-muted-foreground">
-                          ml
-                        </span>
-                      </span>
-                      <span className="mt-1.5 block text-[11px] text-muted-foreground">
-                        {t(hintKey)}
-                      </span>
+                        <small>ml</small>
+                      </b>
+                      <span>{t(hintKey)}</span>
                     </span>
+                    <Plus className="relative h-4 w-4 shrink-0 text-muted-foreground/40" />
                   </>
                 )}
               </button>
@@ -822,91 +903,108 @@ export function TodayTab() {
         </div>
       </div>
 
-      <Button
+      <button
         type="button"
-        variant="outline"
-        className="mb-3 min-h-11 w-full justify-center"
+        className="c-ghost-btn mb-3"
         onClick={() => {
           setOtherType(DEFAULT_DRINK_TYPE);
           setOtherOpen(true);
           track("drink_dialog_open");
         }}
       >
-        <CupSoda className="mr-1.5 h-4 w-4" aria-hidden />
+        <CupSoda className="h-4 w-4" aria-hidden />
         {t("mobile.today.otherDrink.open")}
-      </Button>
+      </button>
 
-      <MobileSection title={t("mobile.today.rhythm.title")}>
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted">
-            <Clock3 className="h-5 w-5 text-muted-foreground" />
+      {hydrated ? (
+        <div className="c-glass c-loadout mb-3">
+          <div className="c-lo-head">
+            <span>{t("mobile.today.loadout.title")}</span>
+            {onOpenTab && (
+              <button type="button" onClick={() => onOpenTab("reminder")}>
+                {t("mobile.today.loadout.edit")}
+              </button>
+            )}
           </div>
-          <div className="min-w-0 flex-1">
-            {hydrated ? (
-              <>
-                <p className="text-sm font-medium">
-                  {t("mobile.today.rhythm.summary", {
-                    gap: alert.gap,
-                    start: alert.timeStart,
-                    end: alert.timeEnd,
-                  })}
-                </p>
-                <NextReminderLine
-                  goalReached={goalReached}
-                  goal={goalValue}
-                  todayTotal={today.total}
-                  onOpenPro={
-                    showRelayLink ? () => setProOpen(true) : undefined
+          <div className="c-pills">
+            {loadoutGaps.map((gap) => (
+              <button
+                key={gap}
+                type="button"
+                aria-pressed={alert.gap === gap}
+                onClick={() => {
+                  if (alert.gap !== gap) {
+                    haptic("selection");
+                    patchAlert({ gap });
                   }
-                />
-              </>
-            ) : (
-              <>
-                <Skeleton className="h-4 w-40" />
-                <Skeleton className="mt-2 h-3 w-28" />
-              </>
-            )}
-          </div>
-        </div>
-      </MobileSection>
-
-      <MobileSection
-        title={t("mobile.today.details.title")}
-        description={t("mobile.today.details.description")}
-      >
-        {error ? (
-          <p role="alert" className="text-sm text-destructive">
-            {t("mobile.data.error")}
-          </p>
-        ) : today.entries.length === 0 ? (
-          <MobileEmpty
-            title={t("mobile.today.details.emptyTitle")}
-            description={t("mobile.today.details.emptyDescription")}
-          />
-        ) : (
-          <>
-            <TodayDetailList
-              entries={latestEntries.slice(0, DETAIL_INLINE_COUNT)}
-              confirmUndo={confirmUndo}
-              onRequestUndo={setConfirmUndo}
-              onCancelUndo={() => setConfirmUndo(null)}
-              onUndo={undo}
-              t={t}
-              locale={locale}
-            />
-            {latestEntries.length > DETAIL_INLINE_COUNT && (
-              <Button
-                variant="ghost"
-                className="mt-1 w-full min-h-10"
-                onClick={() => setDetailsOpen(true)}
+                }}
+                className={cn("c-pill", alert.gap === gap && "on")}
               >
-                <ChevronDown className="mr-1 h-3.5 w-3.5" />
-                {t("mobile.today.details.viewAll", { count: latestEntries.length })}
-              </Button>
-            )}
-          </>
-        )}
-      </MobileSection>
+                {gap} {t("mobile.reminder.gap.unit")}
+              </button>
+            ))}
+          </div>
+          <div className="c-track" aria-hidden="true">
+            <div className="c-track-line" />
+            <span className="c-track-dot d1" />
+            <span className="c-track-dot d2" />
+            <span className="c-track-dot d3" />
+          </div>
+          <div className="c-track-labels">
+            <span>{alert.timeStart}</span>
+            <span>{t("mobile.today.loadout.window")}</span>
+            <span>{alert.timeEnd}</span>
+          </div>
+          <p className="c-loadout-note">{nextReminder.line}</p>
+        </div>
+      ) : (
+        <Skeleton className="mb-3 h-[150px] rounded-3xl" />
+      )}
+
+      {profile && (
+        <div className="mb-3">
+          <TodayBadgesRow profile={profile} />
+        </div>
+      )}
+
+      <section className="c-glass c-details mb-4">
+        <h4>{t("mobile.today.details.title")}</h4>
+        <p>{t("mobile.today.details.description")}</p>
+        <div className="mt-2">
+          {error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {t("mobile.data.error")}
+            </p>
+          ) : today.entries.length === 0 ? (
+            <MobileEmpty
+              title={t("mobile.today.details.emptyTitle")}
+              description={t("mobile.today.details.emptyDescription")}
+            />
+          ) : (
+            <>
+              <TodayDetailList
+                entries={latestEntries.slice(0, DETAIL_INLINE_COUNT)}
+                confirmUndo={confirmUndo}
+                onRequestUndo={setConfirmUndo}
+                onCancelUndo={() => setConfirmUndo(null)}
+                onUndo={undo}
+                t={t}
+                locale={locale}
+              />
+              {latestEntries.length > DETAIL_INLINE_COUNT && (
+                <Button
+                  variant="ghost"
+                  className="mt-1 w-full min-h-10"
+                  onClick={() => setDetailsOpen(true)}
+                >
+                  <ChevronDown className="mr-1 h-3.5 w-3.5" />
+                  {t("mobile.today.details.viewAll", { count: latestEntries.length })}
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+      </section>
 
       <Sheet open={detailsOpen} onOpenChange={setDetailsOpen}>
         <SheetContent side="bottom" className="mx-auto max-h-[80dvh] rounded-t-2xl">
@@ -1197,16 +1295,27 @@ function CupAmountEditor({
   );
 }
 
-/** 快捷卡按杯量分档换图标，与明细里的类型图标互不影响。 */
-const AMOUNT_ICONS: Array<{ max: number; Icon: LucideIcon }> = [
-  { max: 50, Icon: Droplet },
-  { max: 100, Icon: Droplets },
-  { max: 200, Icon: GlassWater },
-  { max: Number.POSITIVE_INFINITY, Icon: CupSoda },
-];
-
-function amountIcon(amount: number): LucideIcon {
-  return AMOUNT_ICONS.find((item) => amount <= item.max)!.Icon;
+function LiquidCup({ amount }: { amount: number }) {
+  // clipPath 的 id 要全局唯一，一张页面里可能有四只杯子同时挂载。
+  const clipId = `cup-${useId().replace(/:/g, "")}`;
+  const fillRatio = Math.max(0.22, Math.min(amount / 600, 0.84));
+  // 杯内底约 y=37，满杯液面约 y=10.5。
+  const top = 36.5 - fillRatio * 26.5;
+  const cupBody = "M5 8h24l-3 26a4 4 0 0 1-4 3.5H12a4 4 0 0 1-4-3.5L5 8z";
+  return (
+    <svg viewBox="0 0 34 42" className="c-cup" aria-hidden="true">
+      <defs>
+        <clipPath id={clipId}>
+          <path d={cupBody} />
+        </clipPath>
+      </defs>
+      <path className="cup-body" d={cupBody} />
+      <g clipPath={`url(#${clipId})`}>
+        <rect className="cup-liquid" x="0" y={top} width="34" height={44 - top} />
+      </g>
+      <path className="cup-rim" d="M3 8h28" />
+    </svg>
+  );
 }
 
 /** 左滑露出的操作区宽度。 */
@@ -1311,15 +1420,21 @@ function SwipeUndoRow({
     setOffset(0);
   };
 
+  const revealed = offset < 0;
   return (
-    <div className="relative overflow-hidden rounded-xl">
+    <div className="c-swipe-row relative overflow-hidden rounded-xl" data-open={revealed}>
+      {/* 撤销键只在拉开时露出：C 皮肤的行是半透明玻璃底，常驻的红色按钮
+          会透出来和右侧 ml 数字叠在一起。 */}
       <button
         type="button"
         aria-label={label}
+        aria-hidden={!revealed}
+        tabIndex={revealed ? 0 : -1}
         onClick={() => {
           setOffset(0);
           onUndo();
         }}
+        style={{ visibility: revealed ? "visible" : "hidden" }}
         className="absolute inset-y-0 right-0 flex w-[88px] items-center justify-center bg-destructive text-xs font-medium text-destructive-foreground"
       >
         {actionLabel}
@@ -1346,7 +1461,7 @@ function SwipeUndoRow({
           // 只接管横向手势，纵向仍交给列表滚动。
           touchAction: "pan-y",
         }}
-        className="relative flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-border/60 bg-card px-3 py-2.5 shadow-sm"
+        className="relative flex flex-wrap items-center gap-x-2 gap-y-1 c-detail-row rounded-xl border border-border/60 bg-card px-3 py-2.5 shadow-sm"
       >
         {children}
       </div>
@@ -1451,7 +1566,7 @@ function TodayDetailList({
                 {body}
               </SwipeUndoRow>
             ) : (
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-border/60 bg-card px-3 py-2.5 shadow-sm">
+              <div className="c-detail-row flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-border/60 bg-card px-3 py-2.5 shadow-sm">
                 {body}
               </div>
             )}

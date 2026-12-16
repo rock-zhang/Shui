@@ -1,4 +1,4 @@
-use chrono::{Datelike, Local, NaiveTime, TimeZone};
+use chrono::{Datelike, Local, NaiveTime};
 use serde::Serialize;
 use tauri_plugin_store::{Store, StoreExt}; // 添加这行到文件顶部
 
@@ -370,6 +370,7 @@ impl AppSettings {
     #[cfg(desktop)]
     pub fn get_status_message(&self, today_total: u64) -> (String, String) {
         use crate::localization::{format_message, t};
+        use chrono::TimeZone;
         // 同步抑制：这台电脑此刻不负责提醒。标题必须说明「由手机提醒 · HH:MM」，
         // 否则停表后标题为空、tooltip 还写着「当前不在提醒时段」，用户会以为提醒坏了。
         if crate::timer::is_sync_suppressed() {

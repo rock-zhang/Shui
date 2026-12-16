@@ -206,12 +206,17 @@ export default function Home() {
       toast.info(t("settings.general.notification.testSent"), {
         duration: 6000,
       });
-    } catch {
+    } catch (error) {
       track("test_notification_click", {
         success: false,
         surface: "desktop_settings",
       });
-      toast.error(t("settings.general.notification.testFailed"));
+      // Rust 侧会把投递失败的真实原因带回来（Linux 常见是没有通知守护进程），
+      // 一并展示出来，否则用户只能看到「失败」却无从下手。
+      const detail = error instanceof Error ? error.message : String(error);
+      toast.error(t("settings.general.notification.testFailed"), {
+        description: detail || undefined,
+      });
     } finally {
       setTestPending(false);
     }

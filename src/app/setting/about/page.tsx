@@ -1,7 +1,7 @@
 "use client";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Smartphone } from "lucide-react";
-import { PLAY_STORE_URL } from "@/lib/pro-links";
+import { APP_STORE_URL, PLAY_STORE_URL } from "@/lib/pro-links";
 import { getVersion } from "@tauri-apps/api/app";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
@@ -47,10 +47,12 @@ export default function About() {
     track("external_link_open", { target: "privacy" });
   };
 
-  /** 手机端下载引导：Play 上的包免费可用，Pro 也在这里买断。 */
-  const openPlay = async () => {
-    await openUrl(PLAY_STORE_URL);
-    track("external_link_open", { target: "play" });
+  /** 手机端下载引导：两个商店都列出来，用户按自己手机选，不按登录渠道猜。 */
+  const openMobileStore = async (os: "android" | "ios") => {
+    const url = os === "ios" ? APP_STORE_URL : PLAY_STORE_URL;
+    if (!url) return;
+    await openUrl(url);
+    track("external_link_open", { target: os });
   };
 
   /** 邮箱入口进入反馈页，表单与邮件投递逻辑在 /setting/feedback。 */
@@ -218,18 +220,37 @@ export default function About() {
           </span>
         </div>
 
-        <div
-          className="flex items-center space-x-3 p-3 rounded-lg bg-muted/50 cursor-pointer hover:bg-muted/70 transition-colors"
-          onClick={() => void openPlay()}
-        >
-          <div className="flex-shrink-0">
-            <Smartphone className="h-5 w-5 text-muted-foreground" aria-hidden />
+        <div className="rounded-lg bg-muted/50">
+          <div className="flex items-center gap-3 px-3 pt-3 text-sm text-muted-foreground">
+            <Smartphone className="h-5 w-5 shrink-0" aria-hidden />
+            <span>{t("pro.account.installMobile")}</span>
           </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm text-muted-foreground">
-              {t("pro.account.installMobile")}
+          <button
+            type="button"
+            onClick={() => void openMobileStore("android")}
+            className="flex w-full items-center justify-between px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/70"
+          >
+            <span>{t("desktop.phoneHandoff.playCta")}</span>
+            <span className="text-muted-foreground" aria-hidden>
+              ›
+            </span>
+          </button>
+          {APP_STORE_URL ? (
+            <button
+              type="button"
+              onClick={() => void openMobileStore("ios")}
+              className="flex w-full items-center justify-between px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/70"
+            >
+              <span>{t("desktop.phoneHandoff.appStoreCta")}</span>
+              <span className="text-muted-foreground" aria-hidden>
+                ›
+              </span>
+            </button>
+          ) : (
+            <p className="px-3 pb-3 text-xs text-muted-foreground">
+              {t("desktop.phoneHandoff.iosPending")}
             </p>
-          </div>
+          )}
         </div>
 
         {/* 开源仓库入口已并入上方「关于项目」介绍段落。 */}

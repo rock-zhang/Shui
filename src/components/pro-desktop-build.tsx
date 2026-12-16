@@ -4,123 +4,249 @@
  * 免费桌面版 + 账号已在手机买断 Pro 时的下载引导。
  *
  * 免费包没有 Pro 实现，但权益仍按 uid 读取：检测到已买断就必须明确告诉
- * 用户「去换 Pro 桌面版」，否则看起来像钱花了功能没到。
+ * 用户「去换 Pro 桌面版」，否则看起来像钱花了功能没到。这里用的是共享区
+ * `useCloudEntitlement`（直读 Firestore），公开仓 stub 也能读到买断。
+ *
+ * 强提醒只弹一次，之后靠侧边栏常驻入口 + 红点兜底：用户点掉弹窗后仍能从
+ * 任何页面找到升级入口。三态按 uid 存本地，换账号不继承忽略状态。
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
-import { Download, X } from "lucide-react";
+import { AlertTriangle, Download, X } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { arch, platform } from "@tauri-apps/plugin-os";
 import { Button } from "@/components/ui/button";
-import { useI18n } from "@/lib/i18n";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { useI18n, type MessageKey } from "@/lib/i18n";
 import { isProEdition } from "@/lib/edition";
 import { isProUnlocked } from "@/lib/entitlement";
 import { PRO_DESKTOP_URL, resolveProDesktopUrl } from "@/lib/pro-links";
 import { track, trackFunnel, type ProSurface } from "@/lib/analytics";
-import { useEntitlement } from "@/hooks/use-entitlement";
+import {
+  parseProNudgeState,
+  proNudgeKey,
+  shouldShowProNudgeDialog,
+  shouldShowProNudgeDot,
+  type ProNudgeState,
+} from "@/lib/pro-desktop-nudge";
+import { useCloudEntitlement } from "@/hooks/use-cloud-entitlement";
 import { useCloudAccount } from "@/hooks/use-cloud-account";
 
-const DISMISS_PREFIX = "shui:pro-desktop-nudge:";
-
-/** 统一入口：埋点 channel 固定 desktop，surface 区分展示位置。 */
-export function openProDesktop(surface: ProSurface) {
+/** 统一入口：所有「下载 Pro 桌面版」点击都经这里，顺手灭红点。 */
+export function openProDesktop(surface: ProSurface): void {
+  markProNudgeSeen();
   trackFunnel("pro_cta_click", { surface, channel: "desktop" });
   let url = PRO_DESKTOP_URL;
   try {
-    // 桌面端可直接问到宿主 platform/arch；浏览器预览或未授权时回落落地页。
-    // 手机端走不到这里（同步卡片直接 openUrl），自然也不会拿手机架构去选桌面包。
     url = resolveProDesktopUrl(platform(), arch());
   } catch {
-    // 权限缺失或 web 预览：保持官网下载页，让用户自己选平台。
+    // 浏览器预览 / os 权限未授予：回落到官网下载页自选。
   }
   void openUrl(url).catch(() => {});
 }
 
-/**
- * 当前是否该提示「换 Pro 桌面版」。
- *
- * 四个条件缺一不可：免费包（Pro 包本身就是目标版本）、已登录（权益按 uid
- * 读）、已读到买断、没被这个账号关掉过。权益确认不了时不提示，避免误伤。
- */
-export function useProDesktopNudge() {
-  const { entitlement, loading, uncertain } = useEntitlement();
-  const { account } = useCloudAccount();
-  const uid = account?.uid ?? null;
-  // 首帧按「已关闭」处理，避免本地存储还没读出来就先闪一条横幅。
-  const [dismissed, setDismissed] = useState(true);
+/* -------------------------------------------------------------------------- */
+/* 三态 store：弹窗与红点共享同一份状态，避免两处各读一次本地存储而漂移。 */
+/* -------------------------------------------------------------------------- */
 
-  useEffect(() => {
-    if (!uid) {
-      setDismissed(true);
-      return;
-    }
-    try {
-      setDismissed(localStorage.getItem(DISMISS_PREFIX + uid) === "1");
-    } catch {
-      setDismissed(false);
-    }
-  }, [uid]);
-
-  const dismiss = useCallback(() => {
-    setDismissed(true);
-    if (uid) {
-      try {
-        localStorage.setItem(DISMISS_PREFIX + uid, "1");
-      } catch {
-        // 隐私模式禁写本地存储：本次关掉即可，下次再提示。
-      }
-    }
-    track("pro_desktop_nudge_dismiss");
-  }, [uid]);
-
-  const show =
-    !isProEdition &&
-    !!uid &&
-    !loading &&
-    !uncertain &&
-    isProUnlocked(entitlement) &&
-    !dismissed;
-
-  return { show, dismiss };
+interface NudgeSnapshot {
+  uid: string | null;
+  state: ProNudgeState;
 }
 
-/** 设置窗口顶部的一次性横幅：登录后检测到买断就出现，可按账号关闭。 */
-export function ProDesktopBuildBanner() {
+const INITIAL: NudgeSnapshot = { uid: null, state: "seen" };
+let snapshot: NudgeSnapshot = INITIAL;
+const listeners = new Set<() => void>();
+
+function publish(patch: Partial<NudgeSnapshot>): void {
+  snapshot = { ...snapshot, ...patch };
+  for (const listener of listeners) listener();
+}
+
+/** 换 uid 时重新读该账号的状态；没登录一律 seen（不提醒）。 */
+function syncUid(uid: string | null): void {
+  if (snapshot.uid === uid) return;
+  if (!uid || typeof window === "undefined") {
+    publish({ uid, state: "seen" });
+    return;
+  }
+  let raw: string | null = null;
+  try {
+    raw = window.localStorage.getItem(proNudgeKey(uid));
+  } catch {
+    // 隐私模式读不到就当首次，宁可多提醒一次。
+  }
+  publish({ uid, state: parseProNudgeState(raw) });
+}
+
+function persist(uid: string | null, state: ProNudgeState): void {
+  if (!uid || typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(proNudgeKey(uid), state);
+  } catch {
+    // 写不进去只影响下次冷启动，本次会话仍按新状态渲染。
+  }
+  if (snapshot.uid === uid) publish({ state });
+}
+
+function markProNudgeSeen(): void {
+  persist(snapshot.uid, "seen");
+}
+
+function dismissProNudge(): void {
+  persist(snapshot.uid, "later");
+  track("pro_desktop_nudge_dismiss");
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+const getSnapshot = () => snapshot;
+const getServerSnapshot = () => INITIAL;
+
+export interface ProDesktopNudge {
+  /** 前置条件是否满足：免费包 + 已登录 + 服务端确认买断。 */
+  eligible: boolean;
+  state: ProNudgeState;
+  showDialog: boolean;
+  showDot: boolean;
+  dismiss: () => void;
+  markSeen: () => void;
+}
+
+export function useProDesktopNudge(): ProDesktopNudge {
+  const { account } = useCloudAccount();
+  const uid = account?.uid ?? null;
+  const { entitlement, loading, uncertain } = useCloudEntitlement();
+  const { uid: storeUid, state } = useSyncExternalStore(
+    subscribe,
+    getSnapshot,
+    getServerSnapshot
+  );
+
+  // 登录态是异步恢复的；uid 落定后再同步该账号的三态，避免首帧用旧账号状态。
+  useEffect(() => {
+    syncUid(uid);
+  }, [uid]);
+
+  // 首帧 storeUid 还没跟上 uid 时按 seen 处理，宁可晚一帧弹，不能拿旧账号的
+  // 「已忽略」压住新账号的强提醒。
+  const currentState = storeUid === uid ? state : "seen";
+  const eligible =
+    !isProEdition &&
+    Boolean(uid) &&
+    !loading &&
+    !uncertain &&
+    isProUnlocked(entitlement);
+
+  const dismiss = useCallback(() => dismissProNudge(), []);
+  const markSeen = useCallback(() => markProNudgeSeen(), []);
+
+  return {
+    eligible,
+    state: currentState,
+    showDialog: eligible && shouldShowProNudgeDialog(currentState),
+    showDot: eligible && shouldShowProNudgeDot(currentState),
+    dismiss,
+    markSeen,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* 弹窗：强提醒，明确写出「装了 Pro 才能用 Pro 功能」 */
+/* -------------------------------------------------------------------------- */
+
+const UPGRADE_FEATURE_KEYS: readonly MessageKey[] = [
+  "pro.compare.row.ring.label",
+  "pro.compare.row.takeover.label",
+  "pro.compare.row.records.label",
+  "pro.compare.row.settings.label",
+  "pro.compare.row.heatmap.label",
+  "pro.compare.row.export.label",
+];
+
+/**
+ * 模态强提醒。挂在设置布局上，移动端走 `/` 的 MobileApp，天然不会触发。
+ * Open 由三态驱动：只有 unseen 打开；点关闭/稍后写 later，不再弹。
+ */
+export function ProDesktopUpgradeDialog() {
   const { t } = useI18n();
+  const { showDialog, dismiss } = useProDesktopNudge();
   const pathname = usePathname();
-  const { show, dismiss } = useProDesktopNudge();
-  // 这一页本身就有同一条提示卡，横幅再出现一次是重复。
-  if (!show || pathname?.startsWith("/setting/pro")) return null;
+
+  // 升级页本身已有同款说明卡与下载按钮，弹窗再压一层是重复。
+  if (pathname?.startsWith("/setting/pro")) return null;
 
   return (
-    <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-sky-500/30 bg-gradient-to-r from-sky-500/10 to-indigo-500/10 px-4 py-3">
-      <Download
-        className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400"
-        aria-hidden
-      />
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium">{t("pro.desktopBuild.title")}</p>
-        <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-          {t("pro.desktopBuild.desc")}
-        </p>
-      </div>
-      <div className="flex shrink-0 items-center gap-1">
-        <Button
-          size="sm"
-          onClick={() => openProDesktop("desktop_build_banner")}
-        >
-          {t("pro.desktopBuild.cta")}
-        </Button>
-        <button
-          type="button"
-          onClick={dismiss}
-          aria-label={t("pro.desktopBuild.dismiss")}
-          title={t("pro.desktopBuild.dismiss")}
-          className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-        >
-          <X className="h-3.5 w-3.5" aria-hidden />
-        </button>
-      </div>
-    </div>
+    <Dialog
+      open={showDialog}
+      onOpenChange={(next) => {
+        if (!next) dismiss();
+      }}
+    >
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <div className="mb-1 flex h-9 w-9 items-center justify-center rounded-full bg-amber-500/15">
+            <AlertTriangle
+              className="h-5 w-5 text-amber-600 dark:text-amber-400"
+              aria-hidden
+            />
+          </div>
+          <DialogTitle>{t("pro.desktopBuild.title")}</DialogTitle>
+          <DialogDescription>
+            {t("pro.upgrade.dialog.notice")}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="rounded-lg border bg-muted/40 p-3">
+          <p className="text-xs font-medium leading-5">
+            {t("pro.upgrade.dialog.blocked")}
+          </p>
+          <ul className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+            {UPGRADE_FEATURE_KEYS.map((key) => (
+              <li
+                key={key}
+                className="flex items-start gap-1.5 text-xs leading-5 text-muted-foreground"
+              >
+                <X
+                  className="mt-0.5 h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400"
+                  aria-hidden
+                />
+                {t(key)}
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={dismiss}>
+            {t("pro.desktopBuild.dismiss")}
+          </Button>
+          <Button onClick={() => openProDesktop("desktop_build_banner")}>
+            <Download className="mr-1 h-4 w-4" aria-hidden />
+            {t("pro.desktopBuild.cta")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
+}
+
+/**
+ * 兼容旧导出名：设置布局里原来挂的是横幅，现已换成模态。
+ * 保留空实现只是避免外部引用断掉，本身不渲染任何东西。
+ */
+export function ProDesktopBuildBanner(): null {
+  return null;
 }
