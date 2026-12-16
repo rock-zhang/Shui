@@ -84,6 +84,19 @@ object AnalyticsTracker {
     @Volatile
     private var syncScheduled = false
 
+    /**
+     * 健康快照短缓存：每条事件后都会刷新用户属性，但 NotificationManager /
+     * PackageManager / PowerManager 的查询不算便宜，30 秒内复用同一份快照。
+     * 权限结果这类必须准确的场景传 `fresh = true` 或调用 invalidate。
+     */
+    @Volatile
+    private var snapshotCache: HealthSnapshot? = null
+
+    @Volatile
+    private var snapshotCacheAt: Long = 0L
+
+    private const val SNAPSHOT_TTL_MS = 30_000L
+
     /** 最近一次权限请求的来源，供系统授权回调关联（dialog 路径）。 */
     @Volatile
     var permissionRequestSource: String = "unknown"
@@ -262,7 +275,8 @@ object AnalyticsTracker {
     ) {
         ensureInitialized(context)
         if (!isEnabled(context)) return
-        val snapshot = healthSnapshot(context)
+        // 快照本身就是权限状态变化后的记录，必须读最新值。
+        val snapshot = healthSnapshot(context, fresh = true)
         val (granted, canRequest) = permissionState(context, activity)
         val params = JSONObject()
             .put("notification_granted", granted)
@@ -304,6 +318,8 @@ object AnalyticsTracker {
     }
 
     fun logPermissionResult(context: Context, granted: Boolean, source: String) {
+        // 授权结果刚变化，属性同步必须读到新的权限状态。
+        invalidateHealthSnapshot()
         logEvent(
             context,
             "permission_result",
@@ -582,6 +598,7 @@ object AnalyticsTracker {
         val snapshot = healthSnapshot(context)
         val properties = linkedMapOf<String, String>(
             "app_platform" to "android",
+            "app_version" to appVersion(context),
             "install_channel" to installChannel(context),
             "notification_permission" to if (snapshot.notificationsEnabled) "granted" else "denied",
             "exact_alarm" to snapshot.exactAlarm.toString(),
@@ -633,7 +650,7 @@ object AnalyticsTracker {
         putString("app_platform", "android")
         putString("install_channel", installChannel(context))
         putString("app_env", if (BuildConfig.DEBUG) "debug" else "release")
-        putString("app_version", versionName(context))
+        putString("app_version", appVersion(context))
         putInt("sdk_int", Build.VERSION.SDK_INT)
         putString("rom_family", romFamily())
     }
@@ -667,6 +684,14 @@ object AnalyticsTracker {
     } catch (_: Exception) {
         "?"
     }
+
+    /**
+     * 埋点专用的版本号：`1.0.1-android`，与 Rust
+     * `desktop_analytics::app_version()` 同格式。
+     *
+     * 只用于 GA4 上报，界面、反馈诊断、更新检查仍然用纯版本号。
+     */
+    private fun appVersion(context: Context): String = "${versionName(context)}-android"
 
     private fun todayKey(): String = synchronized(dateFormat) {
         dateFormat.format(Date())
@@ -725,7 +750,24 @@ object AnalyticsTracker {
         val reminderMode: String,
     )
 
-    private fun healthSnapshot(context: Context): HealthSnapshot {
+    private fun healthSnapshot(context: Context, fresh: Boolean = false): HealthSnapshot {
+        val now = System.currentTimeMillis()
+        if (!fresh) {
+            snapshotCache?.let { cached ->
+                if (now - snapshotCacheAt < SNAPSHOT_TTL_MS) return cached
+            }
+        }
+        return buildHealthSnapshot(context).also {
+            snapshotCache = it
+            snapshotCacheAt = now
+        }
+    }
+
+    private fun invalidateHealthSnapshot() {
+        snapshotCache = null
+    }
+
+    private fun buildHealthSnapshot(context: Context): HealthSnapshot {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         val channelId = ReminderScheduler.channelId(context)
         val channel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

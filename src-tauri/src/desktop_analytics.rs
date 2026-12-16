@@ -96,9 +96,31 @@ struct Ga4Config {
 
 static STATE: OnceLock<Mutex<State>> = OnceLock::new();
 static STATE_PATH: OnceLock<PathBuf> = OnceLock::new();
-static SESSION_ID: OnceLock<u64> = OnceLock::new();
 static CONFIG: OnceLock<Option<Ga4Config>> = OnceLock::new();
 static WARNED: OnceLock<()> = OnceLock::new();
+
+/// GA4 的会话超时：空闲超过 30 分钟，下一条事件就算新会话。
+const SESSION_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
+/// 进程内的会话状态。
+///
+/// Measurement Protocol 不会像原生 SDK 那样帮我们切分会话：以前 session_id
+/// 在进程启动时固定，桌面端常驻几天也只有一个会话，会话时长被撑成几天。
+/// 这里按 30 分钟空闲轮换 id，并在换会话时补一条 `session_start`。
+struct SessionState {
+    id: u64,
+    last_event: Option<Instant>,
+}
+
+static SESSION: OnceLock<Mutex<SessionState>> = OnceLock::new();
+
+/// 事件合批窗口：这段时间内的多条事件合成一次请求（GA4 单请求上限 25 条）。
+const FLUSH_DELAY: Duration = Duration::from_secs(2);
+/// 状态落盘去抖：连续事件只写一次文件，退出时用 `flush_state` 兜底。
+const PERSIST_DELAY: Duration = Duration::from_millis(800);
+
+static FLUSH_SCHEDULED: AtomicBool = AtomicBool::new(false);
+static PERSIST_SCHEDULED: AtomicBool = AtomicBool::new(false);
 
 fn state_path(app: &AppHandle) -> PathBuf {
     STATE_PATH
@@ -223,8 +245,45 @@ fn days_between(from: &str, to: &str) -> i64 {
     }
 }
 
-fn session_id() -> u64 {
-    *SESSION_ID.get_or_init(|| chrono::Local::now().timestamp_millis() as u64 / 1000)
+fn now_seconds() -> u64 {
+    chrono::Local::now().timestamp_millis() as u64 / 1000
+}
+
+fn session() -> MutexGuard<'static, SessionState> {
+    SESSION
+        .get_or_init(|| {
+            Mutex::new(SessionState {
+                id: now_seconds(),
+                last_event: None,
+            })
+        })
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// 推进会话状态：返回 (session_id, 是否新会话, 本条事件的参与时长毫秒)。
+///
+/// 参与度按「距上一条事件的间隔」上报（上限 30 分钟），首个事件没有参照点，
+/// 给一个保守值，避免 0 被 GA4 忽略。
+fn advance_session() -> (u64, bool, u64) {
+    let now = Instant::now();
+    let mut session = session();
+    let is_new = match session.last_event {
+        None => true,
+        Some(prev) => now.duration_since(prev) >= SESSION_TIMEOUT,
+    };
+    let engagement = match session.last_event {
+        None => 1_000,
+        Some(prev) => now
+            .duration_since(prev)
+            .as_millis()
+            .min(SESSION_TIMEOUT.as_millis()) as u64,
+    };
+    if is_new {
+        session.id = now_seconds();
+    }
+    session.last_event = Some(now);
+    (session.id, is_new, engagement.max(1))
 }
 
 fn env_or_build(runtime: &str, build: Option<&'static str>) -> Option<String> {
@@ -365,15 +424,23 @@ fn apply_side_effects(state: &mut State, name: &str, params: &Map<String, Value>
     }
 }
 
+/// 埋点专用的版本号，拼上系统名：`1.0.1-macos` / `1.0.1-ios`。
+///
+/// Measurement Protocol 拿不到 Firebase 内置「应用版本」维度（桌面端永远是
+/// `(not set)`），版本只能靠自定义维度 `app_version` 承载。系统名拼在同一个
+/// 值里，一个维度就能同时按版本和平台切分，不用再注册第二个维度。
+///
+/// 只用于上报：界面、反馈诊断、更新检查仍然是纯版本号。
+pub fn app_version() -> String {
+    format!("{}-{}", env!("CARGO_PKG_VERSION"), std::env::consts::OS)
+}
+
 fn user_properties(state: &State) -> Value {
     let mut map = Map::new();
     for (key, value) in &state.counters {
         map.insert(key.clone(), json!({ "value": value.to_string() }));
     }
-    map.insert(
-        "app_platform".to_string(),
-        json!({ "value": PLATFORM }),
-    );
+    map.insert("app_platform".to_string(), json!({ "value": PLATFORM }));
     map.insert(
         "active_days".to_string(),
         json!({ "value": state.active_days.to_string() }),
@@ -390,6 +457,9 @@ fn user_properties(state: &State) -> Value {
         "app_env".to_string(),
         json!({ "value": if cfg!(debug_assertions) { "debug" } else { "release" } }),
     );
+    // Measurement Protocol 拿不到 Firebase 内置「应用版本」维度，把版本同时
+    // 写成用户属性，至少能按「用户当前版本」切分活跃用户与留存。
+    map.insert("app_version".to_string(), json!({ "value": app_version() }));
     map.insert(
         "guide_status".to_string(),
         json!({ "value": state.guide_status.clone() }),
@@ -403,42 +473,48 @@ fn user_properties(state: &State) -> Value {
     Value::Object(map)
 }
 
-/// 距离上一条事件过去了多久（毫秒）。
+/// 处理 `app_open`：维护首开日期、活跃天数，并把结果带回事件参数。
 ///
-/// GA4 会把每条事件的 `engagement_time_msec` 累加进会话参与度。以前固定写
-/// 100ms，等于把所有人的会话时长都压成同一个假值，`user_engagement` /
-/// 平均会话时长全部失真。这里按「距上一条事件的间隔」上报，更接近真实。
-fn engagement_time_msec() -> u64 {
-    static LAST_EVENT_AT: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
-    let now = Instant::now();
-    let lock = LAST_EVENT_AT.get_or_init(|| Mutex::new(None));
-    let mut last = lock
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let millis = match *last {
-        // 首个事件没有参照点：给一个保守值，避免 0 被 GA4 忽略。
-        None => 1_000,
-        // 上限 30 分钟，防止长时间挂机后一条事件把参与度撑爆。
-        Some(prev) => now
-            .duration_since(prev)
-            .as_millis()
-            .min(30 * 60 * 1000) as u64,
-    };
-    *last = Some(now);
-    millis.max(1)
+/// 返回本次是否首次启动，供 MP 通道补发 `first_open`（Firebase SDK 会自动
+/// 采，不需要补）。
+fn track_app_open(state: &mut State, incoming: &mut Map<String, Value>) -> bool {
+    let today = today();
+    let is_first_open = state.first_open_date.is_none();
+    let first_open = state.first_open_date.clone().unwrap_or_else(|| {
+        state.first_open_date = Some(today.clone());
+        today.clone()
+    });
+    if state.last_active_date.as_deref() != Some(today.as_str()) {
+        state.last_active_date = Some(today.clone());
+        state.active_days += 1;
+    }
+    incoming.insert("active_days".to_string(), json!(state.active_days));
+    incoming.insert(
+        "install_days".to_string(),
+        json!(days_between(&first_open, &today)),
+    );
+    // 渠道 → 激活漏斗需要区分「首次启动」与后续启动。
+    incoming.insert("is_first_open".to_string(), json!(is_first_open));
+    is_first_open
 }
 
-fn base_params() -> Map<String, Value> {
+/// 事件公共参数。`session_id` / `engagement_time_msec` 由 `advance_session`
+/// 统一计算后传入，保证同一条事件的两个值来自同一次会话推进。
+fn base_params(session_id: u64, engagement_msec: u64) -> Map<String, Value> {
     let mut params = Map::new();
     params.insert("app_platform".to_string(), json!(PLATFORM));
     params.insert(
         "app_env".to_string(),
-        json!(if cfg!(debug_assertions) { "debug" } else { "release" }),
+        json!(if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        }),
     );
-    params.insert("app_version".to_string(), json!(env!("CARGO_PKG_VERSION")));
+    params.insert("app_version".to_string(), json!(app_version()));
     params.insert("os".to_string(), json!(std::env::consts::OS));
-    params.insert("session_id".to_string(), json!(session_id()));
-    params.insert("engagement_time_msec".to_string(), json!(engagement_time_msec()));
+    params.insert("session_id".to_string(), json!(session_id));
+    params.insert("engagement_time_msec".to_string(), json!(engagement_msec));
     if cfg!(debug_assertions) {
         params.insert("debug_mode".to_string(), json!(1));
     }
@@ -533,6 +609,47 @@ fn flush(app: &AppHandle) {
     });
 }
 
+/// 安排一次延时发送。
+///
+/// 以前每条事件入队后立刻 flush，等于一条事件一个 HTTP 请求，25 条合批
+/// 形同虚设。这里把 2 秒内的事件攒成一批；发送失败仍然保留队列等下次重试。
+fn schedule_flush(app: &AppHandle) {
+    if FLUSH_SCHEDULED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(FLUSH_DELAY).await;
+        FLUSH_SCHEDULED.store(false, Ordering::SeqCst);
+        flush(&handle);
+    });
+}
+
+/// 去抖落盘：事件密集时只写一次状态文件。
+fn persist_soon(app: &AppHandle) {
+    if PERSIST_SCHEDULED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(PERSIST_DELAY).await;
+        PERSIST_SCHEDULED.store(false, Ordering::SeqCst);
+        let state = state(&handle);
+        persist(&handle, &state);
+    });
+}
+
+/// 立即把状态写盘。只用于退出：去抖窗口内的变更不能只留在内存里。
+pub fn flush_state(app: &AppHandle) {
+    // 没有启用过统计的端（例如 Android）不要平白创建状态文件。
+    if STATE.get().is_none() {
+        return;
+    }
+    PERSIST_SCHEDULED.store(false, Ordering::SeqCst);
+    let state = state(app);
+    persist(app, &state);
+}
+
 /// 上报事件。Android 侧的 `AnalyticsTracker.logEvent` 与此保持同名同参数。
 pub fn log_event(app: &AppHandle, name: &str, params: Value) {
     let Some(safe_name) = sanitize_name(name) else {
@@ -557,32 +674,17 @@ pub fn log_event(app: &AppHandle, name: &str, params: Value) {
         return;
     }
 
+    // 会话 id 与参与时长必须在同一次推进里算出来，避免两条事件各自推进状态。
+    let (session_id, is_new_session, engagement_msec) = advance_session();
+
     let mut incoming = params.as_object().cloned().unwrap_or_default();
-    if safe_name == "app_open" {
-        let today = today();
-        let is_first_open = state.first_open_date.is_none();
-        let first_open = state.first_open_date.clone().unwrap_or_else(|| {
-            state.first_open_date = Some(today.clone());
-            today.clone()
-        });
-        if state.last_active_date.as_deref() != Some(today.as_str()) {
-            state.last_active_date = Some(today.clone());
-            state.active_days += 1;
-        }
-        incoming.insert("active_days".to_string(), json!(state.active_days));
-        incoming.insert(
-            "install_days".to_string(),
-            json!(days_between(&first_open, &today)),
-        );
-        // 渠道 → 激活漏斗需要区分「首次启动」与后续启动。
-        incoming.insert("is_first_open".to_string(), json!(is_first_open));
-    }
+    let is_first_open = safe_name == "app_open" && track_app_open(&mut state, &mut incoming);
     apply_side_effects(&mut state, &safe_name, &incoming);
     let install_channel = ensure_install_channel(app, &mut state);
     #[cfg(target_os = "ios")]
     let properties = user_properties(&state);
 
-    let mut event_params = base_params();
+    let mut event_params = base_params(session_id, engagement_msec);
     event_params.insert("install_channel".to_string(), json!(install_channel));
     for (key, value) in incoming {
         if event_params.len() >= MAX_PARAMS {
@@ -594,6 +696,10 @@ pub fn log_event(app: &AppHandle, name: &str, params: Value) {
             .take(40)
             .collect();
         if key.is_empty() {
+            continue;
+        }
+        // 平台与版本这类原生维度不允许被业务参数覆盖。
+        if event_params.contains_key(&key) {
             continue;
         }
         if let Some(value) = sanitize_value(&value) {
@@ -608,18 +714,38 @@ pub fn log_event(app: &AppHandle, name: &str, params: Value) {
     if native_transport
         && crate::mobile::firebase_log_event(app, &safe_name, &event_params_value, &properties)
     {
-        persist(app, &state);
+        drop(state);
+        persist_soon(app);
         return;
     }
 
     if mp_config.is_some() {
+        // Measurement Protocol 不会像原生 SDK 那样自动补会话与新增，这里自己补：
+        //  - 空闲超过 30 分钟后的第一条事件带一条 `session_start`；
+        //  - 首次启动带一条 `first_open`，否则留存 / 新增报表对 MP 端不可用。
+        let mut lifecycle = base_params(session_id, 1);
+        lifecycle.insert("install_channel".to_string(), json!(install_channel));
+        if is_new_session {
+            enqueue(
+                &mut state,
+                "session_start".to_string(),
+                Value::Object(lifecycle.clone()),
+            );
+        }
+        if is_first_open {
+            enqueue(
+                &mut state,
+                "first_open".to_string(),
+                Value::Object(lifecycle),
+            );
+        }
         // 先落盘进离线队列，再异步批量发送：发送失败也不会丢事件。
         enqueue(&mut state, safe_name, event_params_value);
-        persist(app, &state);
+        persist_soon(app);
         drop(state);
-        flush(app);
+        schedule_flush(app);
     } else {
-        persist(app, &state);
+        persist_soon(app);
     }
 }
 

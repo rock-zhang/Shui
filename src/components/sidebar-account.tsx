@@ -14,17 +14,39 @@ import Link from "next/link";
 import { ChevronRight, Download } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { isProEdition } from "@/lib/edition";
-import { openProDesktop } from "@/components/pro-desktop-build";
+import {
+  openProDesktop,
+  useProDesktopNudge,
+} from "@/components/pro-desktop-build";
+import { UpdateDot } from "@/components/ui/update-dot";
 import { useCloudAccount } from "@/hooks/use-cloud-account";
-import { useEntitlement } from "@/hooks/use-entitlement";
+import { useCloudEntitlement } from "@/hooks/use-cloud-entitlement";
 import { isProUnlocked } from "@/lib/entitlement";
 import { cn } from "@/lib/utils";
 
 export function SidebarAccount() {
   const { t } = useI18n();
-  const { ready, account, provider, signInAvailable, signInChecked, configured, busy, failed, signIn } =
-    useCloudAccount();
-  const { entitlement, loading: entitlementLoading, uncertain } = useEntitlement();
+  const {
+    ready,
+    account,
+    providers,
+    signInAvailable,
+    signInChecked,
+    configured,
+    busy,
+    pendingProvider,
+    failed,
+    failedProvider,
+    signIn,
+  } = useCloudAccount();
+  // 公开仓的 useEntitlement 走 stub 恒返回 free，读不到手机上的买断；
+  // 这里改用共享只读 hook，两仓都按 uid 读同一份服务端文档。
+  const {
+    entitlement,
+    loading: entitlementLoading,
+    uncertain,
+  } = useCloudEntitlement();
+  const { showDot } = useProDesktopNudge();
 
   // 没配 Firebase 就没有账号体系，入口不该出现。
   if (!configured) return null;
@@ -45,20 +67,31 @@ export function SidebarAccount() {
     }
     return (
       <div>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void signIn()}
-          className="flex h-8 w-full items-center justify-center rounded-md border border-border px-2 text-xs font-medium transition-colors hover:bg-accent disabled:opacity-50"
-        >
-          {busy
-            ? t("settings.data.cloud.working")
-            : t(
-                provider === "apple"
-                  ? "settings.data.cloud.continueWithApple"
-                  : "settings.data.cloud.continueWithGoogle"
+        <div className="space-y-1.5">
+          {providers.map((item, index) => (
+            <button
+              key={item}
+              type="button"
+              disabled={busy}
+              onClick={() => void signIn(item)}
+              className={cn(
+                "flex h-8 w-full items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-50",
+                // 上次用过的登录方式排第一并保持实心，其余为描边次按钮。
+                index === 0
+                  ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                  : "border border-border hover:bg-accent"
               )}
-        </button>
+            >
+              {busy && pendingProvider === item
+                ? t("settings.data.cloud.working")
+                : t(
+                    item === "apple"
+                      ? "settings.data.cloud.continueWithApple"
+                      : "settings.data.cloud.continueWithGoogle"
+                  )}
+            </button>
+          ))}
+        </div>
         <p
           className={cn(
             "mt-1.5 px-1 text-[11px] leading-4",
@@ -67,7 +100,7 @@ export function SidebarAccount() {
         >
           {failed
             ? t(
-                provider === "apple"
+                failedProvider === "apple"
                   ? "settings.data.cloud.error.apple"
                   : "settings.data.cloud.error.google"
               )
@@ -121,13 +154,15 @@ export function SidebarAccount() {
       </Link>
 
       {/* 免费包里读到买断时，「已解锁」不能停在字面上：给一条常驻的
-          「下载 Pro 桌面版」，从任何页面都能一步到达。 */}
+          「下载 Pro 桌面版」，从任何页面都能一步到达。点了弹窗「稍后」
+          之后红点留在这个入口上——忽略强提醒也丢不了升级路径。 */}
       {!isProEdition && unlocked && (
         <button
           type="button"
           onClick={() => openProDesktop("sidebar")}
-          className="mt-0.5 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium text-sky-600 transition-colors hover:bg-accent dark:text-sky-400"
+          className="relative mt-0.5 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium text-sky-600 transition-colors hover:bg-accent dark:text-sky-400"
         >
+          {showDot && <UpdateDot className="-left-0.5 top-1/2 -translate-y-1/2" />}
           <Download className="h-3 w-3 shrink-0" aria-hidden />
           {t("pro.desktopBuild.cta")}
         </button>

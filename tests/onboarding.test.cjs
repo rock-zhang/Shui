@@ -13,14 +13,19 @@ const {
 test('time range is split into separate start and end steps', () => {
   assert.deepEqual(
     ONBOARDING_STEPS.map((step) => step.key),
-    ['goal', 'gap', 'weekdays', 'timeStart', 'timeEnd']
+    ['scene', 'goal', 'gap', 'weekdays', 'timeStart', 'timeEnd']
   );
+});
+
+test('first step opens with a scene preset anchor so one tap configures the workday', () => {
+  assert.equal(ONBOARDING_STEPS[0].key, 'scene');
+  assert.match(ONBOARDING_STEPS[0].titleKey, /mobile\.onboarding\.step\.scene\.title/);
 });
 
 test('the last step returns done instead of overflowing', () => {
   assert.equal(nextOnboardingIndex(0), 1);
-  assert.equal(nextOnboardingIndex(3), 4);
-  assert.equal(nextOnboardingIndex(4), 'done');
+  assert.equal(nextOnboardingIndex(4), 5);
+  assert.equal(nextOnboardingIndex(5), 'done');
   assert.equal(nextOnboardingIndex(9), 'done');
 });
 

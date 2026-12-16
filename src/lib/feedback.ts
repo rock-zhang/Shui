@@ -1,5 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
+import { hasProCode, resolveProChannel } from "./edition";
+import {
+  DEFAULT_ALERT,
+  DEFAULT_GENERAL,
+  detectPlatform,
+  readConfig,
+  type AlertConfig,
+  type GeneralConfig,
+} from "./mobile";
+import { isPauseActive } from "./pause";
+import { readPersistedRoom } from "../cross-device/pairing";
 import type { MessageKey } from "./i18n";
 import { cloudFirestore, ensureCloudUid } from "./firebase/identity";
 
@@ -9,8 +20,9 @@ import { cloudFirestore, ensureCloudUid } from "./firebase/identity";
  * 设计原则：
  * 1. 主路径是写入 Firestore 的 `feedback` 集合（客户端只写，读取仅限控制台），
  *    用户不必配置邮件客户端也能提交。
- * 2. 最小化信息：只写用户主动填写的内容、分类、界面语言、App 版本与系统环境，
- *    不写 uid、设备标识 / 广告 ID / 位置，也不从系统账号推断回信地址。
+ * 2. 最小化信息：只写用户主动填写的内容、分类、界面语言、App 版本、构建渠道，
+ *    以及排障必需的系统环境与设置状态（系统版本、机型、通知权限、提醒间隔等）；
+ *    不写 uid、设备标识 / 广告 ID / 位置、饮水明细，也不从系统账号推断回信地址。
  * 3. 无 Firebase 配置或云端不可用时回落到 `mailto:`，不谎报「提交成功」：
  *    拉起邮件客户端只代表预填草稿已生成，是否发出由用户在邮件 App 里确认。
  */
@@ -102,7 +114,10 @@ export async function submitFeedback(
   const reply = input.replyEmail?.trim();
   if (reply) payload.replyEmail = reply;
   const environment = input.environment?.trim();
-  if (environment) payload.environment = environment;
+  // 规则里 environment 上限 200，超长会被整条拒绝，这里先截断。
+  if (environment) {
+    payload.environment = environment.slice(0, MAX_ENVIRONMENT_LENGTH);
+  }
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -129,7 +144,7 @@ export type BuildMailtoInput = {
   locale: string;
   version: string;
   replyEmail?: string;
-  /** 排障用的系统环境（系统/架构，桌面附芯片型号）；取不到时为空串。 */
+  /** 排障用的环境与设置状态（见 `loadAppEnvironment`）；取不到时为空串。 */
   environment?: string;
 };
 
@@ -139,22 +154,210 @@ type AppRuntimeInfo = {
   chip_info?: string;
 };
 
+/** 环境串上限：与 Firestore 规则里 environment 的 200 字符白名单口径一致。 */
+const MAX_ENVIRONMENT_LENGTH = 200;
+
+/** `std::env::consts` 给的是裸常量，转成用户和排查者都认得的写法。 */
+const OS_LABELS: Record<string, string> = {
+  macos: "macOS",
+  windows: "Windows",
+  linux: "Linux",
+  android: "Android",
+  ios: "iOS",
+};
+const ARCH_LABELS: Record<string, string> = {
+  aarch64: "arm64",
+  x86_64: "x64",
+  x86: "x86",
+  arm: "arm32",
+};
+
+/** 原生侧只用于排障的展示字段；取不到时返回 null，反馈本身照常可用。 */
+async function readRuntimeInfo(): Promise<AppRuntimeInfo | null> {
+  try {
+    return await invoke<AppRuntimeInfo>("get_app_runtime_info");
+  } catch {
+    return null;
+  }
+}
+
+type UserAgentHints = {
+  platform?: string;
+  platformVersion?: string;
+  model?: string;
+};
+
 /**
- * 读取反馈邮件要附带的最小环境信息。
+ * 高熵 UA 客户端提示：Android 10+ 的 UA 被缩减成 `Android 10; K`，
+ * 真实系统版本与机型只剩这里能拿到（Chromium 内核提供，iOS 没有）。
+ */
+async function readUserAgentHints(): Promise<UserAgentHints | null> {
+  if (typeof navigator === "undefined") return null;
+  const data = (
+    navigator as Navigator & {
+      userAgentData?: {
+        getHighEntropyValues?: (hints: string[]) => Promise<UserAgentHints>;
+      };
+    }
+  ).userAgentData;
+  if (typeof data?.getHighEntropyValues !== "function") return null;
+  try {
+    return await data.getHighEntropyValues([
+      "platform",
+      "platformVersion",
+      "model",
+    ]);
+  } catch {
+    return null;
+  }
+}
+
+/** "14.0.0" → "14.0"：排障只关心大版本，小版本号只会占掉长度预算。 */
+function shortVersion(value: string): string {
+  return value.split(".").slice(0, 2).join(".");
+}
+
+function describeDesktop(runtime: AppRuntimeInfo | null): string {
+  const [os = "", arch = ""] = (runtime?.os_version ?? "").trim().split(/\s+/);
+  const system = [OS_LABELS[os] ?? os, ARCH_LABELS[arch] ?? arch]
+    .filter(Boolean)
+    .join(" ");
+  const chip = runtime?.chip_info?.trim() ?? "";
+  return [system, chip === "Unknown" ? "" : chip].filter(Boolean).join(" · ");
+}
+
+/** 移动端系统版本与机型；拿不到的部分直接省略，不写 "unknown" 占位。 */
+async function describeMobile(): Promise<string> {
+  const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  const hints = await readUserAgentHints();
+
+  if (/Android/i.test(ua)) {
+    const fallback = /Android\s+([\d.]+);\s*([^;)]+?)(?:\s+Build[/;]|[;)])/.exec(ua);
+    const release =
+      (hints?.platform === "Android" ? hints.platformVersion : undefined) ||
+      fallback?.[1];
+    const model =
+      hints?.model && hints.model !== "K" ? hints.model : undefined;
+    // 缩减后的 UA 机型位置是 "K"，不能当成真实机型发出去。
+    const fallbackModel = fallback?.[2] === "K" ? undefined : fallback?.[2];
+    return [
+      release ? `Android ${shortVersion(release)}` : "Android",
+      model ?? fallbackModel,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+
+  // WKWebView 的 UA 只给系统版本和设备类别，机型标识（iPhone16,2）拿不到。
+  const release = /OS\s+(\d+(?:[._]\d+)*)\s+like\s+Mac\s+OS\s+X/i.exec(ua)?.[1];
+  const device = /iPad/i.test(ua) ? "iPad" : /iPod/i.test(ua) ? "iPod" : "iPhone";
+  return [
+    release ? `iOS ${release.replace(/_/g, ".")}` : "iOS",
+    device,
+  ].join(" · ");
+}
+
+async function describeDevice(runtime: AppRuntimeInfo | null): Promise<string> {
+  const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  return /Android|iPhone|iPad|iPod/i.test(ua)
+    ? describeMobile()
+    : describeDesktop(runtime);
+}
+
+/**
+ * 通知权限：提醒不响的第一大原因，必须排在最前面。
+ * 移动端读原生权限态，桌面端读 UserNotifications / 注册表状态。
+ */
+async function describePermission(): Promise<string> {
+  const host = detectPlatform();
+  try {
+    if (host === "android" || host === "ios") {
+      const state = await invoke<{ granted?: boolean }>(
+        "notification_permission_state"
+      );
+      return `notif=${state.granted ? "granted" : "denied"}`;
+    }
+    const state = await invoke<{ status?: string }>(
+      "get_desktop_notification_state"
+    );
+    return `notif=${state.status ?? "unknown"}`;
+  } catch {
+    return "notif=unknown";
+  }
+}
+
+/** 是否已配对，以及房间档位；只给一个枚举，不带房间号或设备信息。 */
+async function describeSync(): Promise<string> {
+  try {
+    const room = await readPersistedRoom();
+    return `sync=${room?.tier ?? "off"}`;
+  } catch {
+    return "sync=off";
+  }
+}
+
+/**
+ * 会影响「提不提醒、提醒长什么样」的设置状态。
  *
- * 只取系统/架构/芯片这类排障必需的展示字段，绝不把 get_app_runtime_info
- * 返回的完整 app_settings 带进邮件——那会把用户的全部设置一起发出去。
- * 原生调用失败（Web 预览等）时返回空串，反馈本身照常可用。
+ * 只取开关与档位，不取饮水明细；目标水量是用户自己设的整百毫升档，
+ * 用于判断「进度条 / 达标判定」类问题，不构成健康数据画像。
+ */
+async function describeSettings(): Promise<string[]> {
+  const [alert, general] = await Promise.all([
+    readConfig<AlertConfig>("alert", DEFAULT_ALERT),
+    readConfig<GeneralConfig>("general", DEFAULT_GENERAL),
+  ]);
+
+  const channels = [
+    general.isNotification ? "notify" : "",
+    general.isFullScreen ? "full" : "",
+    general.isSound ? "sound" : "",
+  ].filter(Boolean);
+
+  const parts: string[] = [];
+  if (channels.length > 0) parts.push(`ch=${channels.join("+")}`);
+  if (alert.gap) parts.push(`${alert.gap}m@${alert.timeStart}-${alert.timeEnd}`);
+  if (Number(alert.gold) > 0) parts.push(`goal=${alert.gold}ml`);
+  if (isPauseActive(general)) parts.push("paused");
+  if (general.quietEnabled) {
+    parts.push(`quiet=${general.quietStart}-${general.quietEnd}`);
+  }
+  return parts;
+}
+
+function timezone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+/**
+ * 反馈要附带的排障信息：设备 → 渠道 → 版本档位 → 权限 → 同步 → 提醒配置 → 时区。
+ *
+ * 按重要性排序：万一超出 200 字符上限，被截掉的只会是末尾的时区，
+ * 不会丢掉机型、渠道和权限这些定位问题的关键字段。
+ * 原生调用失败（Web 预览等）时各段自动降级，反馈本身照常可用。
  */
 export async function loadAppEnvironment(): Promise<string> {
-  try {
-    const info = await invoke<AppRuntimeInfo>("get_app_runtime_info");
-    const system = info.os_version?.trim() || info.os_arch?.trim() || "";
-    const chip = info.chip_info?.trim() || "";
-    return [system, chip === "Unknown" ? "" : chip].filter(Boolean).join(" · ");
-  } catch {
-    return "";
-  }
+  const [runtime, permission, sync, settings] = await Promise.all([
+    readRuntimeInfo(),
+    describePermission(),
+    describeSync(),
+    describeSettings(),
+  ]);
+
+  const parts = [
+    await describeDevice(runtime),
+    `${resolveProChannel()} · ${hasProCode ? "pro" : "free"}`,
+    permission,
+    sync,
+    ...settings,
+    `tz=${timezone()}`,
+  ].filter(Boolean);
+
+  return parts.join(" · ").slice(0, MAX_ENVIRONMENT_LENGTH);
 }
 
 /** 构造预填主题与正文的 mailto URI。 */
@@ -181,7 +384,7 @@ export function buildFeedbackMailto({
   lines.push(`Locale: ${locale}`, `Shui ${version || "—"}`);
   const env = environment?.trim();
   if (env) lines.push(`Environment: ${env}`);
-  lines.push("", "(No device IDs or personal data are attached.)");
+  lines.push("", "(No device IDs, location or account data are attached.)");
 
   const body = lines.join("\n");
   return `mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent(

@@ -34,12 +34,14 @@ export function MeIdentityCard({
     ready,
     slow,
     account,
-    provider,
+    providers,
     signInAvailable,
     signInChecked,
     configured,
     busy,
+    pendingProvider,
     failed,
+    failedProvider,
     signIn,
   } = useCloudAccount();
 
@@ -124,24 +126,30 @@ export function MeIdentityCard({
             </div>
           </div>
           {signInAvailable && (
-            <Button
-              className="mt-3 min-h-10 w-full"
-              disabled={busy}
-              onClick={() => void signIn()}
-            >
-              {busy
-                ? t("settings.data.cloud.working")
-                : t(
-                    provider === "apple"
-                      ? "settings.data.cloud.continueWithApple"
-                      : "settings.data.cloud.continueWithGoogle"
-                  )}
-            </Button>
+            <div className="mt-3 flex flex-col gap-2">
+              {providers.map((item, index) => (
+                <Button
+                  key={item}
+                  variant={index === 0 ? "default" : "outline"}
+                  className="min-h-10 w-full"
+                  disabled={busy}
+                  onClick={() => void signIn(item)}
+                >
+                  {busy && pendingProvider === item
+                    ? t("settings.data.cloud.working")
+                    : t(
+                        item === "apple"
+                          ? "settings.data.cloud.continueWithApple"
+                          : "settings.data.cloud.continueWithGoogle"
+                      )}
+                </Button>
+              ))}
+            </div>
           )}
           {failed && (
             <p role="alert" className="mt-2 text-xs leading-5 text-destructive">
               {t(
-                provider === "apple"
+                failedProvider === "apple"
                   ? "settings.data.cloud.error.apple"
                   : "settings.data.cloud.error.google"
               )}
@@ -169,7 +177,7 @@ export function MeIdentityCard({
             </span>
             <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
               {t(
-                provider === "apple"
+                account.providerIds?.includes("apple.com")
                   ? "account.appleAccount"
                   : "account.googleAccount"
               )}
@@ -183,6 +191,9 @@ export function MeIdentityCard({
             className="shrink-0 text-muted-foreground"
           />
         </div>
+        {/* 删除账号不在首屏：已登录用户看到的第一张卡只回答「我是谁」。
+            删号入口按 Apple 5.1.1(v) 下沉到「我的 → 数据备份」底部，仍可
+            在两次点击内到达。 */}
       </section>
       {proRow && <div className="mb-3 px-1">{proRow}</div>}
     </>

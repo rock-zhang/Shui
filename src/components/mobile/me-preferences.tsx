@@ -24,6 +24,13 @@ import {
   track,
   trackNow,
 } from "@/lib/analytics";
+import {
+  readHealthSyncState,
+  requestHealthAuthorization,
+  setHealthSyncEnabled,
+  syncHealthToday,
+  type HealthSyncState,
+} from "@/lib/mobile";
 import { detectPlatform, isSideloadBuild } from "@/lib/mobile";
 import { useI18n } from "@/lib/i18n";
 import { APP_STORE_URL, PLAY_STORE_URL } from "@/lib/pro-links";
@@ -87,10 +94,49 @@ export function MePrivacy() {
   const { t } = useI18n();
   const [analyticsOn, setAnalyticsOn] = useState(true);
   const canSelfUpdate = isSideloadBuild();
+  // Apple 健康只在 iOS 存在；可用性由原生侧回答，Android / 桌面端拿到 false 后整行不渲染。
+  const showHealth = detectPlatform() === "ios";
+  const [health, setHealth] = useState<HealthSyncState | null>(null);
+  const [healthDenied, setHealthDenied] = useState(false);
 
   useEffect(() => {
     isAnalyticsEnabled().then(setAnalyticsOn).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!showHealth) return;
+    void readHealthSyncState()
+      .then(setHealth)
+      .catch(() => setHealth(null));
+  }, [showHealth]);
+
+  /**
+   * 开启前先要授权：健康权限只能由系统面板授予，用户拒绝后开关保持关闭，
+   * 并给出「去系统设置」的说明，而不是假装已经打开。
+   */
+  async function toggleHealth(next: boolean) {
+    if (!next) {
+      setHealthDenied(false);
+      setHealth((prev) => (prev ? { ...prev, enabled: false } : prev));
+      await setHealthSyncEnabled(false).catch(() => {});
+      return;
+    }
+    if (!health?.authorized) {
+      const granted = await requestHealthAuthorization().catch(() => false);
+      if (!granted) {
+        setHealthDenied(true);
+        return;
+      }
+    }
+    setHealthDenied(false);
+    await setHealthSyncEnabled(true).catch(() => {});
+    setHealth((prev) =>
+      prev ? { ...prev, enabled: true, authorized: true } : prev,
+    );
+    // 刚打开就先拉一次，用户不用等下一次回前台才看到健康里的水量。
+    await syncHealthToday().catch(() => {});
+    track("health_sync_toggle", { enabled: true });
+  }
 
   async function toggleAnalytics(next: boolean) {
     if (!next) {
@@ -120,6 +166,25 @@ export function MePrivacy() {
           />
         }
       />
+      {showHealth && health?.available && (
+        <MobileRow
+          title={t("mobile.me.health.title")}
+          description={
+            healthDenied
+              ? t("mobile.me.health.denied")
+              : health.enabled
+                ? t("mobile.me.health.on")
+                : t("mobile.me.health.off")
+          }
+          control={
+            <Switch
+              checked={Boolean(health.enabled)}
+              onCheckedChange={(next) => void toggleHealth(next)}
+              aria-label={t("mobile.me.health.title")}
+            />
+          }
+        />
+      )}
       {/* 隐私政策入口只在 Play 包（AAB）展示，侧载 APK 不展示。 */}
       {!canSelfUpdate && (
         <MobileRow

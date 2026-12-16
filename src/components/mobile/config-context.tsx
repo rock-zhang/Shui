@@ -75,6 +75,7 @@ const GENERAL_ANALYTICS_KEYS: Record<string, string> = {
   quietStart: "quiet_start",
   quietEnd: "quiet_end",
   isLiveActivity: "is_live_activity",
+  reminderTone: "reminder_tone",
 };
 
 function formatSetting(value: unknown): string {

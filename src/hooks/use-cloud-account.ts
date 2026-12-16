@@ -14,6 +14,8 @@
  */
 import { useSyncExternalStore } from "react";
 import {
+  deleteCloudAccount as deleteFirebaseAccount,
+  ensureCloudUid,
   isCloudConfigured,
   signInWithAppleIdToken,
   signInWithGoogleIdToken,
@@ -29,20 +31,48 @@ import {
   requestGoogleIdToken,
 } from "@/lib/firebase/google";
 
-/** 登录方式由平台决定：iOS 走 Apple（审核 4.8），其余走 Google。 */
+/** 可用的第三方登录方式：iOS 走 Apple（审核 4.8），其余平台按能力探测。 */
 export type SignInProvider = "google" | "apple";
+
+/** 上次成功使用过的登录方式，下次把它排在第一位。 */
+const LAST_PROVIDER_KEY = "shui:lastSignInProvider";
+
+function readLastProvider(): SignInProvider | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const value = window.localStorage.getItem(LAST_PROVIDER_KEY);
+    return value === "apple" || value === "google" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLastProvider(provider: SignInProvider): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(LAST_PROVIDER_KEY, provider);
+  } catch {
+    // 存储不可用时只影响下次的排序，不影响登录。
+  }
+}
 
 interface Snapshot {
   identity: CloudIdentity | null;
   ready: boolean;
   /** 身份迟迟没落定（通常是断网时 Firebase 初始化卡住），已按「不可用」降级渲染。 */
   slow: boolean;
-  /** 本机可用的第三方登录方式；null 表示没有任何可用入口。 */
+  /** 本机可用的第三方登录方式（桌面可能同时有 Google 与 Apple）。 */
+  providers: SignInProvider[];
+  /** `providers` 的第一项，供只有单按钮的界面直接使用。 */
   provider: SignInProvider | null;
-  /** `provider` 是否已有结论。未确定时不能当成 null 渲染「不支持登录」。 */
+  /** `providers` 是否已有结论。未确定时不能当成空数组渲染「不支持登录」。 */
   signInChecked: boolean;
   busy: boolean;
+  /** 正在进行的登录方式，用于只让对应按钮显示「处理中」。 */
+  pendingProvider: SignInProvider | null;
   failed: boolean;
+  /** 失败的是哪一次登录，决定提示文案用 Apple 还是 Google。 */
+  failedProvider: SignInProvider | null;
   /** 失败原因（Firebase error code + id_token aud），供界面上给出可诊断的提示。 */
   errorDetail: string | null;
 }
@@ -51,10 +81,13 @@ const INITIAL: Snapshot = {
   identity: null,
   ready: false,
   slow: false,
+  providers: [],
   provider: null,
   signInChecked: false,
   busy: false,
+  pendingProvider: null,
   failed: false,
+  failedProvider: null,
   errorDetail: null,
 };
 
@@ -106,6 +139,31 @@ function clearCachedAccount(): void {
 /** 断网时 Firebase 恢复持久化身份可能一直不回调，不能让顶部卡片永久空白。 */
 const READY_TIMEOUT_MS = 3000;
 
+/**
+ * 拿到商店/系统凭据后，换 Firebase 账号必须有上限。
+ *
+ * WKWebView 里 Firebase Auth 的持久化层偶发不回调（例如 IndexedDB 打开后
+ * 事务不返回），此时按钮会永远停在「处理中…」且没有任何错误码——用户只能
+ * 杀进程重来。超时后当作登录失败上报，界面上至少能重试。
+ */
+const EXCHANGE_TIMEOUT_MS = 30000;
+
+function withTimeout<T>(task: Promise<T>, ms: number, code: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(code)), ms);
+    task.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
+
 /** 客户端首帧快照：有上次的真账号就直接按已登录渲染，避免闪「处理中」。 */
 function restoredSnapshot(): Snapshot {
   const cached = readCachedAccount();
@@ -119,6 +177,7 @@ let readyTimer: ReturnType<typeof setTimeout> | null = null;
 /** 登录/退出期间吞掉重复点击；放在 store 里才是全局互斥。 */
 let inflightSignIn: Promise<void> | null = null;
 let signingOut = false;
+let deleting = false;
 
 function publish(patch: Partial<Snapshot>) {
   current = { ...current, ...patch };
@@ -149,14 +208,27 @@ function start() {
     publish({ identity, ready: true, slow: false });
   });
   let cancelled = false;
-  // iOS 优先 Apple：审核 4.8 要求有第三方登录就必须提供，且转化率更高。
+  // 桌面端可能同时具备 Google 与 Apple：默认 Google 在前，但把用户上次用过
+  // 的方式提到第一位，减少重复登录时的寻找成本。
   void (async () => {
-    const provider: SignInProvider | null = (await appleSignInAvailable())
-      ? "apple"
-      : (await googleSignInAvailable())
-        ? "google"
-        : null;
-    if (!cancelled) publish({ provider, signInChecked: true });
+    const [google, apple] = await Promise.all([
+      googleSignInAvailable(),
+      appleSignInAvailable(),
+    ]);
+    if (cancelled) return;
+    const available: SignInProvider[] = [];
+    if (google) available.push("google");
+    if (apple) available.push("apple");
+    const last = readLastProvider();
+    const ordered =
+      last && available.includes(last)
+        ? [last, ...available.filter((item) => item !== last)]
+        : available;
+    publish({
+      providers: ordered,
+      provider: ordered[0] ?? null,
+      signInChecked: true,
+    });
   })().catch(() => {
     if (!cancelled) publish({ signInChecked: true });
   });
@@ -193,18 +265,40 @@ function isCancellation(error: unknown) {
  *
  * 用「保存 Promise」而不是布尔锁：购买流程必须等这次登录真正结束才能继续，
  * 直接 return 会让它拿着匿名 uid 去买，买了就跟账号绑不上。
+ *
+ * `provider` 省略时用当前首选（界面上只有单按钮的老调用点仍走默认）。
  */
-export async function ensureSignedIn(): Promise<void> {
+export async function ensureSignedIn(
+  provider?: SignInProvider
+): Promise<void> {
+  const selected = provider ?? current.provider;
+  if (!selected) throw new Error("cloud_no_provider");
   if (inflightSignIn) return inflightSignIn;
   const task = (async () => {
-    publish({ busy: true, failed: false, errorDetail: null });
+    // 先记下用户的选择：即使这次失败，下次也把他常用的方式排在前面。
+    writeLastProvider(selected);
+    publish({
+      busy: true,
+      pendingProvider: selected,
+      failed: false,
+      failedProvider: null,
+      errorDetail: null,
+    });
     try {
-      if (current.provider === "apple") {
+      if (selected === "apple") {
         const credential = await requestAppleIdToken();
-        await signInWithAppleIdToken(credential.idToken, credential.rawNonce);
+        await withTimeout(
+          signInWithAppleIdToken(credential.idToken, credential.rawNonce),
+          EXCHANGE_TIMEOUT_MS,
+          "auth_exchange_timeout"
+        );
       } else {
         const idToken = await requestGoogleIdToken();
-        await signInWithGoogleIdToken(idToken);
+        await withTimeout(
+          signInWithGoogleIdToken(idToken),
+          EXCHANGE_TIMEOUT_MS,
+          "auth_exchange_timeout"
+        );
       }
     } catch (error) {
       if (!isCancellation(error)) {
@@ -213,15 +307,16 @@ export async function ensureSignedIn(): Promise<void> {
           (error instanceof Error ? error.message : String(error));
         publish({
           failed: true,
+          failedProvider: selected,
           errorDetail:
-            current.provider === "apple"
+            selected === "apple"
               ? `${code} | apple`
               : `${code} | aud=${googleLastAudience() || "-"} | cid=${googleWebClientId() || "-"}`,
         });
       }
       throw error;
     } finally {
-      publish({ busy: false });
+      publish({ busy: false, pendingProvider: null });
     }
   })();
   inflightSignIn = task.finally(() => {
@@ -231,9 +326,11 @@ export async function ensureSignedIn(): Promise<void> {
 }
 
 /** UI 用的登录：错误落到 store 的 `failed` 上，不往调用方抛。 */
-export async function signInWithProvider(): Promise<void> {
+export async function signInWithProvider(
+  provider?: SignInProvider
+): Promise<void> {
   try {
-    await ensureSignedIn();
+    await ensureSignedIn(provider);
   } catch {
     // 交由 failed 渲染；取消登录连 failed 都不置位。
   }
@@ -258,6 +355,28 @@ export async function signOutOfProvider(): Promise<void> {
   }
 }
 
+/**
+ * 永久删除账号。失败向上抛（UI 用 cloudErrorKey 映射文案）。
+ *
+ * 与退出登录的差别：删除后本地账号缓存必须清掉，否则下次冷启动还会按
+ * 「已登录」渲染一个已经不存在的 uid；WX 同时要重建匿名身份，让提醒 /
+ * 跨端链路继续可用（匿名身份不含个人信息，属于 App 正常运行的底座）。
+ */
+export async function deleteAccount(): Promise<void> {
+  if (deleting) return;
+  deleting = true;
+  publish({ busy: true });
+  try {
+    if (inflightSignIn) await inflightSignIn.catch(() => {});
+    await deleteFirebaseAccount();
+    clearCachedAccount();
+    await ensureCloudUid();
+  } finally {
+    deleting = false;
+    publish({ busy: false });
+  }
+}
+
 export interface CloudAccountState {
   /** 原始身份，可能是匿名账号。 */
   identity: CloudIdentity | null;
@@ -267,21 +386,28 @@ export interface CloudAccountState {
   ready: boolean;
   /** 等身份超时降级（断网）：UI 应提示网络不可用，而不是一直占位。 */
   slow: boolean;
-  /** 本机可用的第三方登录方式（iOS=apple，其余=google）；null 表示不支持。 */
+  /** 本机可用的第三方登录方式，顺序即界面顺序（上次用过的排第一）。 */
+  providers: SignInProvider[];
+  /** `providers` 第一项，供只有单按钮的界面直接使用。 */
   provider: SignInProvider | null;
   /** 是否具备任一第三方登录能力。 */
   signInAvailable: boolean;
-  /** `provider` 是否已有结论。false 时才该显示「当前平台不支持登录」。 */
+  /** `providers` 是否已有结论。false 时才该显示「当前平台不支持登录」。 */
   signInChecked: boolean;
   /** Firebase 是否配置齐全；没配就完全没有账号体系，UI 不该出现入口。 */
   configured: boolean;
   busy: boolean;
+  /** 正在登录的方式，用于只让对应按钮显示「处理中」。 */
+  pendingProvider: SignInProvider | null;
   /** 第三方登录失败。用户主动取消授权不算失败。 */
   failed: boolean;
+  /** 失败的是哪一种登录，决定提示文案。 */
+  failedProvider: SignInProvider | null;
   /** 失败时的可诊断信息（Firebase error code + aud + client id）。 */
   errorDetail: string | null;
-  signIn: () => Promise<void>;
+  signIn: (provider?: SignInProvider) => Promise<void>;
   signOut: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
 }
 
 export function useCloudAccount(): CloudAccountState {
@@ -293,14 +419,18 @@ export function useCloudAccount(): CloudAccountState {
     account: identity && !identity.anonymous ? identity : null,
     ready: snapshot.ready,
     slow: snapshot.slow,
+    providers: snapshot.providers,
     provider: snapshot.provider,
-    signInAvailable: snapshot.provider !== null,
+    signInAvailable: snapshot.providers.length > 0,
     signInChecked: snapshot.signInChecked,
     configured: isCloudConfigured(),
     busy: snapshot.busy,
+    pendingProvider: snapshot.pendingProvider,
     failed: snapshot.failed,
+    failedProvider: snapshot.failedProvider,
     errorDetail: snapshot.errorDetail,
     signIn: signInWithProvider,
     signOut: signOutOfProvider,
+    deleteAccount,
   };
 }

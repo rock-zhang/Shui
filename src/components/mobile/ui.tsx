@@ -5,7 +5,10 @@ import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { haptic } from "@/lib/haptics";
-import { usePlatform } from "@/hooks/use-platform";
+import {
+  ONBOARDING_TIME_CONFIRMED_EVENT,
+  type OnboardingTimeConfirmedDetail,
+} from "@/lib/onboarding";
 import { TimeWheelSheet } from "./time-wheel";
 
 /** Mobile design primitives. All colours come from the existing oklch tokens. */
@@ -46,6 +49,7 @@ export function MobileSection({
 
 export function MobileRow({
   title,
+  badge,
   description,
   descriptionClassName,
   control,
@@ -53,6 +57,8 @@ export function MobileRow({
   className,
 }: {
   title: string;
+  /** 标题右侧的小标签，如「推荐」。 */
+  badge?: ReactNode;
   /** 可以是字符串，也可以内嵌一个行内操作（如「去开启」）。 */
   description?: ReactNode;
   descriptionClassName?: string;
@@ -70,7 +76,10 @@ export function MobileRow({
     >
       <div className="flex min-h-14 items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="m-text-body text-base font-medium leading-6">{title}</p>
+          <p className="m-text-body flex flex-wrap items-center gap-1.5 text-base font-medium leading-6">
+            <span>{title}</span>
+            {badge}
+          </p>
           {description && (
             <p
               className={cn(
@@ -139,12 +148,11 @@ export function MobileEntryRow({
 }
 
 /**
- * Android WebView paints the native time-picker drop arrow at the input's own
- * right edge and ignores `padding-right`, so a bordered input shows the arrow
- * flush against the frame. The wrapper owns the border/background and insets
- * the input, which guarantees a right gutter on every WebView build.
- * Keep `-webkit-appearance` untouched: resetting it also kills the native
- * picker dialog on Android.
+ * 移动端统一的时间选择器：点击后弹出系统滚轮样式的底部面板。
+ *
+ * iOS 的 WKWebView 里 `type="time"` 是「文本框 + 系统弹层」，Android WebView
+ * 的原生弹层又和 iOS 观感不一致；两端都改用同一套滚轮面板，保证提醒时间范围、
+ * 安静时段的交互与视觉完全相同。
  */
 export function MobileTimeInput({
   label,
@@ -158,52 +166,43 @@ export function MobileTimeInput({
   /** 首次引导的高亮锚点；开始与结束时间各占一步。 */
   tourId?: string;
 }) {
-  const { isIOS } = usePlatform();
   const [wheelOpen, setWheelOpen] = useState(false);
 
-  // iOS：WKWebView 里的 type=time 是「文本框 + 系统弹层」，和设置页其它控件
-  // 不一致；改成系统滚轮样式的底部面板。Android / 桌面保持原生输入不变。
-  if (isIOS) {
-    return (
-      <>
-        <div
-          data-onboarding={tourId}
-          className="flex min-h-11 min-w-0 flex-1 items-stretch rounded-xl border border-input bg-background"
-        >
-          <button
-            type="button"
-            aria-label={label}
-            aria-haspopup="dialog"
-            onClick={() => setWheelOpen(true)}
-            className="min-w-0 flex-1 rounded-xl px-3 text-left text-sm tabular-nums text-foreground active:bg-muted/60"
-          >
-            {value || "--:--"}
-          </button>
-        </div>
-        <TimeWheelSheet
-          open={wheelOpen}
-          value={value}
-          title={label}
-          onClose={() => setWheelOpen(false)}
-          onConfirm={onChange}
-        />
-      </>
-    );
-  }
-
   return (
-    <div
-      data-onboarding={tourId}
-      className="flex min-h-11 min-w-0 flex-1 items-stretch rounded-xl border border-input bg-background pl-3 pr-4"
-    >
-      <input
-        type="time"
-        aria-label={label}
+    <>
+      <div
+        data-onboarding={tourId}
+        className="flex min-h-11 min-w-0 flex-1 items-stretch rounded-xl border border-input bg-background"
+      >
+        <button
+          type="button"
+          aria-label={label}
+          aria-haspopup="dialog"
+          onClick={() => setWheelOpen(true)}
+          className="min-w-0 flex-1 rounded-xl px-3 text-left text-sm tabular-nums text-foreground active:bg-muted/60"
+        >
+          {value || "--:--"}
+        </button>
+      </div>
+      <TimeWheelSheet
+        open={wheelOpen}
         value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="min-w-0 flex-1 border-0 bg-transparent p-0 text-sm text-foreground"
+        title={label}
+        onClose={() => setWheelOpen(false)}
+        onConfirm={(next) => {
+          onChange(next);
+          // 首启引导：只有点「完成」才算这一步做完，打开面板不推进。
+          if (tourId) {
+            window.dispatchEvent(
+              new CustomEvent<OnboardingTimeConfirmedDetail>(
+                ONBOARDING_TIME_CONFIRMED_EVENT,
+                { detail: { step: tourId } }
+              )
+            );
+          }
+        }}
       />
-    </div>
+    </>
   );
 }
 
@@ -251,17 +250,21 @@ export function MobileSegmented<T extends string>({
   );
 }
 
-/** 数字从旧值滚动到新值；撤销导致的减少同样平滑回落。 */
-function useCountUp(target: number, duration = 550) {
+/** 数字从旧值滚动到新值；撤销导致的减少同样平滑回落。delay 用于注水动画：等水流入环再跳数。 */
+function useCountUp(target: number, duration = 550, delay = 0) {
   const [display, setDisplay] = useState(target);
   const current = useRef(target);
   useEffect(() => {
     const from = current.current;
     if (from === target) return;
     let frame = 0;
-    const startedAt = performance.now();
+    const startAt = performance.now() + delay;
     const step = (now: number) => {
-      const progress = Math.min((now - startedAt) / duration, 1);
+      if (now < startAt) {
+        frame = requestAnimationFrame(step);
+        return;
+      }
+      const progress = Math.min((now - startAt) / duration, 1);
       const eased = 1 - Math.pow(1 - progress, 3);
       const value = Math.round(from + (target - from) * eased);
       current.current = value;
@@ -270,21 +273,28 @@ function useCountUp(target: number, duration = 550) {
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [target, duration]);
+  }, [target, duration, delay]);
   return display;
 }
 
 export function ProgressRing({
   total,
   goal,
-  size = 208,
+  size = 172,
+  /** 注水动画的水流到达延时：期间弧线停住，等水到了再顺势增长。 */
+  pourDelayMs = 0,
+  /** 球心下方那枚状态胶囊（如「72% · On Track」）；不给就不渲染。 */
+  mood,
 }: {
   total: number;
   goal: number;
   size?: number;
+  pourDelayMs?: number;
+  mood?: string;
 }) {
   const { t } = useI18n();
-  const displayTotal = useCountUp(total);
+  // 注水期间中心数字也要等水流入环（pourDelayMs）再滚动，和液面/弧线对齐。
+  const displayTotal = useCountUp(total, 550, pourDelayMs > 0 ? pourDelayMs : 0);
   const [pulseToken, setPulseToken] = useState(0);
   const previousTotal = useRef(total);
 
@@ -293,10 +303,21 @@ export function ProgressRing({
     previousTotal.current = total;
   }, [total]);
 
-  const radius = 82;
+  // 尺寸按 C 方案 172 viewBox 折算到 200：外圈虚线 r=86、进度弧 r=74.4、线宽 11.6。
+  const radius = 74.4;
+  const strokeWidth = 11.6;
   const circumference = 2 * Math.PI * radius;
   const ratio = goal > 0 ? Math.min(total / goal, 1) : 0;
   const reached = goal > 0 && total >= goal;
+  // 弧线末端的小圆点跟着弧走；灌满后收起来，避免压在起点上。
+  const endAngle = (-90 + ratio * 360) * (Math.PI / 180);
+  const dotX = 100 + radius * Math.cos(endAngle);
+  const dotY = 100 + radius * Math.sin(endAngle);
+  // 注水场景：弧线、圆点、液面都等水流到达（pourDelayMs）再一起上涨。
+  const delayed =
+    pourDelayMs > 0
+      ? { transitionDelay: `${pourDelayMs}ms`, transitionDuration: "650ms" }
+      : undefined;
 
   return (
     <div
@@ -304,28 +325,39 @@ export function ProgressRing({
       style={{ width: size, height: size }}
       role="img"
       aria-label={t("mobile.ring.aria", { total, goal })}
+      data-mobile-ring
     >
       {pulseToken > 0 && (
         <span
           key={pulseToken}
           aria-hidden="true"
-          className="ring-pulse pointer-events-none absolute inset-[9%] rounded-full"
+          className="ring-pulse pointer-events-none absolute inset-[14%] rounded-full"
         />
       )}
-      <svg viewBox="0 0 200 200" width={size} height={size}>
+      <svg viewBox="0 0 200 200" width={size} height={size} className="absolute inset-0">
         <defs>
           <linearGradient id="mobile-ring" x1="0" y1="0" x2="1" y2="1">
             <stop offset="0%" stopColor="var(--ring-from)" />
             <stop offset="100%" stopColor="var(--ring-to)" />
           </linearGradient>
         </defs>
+        {/* 外圈虚线是 C 方案的刻度装饰，纯视觉，不随进度变化。 */}
+        <circle
+          cx="100"
+          cy="100"
+          r="86"
+          fill="none"
+          stroke="var(--c-ring-track, rgba(186, 212, 252, 0.55))"
+          strokeWidth="2"
+          strokeDasharray="2 6"
+        />
         <circle
           cx="100"
           cy="100"
           r={radius}
           fill="none"
-          stroke="var(--muted)"
-          strokeWidth="14"
+          stroke="var(--c-ring-rest, rgba(196, 216, 250, 0.6))"
+          strokeWidth={strokeWidth}
         />
         <circle
           cx="100"
@@ -333,35 +365,50 @@ export function ProgressRing({
           r={radius}
           fill="none"
           stroke="url(#mobile-ring)"
-          strokeWidth="14"
+          strokeWidth={strokeWidth}
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={circumference * (1 - ratio)}
           transform="rotate(-90 100 100)"
           className="transition-[stroke-dashoffset] duration-500"
+          style={delayed}
         />
+        {ratio > 0.004 && !reached && (
+          <circle
+            cx={dotX}
+            cy={dotY}
+            r="4.7"
+            fill="var(--c-orb-knob, #fff)"
+            stroke="var(--ring-from)"
+            strokeWidth="3"
+            className="transition-all duration-500"
+            style={delayed}
+          />
+        )}
       </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="m-text-display text-4xl font-semibold tabular-nums tracking-tight">
-          {displayTotal}
-        </span>
-        <span className="mt-1 text-xs text-muted-foreground">
-          / {goal || "--"} ml
-        </span>
-        <span
-          className={cn(
-            "mt-3 rounded-full px-3 py-1 text-xs font-medium",
-            reached
-              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-              : "bg-muted text-muted-foreground"
-          )}
+      {/* 玻璃水球：球内液面高度就是达成比例；注水时和弧线同步上涨。 */}
+      <div aria-hidden="true" className="c-orb-core">
+        <div
+          className="absolute inset-x-0 bottom-0 bg-gradient-to-b from-sky-400/45 via-sky-400/30 to-indigo-400/45 transition-[height] duration-500 ease-out dark:from-sky-500/40 dark:via-sky-500/25 dark:to-indigo-500/40"
+          style={{ height: `${Math.round(ratio * 100)}%`, ...delayed }}
         >
-          {reached
-            ? t("mobile.ring.reached")
-            : t("mobile.ring.remaining", {
-                amount: Math.max(goal - total, 0),
-              })}
+          <svg
+            viewBox="0 0 120 10"
+            preserveAspectRatio="none"
+            className="absolute -top-[5px] left-0 h-2.5 w-full text-sky-400/45 dark:text-sky-400/25"
+            fill="currentColor"
+          >
+            <path d="M0 5 Q15 0 30 5 T60 5 T90 5 T120 5 V10 H0 Z" />
+          </svg>
+        </div>
+        <span className="c-val">
+          {displayTotal}
+          <small>ml</small>
         </span>
+        <span className="c-of">
+          {t("mobile.today.ring.of", { goal: goal || "--" })}
+        </span>
+        {mood && <span className="c-mood">{mood}</span>}
       </div>
     </div>
   );

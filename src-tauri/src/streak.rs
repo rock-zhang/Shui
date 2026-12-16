@@ -211,7 +211,8 @@ fn read_celebrated(app: &tauri::AppHandle) -> u32 {
         .unwrap_or(0)
 }
 
-fn read_makeups(app: &tauri::AppHandle) -> BTreeSet<NaiveDate> {
+/// 读补签记录。growth 也用它判定「补签日算达标」，口径必须与这里一致。
+pub(crate) fn read_makeups(app: &tauri::AppHandle) -> BTreeSet<NaiveDate> {
     app.store(STREAK_STORE)
         .ok()
         .and_then(|store| store.get(MAKEUP_KEY))

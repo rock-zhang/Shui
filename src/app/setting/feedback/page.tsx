@@ -5,7 +5,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { useRouter } from "next/navigation";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ArrowLeft, Copy, Lock, Mail, Send } from "lucide-react";
+import { ArrowLeft, Copy, Mail, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -239,13 +239,6 @@ export default function FeedbackPage() {
             {t("feedback.reply.invalid")}
           </p>
         )}
-      </div>
-
-      <div className="mb-4 flex gap-2 rounded-lg bg-primary/10 p-3">
-        <Lock className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-        <p className="text-xs leading-5 text-muted-foreground">
-          {t("feedback.privacy")}
-        </p>
       </div>
 
       <div className="flex items-center gap-3">

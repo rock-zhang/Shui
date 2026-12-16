@@ -80,11 +80,57 @@ impl Locale {
 
 /// config store 中语言偏好的键，与前端 `LANGUAGE_STORE_KEY` 一致。
 pub const LANGUAGE_STORE_KEY: &str = "language";
+/// config store 中通用配置的键（对象），前端 `patchGeneral` 整体写入。
+pub const GENERAL_STORE_KEY: &str = "general";
+/// `general` 对象里的提醒语气字段，与前端 `GeneralConfig.reminderTone` 一致。
+const TONE_STORE_KEY: &str = "reminderTone";
 /// config store 文件名，与 `core::store::settings::store_files::CONFIG` 一致。
 const CONFIG_STORE: &str = "config_store.json";
 
 /// 当前语言缓存：0=中文 1=繁中 2=英文 3=西语 4=葡语 5=日语 6=德语 7=法语 8=韩语（0 含未初始化回退态）。
 static CURRENT: AtomicU8 = AtomicU8::new(0);
+
+/// 提醒语气：标准 / 打工人。决定通知标题与正文走哪套文案池。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReminderTone {
+    Default,
+    Office,
+}
+
+/// 当前语气缓存：0=标准 1=打工人（0 含未初始化回退态）。
+static CURRENT_TONE: AtomicU8 = AtomicU8::new(0);
+
+pub fn current_tone() -> ReminderTone {
+    if CURRENT_TONE.load(Ordering::Relaxed) == 1 {
+        ReminderTone::Office
+    } else {
+        ReminderTone::Default
+    }
+}
+
+fn set_tone(tone: ReminderTone) {
+    CURRENT_TONE.store(
+        if tone == ReminderTone::Office { 1 } else { 0 },
+        Ordering::Relaxed,
+    );
+}
+
+/// 解析配置里的语气取值：只有 `"office"` 是打工人语气，其它一律标准。
+pub fn resolve_tone(value: Option<&str>) -> ReminderTone {
+    match value {
+        Some(value) if value.eq_ignore_ascii_case("office") => ReminderTone::Office,
+        _ => ReminderTone::Default,
+    }
+}
+
+/// 从 `general` 配置对象解析提醒语气；缺字段 / 类型不对一律标准。
+pub fn tone_from_general(general: Option<&serde_json::Value>) -> ReminderTone {
+    resolve_tone(
+        general
+            .and_then(|general| general.get(TONE_STORE_KEY))
+            .and_then(|value| value.as_str()),
+    )
+}
 
 pub fn current_locale() -> Locale {
     match CURRENT.load(Ordering::Relaxed) {
@@ -174,6 +220,14 @@ fn read_preference(app: &AppHandle) -> Option<String> {
     store.get(LANGUAGE_STORE_KEY)?.as_str().map(str::to_string)
 }
 
+fn read_tone(app: &AppHandle) -> ReminderTone {
+    let general = app
+        .store(CONFIG_STORE)
+        .ok()
+        .and_then(|store| store.get(GENERAL_STORE_KEY));
+    tone_from_general(general.as_ref())
+}
+
 /// 启动时初始化：从 config store 读语言偏好，未写入则回退系统语言。
 pub fn init(app: &AppHandle) {
     refresh_from_store(app);
@@ -197,14 +251,21 @@ pub fn watch_store_changes(app: &AppHandle) {
             .get("key")
             .and_then(|value| value.as_str())
             .unwrap_or_default();
-        if key != LANGUAGE_STORE_KEY || !is_config_store_path(path) {
+        if !is_config_store_path(path) {
             return;
         }
-        let preference = payload
-            .get("value")
-            .and_then(|value| value.as_str())
-            .map(str::to_string);
-        apply_preference(preference.as_deref());
+        match key {
+            LANGUAGE_STORE_KEY => {
+                let preference = payload
+                    .get("value")
+                    .and_then(|value| value.as_str())
+                    .map(str::to_string);
+                apply_preference(preference.as_deref());
+            }
+            // 提醒语气写在 `general` 对象里，事件负载自带整个对象，同样不碰 store。
+            GENERAL_STORE_KEY => set_tone(tone_from_general(payload.get("value"))),
+            _ => {}
+        }
     });
 }
 
@@ -233,6 +294,7 @@ pub fn apply_preference(preference: Option<&str>) {
 pub fn refresh_from_store(app: &AppHandle) {
     let preference = read_preference(app);
     set_current(resolve_preference(preference.as_deref()));
+    set_tone(read_tone(app));
 }
 
 // ---------------------------------------------------------------------------
@@ -547,9 +609,30 @@ const COPY_ALMOST_PT: [&str; 12] = [
 /// 取某语言、某档位的提醒文案池。bucket: 0=START, 1=HALF, 2=NEAR, 3=ALMOST。
 /// 新增语言的提醒文案池放 copy_pools/ 模块（zh/en/es/pt 仍在本文件内）。
 mod copy_pools;
+/// 打工人语气（Workday voice）的文案池；九种语言各一套。
+mod office_pools;
 
-/// 按语言和进度档取提醒文案池。bucket：0 起步 / 1 一档 / 2 过半 / 3 临近达标。
+/// 按当前语气取某语言、某档位的提醒文案池。
 pub fn reminder_copy_pool(locale: Locale, bucket: usize) -> &'static [&'static str] {
+    reminder_copy_pool_for(locale, bucket, current_tone())
+}
+
+/// 指定语气取文案池：office 且该语言有 office 池时用 office 池，否则回退标准池。
+pub fn reminder_copy_pool_for(
+    locale: Locale,
+    bucket: usize,
+    tone: ReminderTone,
+) -> &'static [&'static str] {
+    if tone == ReminderTone::Office {
+        if let Some(pool) = office_pools::pool(locale, bucket) {
+            return pool;
+        }
+    }
+    default_copy_pool(locale, bucket)
+}
+
+/// 标准语气的提醒文案池（不随配置变化）。
+fn default_copy_pool(locale: Locale, bucket: usize) -> &'static [&'static str] {
     match (locale, bucket) {
         (Locale::Zh, 0) => &COPY_START_ZH,
         (Locale::En, 0) => &COPY_START_EN,
@@ -589,6 +672,21 @@ pub fn reminder_copy_pool(locale: Locale, bucket: usize) -> &'static [&'static s
         (Locale::Ko, 3) => &copy_pools::ko_kr::ALMOST,
         _ => &COPY_START_ZH,
     }
+}
+
+/// 提醒通知的标题：按当前语言与语气取；九种语言都有 office 标题。
+pub fn reminder_title() -> &'static str {
+    reminder_title_for(current_locale(), current_tone())
+}
+
+/// 指定语言与语气取提醒标题。
+pub fn reminder_title_for(locale: Locale, tone: ReminderTone) -> &'static str {
+    if tone == ReminderTone::Office {
+        if let Some(title) = office_pools::title(locale) {
+            return title;
+        }
+    }
+    t_in(locale, "notification.title")
 }
 
 #[cfg(test)]
@@ -778,5 +876,116 @@ mod tests {
             reminder_copy_pool(Locale::Pt, 0)[0],
             "Comece o dia com um copo de água"
         );
+    }
+
+    #[test]
+    fn office_tone_pools_exist_for_every_locale() {
+        let locales = [
+            Locale::Zh,
+            Locale::ZhTw,
+            Locale::En,
+            Locale::Es,
+            Locale::Pt,
+            Locale::Ja,
+            Locale::De,
+            Locale::Fr,
+            Locale::Ko,
+        ];
+        for locale in locales {
+            for bucket in 0..4 {
+                let office = reminder_copy_pool_for(locale, bucket, ReminderTone::Office);
+                let default = reminder_copy_pool_for(locale, bucket, ReminderTone::Default);
+                assert_eq!(office.len(), 12, "{locale:?} bucket {bucket}");
+                // 每档都是独立写的一套文案，不是把标准池原样抄过来。
+                assert_ne!(office[0], default[0], "{locale:?} bucket {bucket}");
+                // 同一条池里不要有重复文案。
+                for (i, line) in office.iter().enumerate() {
+                    assert!(!line.is_empty());
+                    assert!(
+                        !office[..i].contains(line),
+                        "duplicate office copy for {locale:?} bucket {bucket}: {line}"
+                    );
+                }
+            }
+        }
+        // 抽查各语言 office 池的口吻差异（第 0 档第 0 条）。
+        assert_eq!(
+            reminder_copy_pool_for(Locale::Zh, 0, ReminderTone::Office)[0],
+            "开工先来一杯，状态马上到位"
+        );
+        assert_eq!(
+            reminder_copy_pool_for(Locale::En, 0, ReminderTone::Office)[0],
+            "Start the workday with a glass of water"
+        );
+        assert_eq!(
+            reminder_copy_pool_for(Locale::Es, 0, ReminderTone::Office)[0],
+            "Empieza la jornada con un vaso de agua"
+        );
+        assert_eq!(
+            reminder_copy_pool_for(Locale::Pt, 0, ReminderTone::Office)[0],
+            "Comece o expediente com um copo de água"
+        );
+        assert_eq!(
+            reminder_copy_pool_for(Locale::Ja, 0, ReminderTone::Office)[0],
+            "出社したらまず一杯、水を飲みましょう"
+        );
+        assert_eq!(
+            reminder_copy_pool_for(Locale::De, 0, ReminderTone::Office)[0],
+            "Starten Sie den Arbeitstag mit einem Glas Wasser"
+        );
+        assert_eq!(
+            reminder_copy_pool_for(Locale::Fr, 0, ReminderTone::Office)[0],
+            "Commencez la journée de travail avec un verre d'eau"
+        );
+        assert_eq!(
+            reminder_copy_pool_for(Locale::Ko, 0, ReminderTone::Office)[0],
+            "출근했으면 물 한 잔부터 시작해요"
+        );
+    }
+
+    #[test]
+    fn office_tone_title_and_resolution() {
+        assert_eq!(reminder_title_for(Locale::Zh, ReminderTone::Default), "该喝水啦");
+        assert_eq!(reminder_title_for(Locale::En, ReminderTone::Default), "Time for a drink");
+        assert_eq!(reminder_title_for(Locale::Zh, ReminderTone::Office), "喝水时间到");
+        assert_eq!(reminder_title_for(Locale::ZhTw, ReminderTone::Office), "喝水時間到");
+        assert_eq!(reminder_title_for(Locale::En, ReminderTone::Office), "Water break");
+        assert_eq!(reminder_title_for(Locale::Es, ReminderTone::Office), "Pausa de agua");
+        assert_eq!(reminder_title_for(Locale::Pt, ReminderTone::Office), "Pausa para a água");
+        assert_eq!(reminder_title_for(Locale::Ja, ReminderTone::Office), "水分補給タイム");
+        assert_eq!(reminder_title_for(Locale::De, ReminderTone::Office), "Wasserpause");
+        assert_eq!(reminder_title_for(Locale::Fr, ReminderTone::Office), "Pause hydratation");
+        assert_eq!(reminder_title_for(Locale::Ko, ReminderTone::Office), "수분 충전 타임");
+        // 每种语言的 office 标题都不同于标准标题。
+        for locale in [
+            Locale::Zh,
+            Locale::ZhTw,
+            Locale::En,
+            Locale::Es,
+            Locale::Pt,
+            Locale::Ja,
+            Locale::De,
+            Locale::Fr,
+            Locale::Ko,
+        ] {
+            assert_ne!(
+                reminder_title_for(locale, ReminderTone::Office),
+                reminder_title_for(locale, ReminderTone::Default),
+                "{locale:?}"
+            );
+        }
+        assert_eq!(resolve_tone(Some("office")), ReminderTone::Office);
+        assert_eq!(resolve_tone(Some("default")), ReminderTone::Default);
+        assert_eq!(resolve_tone(None), ReminderTone::Default);
+        assert_eq!(
+            tone_from_general(Some(&serde_json::json!({ "reminderTone": "office" }))),
+            ReminderTone::Office
+        );
+        // 旧配置没有该字段 / 类型不对 → 标准语气。
+        assert_eq!(
+            tone_from_general(Some(&serde_json::json!({ "quietEnabled": true }))),
+            ReminderTone::Default
+        );
+        assert_eq!(tone_from_general(None), ReminderTone::Default);
     }
 }

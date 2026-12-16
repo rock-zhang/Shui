@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { load } from "@tauri-apps/plugin-store";
 import { ArrowRight, Check, Droplets } from "lucide-react";
@@ -199,8 +200,7 @@ export function FullscreenReminder({
 
   // 记录中、就地反馈和达标庆祝期间不能判超时：否则倒计时会在最后一秒
   // 抢在保存成功前关页，出现「水记了、埋点记成超时」的错位。
-  const paused =
-    saving || celebrating !== null || goalCelebration !== null;
+  const paused = saving || celebrating !== null || goalCelebration !== null;
 
   useEffect(() => {
     if (countdown === 0 && !paused) void finish("timedOut");
@@ -300,7 +300,7 @@ export function FullscreenReminder({
 
   const progress = water.gold > 0 ? (water.drink / water.gold) * 100 : 0;
 
-  return (
+  const content = (
     <div
       ref={dialogRef}
       tabIndex={-1}
@@ -308,7 +308,7 @@ export function FullscreenReminder({
       // 横屏（iPhone 横握只有 ~390px 高）时卡片比视口高：这里用「可滚动 + 垂直
       // 居中」的安全写法（外层滚动、内层 min-h-full + my-auto），而不是单纯的
       // items-center——后者在内容超高时会把顶部裁掉且滚不上去。
-      className="mobile-root mobile-overlay-x fixed inset-0 z-50 overflow-y-auto pt-[max(12px,env(safe-area-inset-top))] pb-[max(12px,env(safe-area-inset-bottom))] transition-opacity"
+      className="mobile-root mobile-overlay-x fixed inset-0 z-[70] overflow-y-auto pt-[max(12px,env(safe-area-inset-top))] pb-[max(12px,env(safe-area-inset-bottom))] transition-opacity"
       style={{
         background: BACKDROP,
         opacity: closing ? 0 : entered ? 1 : 0,
@@ -433,4 +433,11 @@ export function FullscreenReminder({
       )}
     </div>
   );
+
+  // 提醒是通知拉起后的最高层：设置子页 / Pro 介绍页同样是 z-50 且 portal 到
+  // body（DOM 顺序更靠后），同层时提醒会被整页盖住，用户退出子页才看得到。
+  // 这里提到 z-[70] 并同样挂到 body，保证停在任意子页时点通知都能立刻看到。
+  return typeof document === "undefined"
+    ? null
+    : createPortal(content, document.body);
 }

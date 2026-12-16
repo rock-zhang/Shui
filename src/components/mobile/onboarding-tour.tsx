@@ -1,13 +1,25 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronRight, X } from "lucide-react";
+import {
+  Briefcase,
+  CalendarDays,
+  ChevronRight,
+  Droplets,
+  Sunrise,
+  Sunset,
+  Timer,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 import { minutesBucket, track } from "@/lib/analytics";
 import { useBackToClose } from "@/hooks/use-back-to-close";
 import {
   ONBOARDING_DISMISS_LIMIT,
   ONBOARDING_STEPS,
+  ONBOARDING_TIME_CONFIRMED_EVENT,
   bumpOnboardingDismiss,
   clampBubbleLeft,
   computeBubbleLayout,
@@ -15,6 +27,7 @@ import {
   nextOnboardingIndex,
   type OnboardingOutcome,
   type OnboardingStepKey,
+  type OnboardingTimeConfirmedDetail,
 } from "@/lib/onboarding";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { useMobileConfig } from "./config-context";
@@ -38,6 +51,10 @@ const STEP_TEXT: Record<
   OnboardingStepKey,
   { title: MessageKey; body: MessageKey }
 > = {
+  scene: {
+    title: "mobile.onboarding.step.scene.title",
+    body: "mobile.onboarding.step.scene.body",
+  },
   goal: {
     title: "mobile.onboarding.step.goal.title",
     body: "mobile.onboarding.step.goal.body",
@@ -60,17 +77,39 @@ const STEP_TEXT: Record<
   },
 };
 
+/** 每步一个图形标识：不读文案也能认出这一步在设置什么。 */
+const STEP_ICON: Record<OnboardingStepKey, LucideIcon> = {
+  scene: Briefcase,
+  goal: Droplets,
+  gap: Timer,
+  weekdays: CalendarDays,
+  timeStart: Sunrise,
+  timeEnd: Sunset,
+};
+
+/** 换步时镂空与描边一起平移；滚动/旋转时关掉过渡，避免洞追着手指走。 */
+const SPOT_TRANSITION =
+  "top 260ms cubic-bezier(0.22,1,0.36,1), left 260ms cubic-bezier(0.22,1,0.36,1), width 260ms cubic-bezier(0.22,1,0.36,1), height 260ms cubic-bezier(0.22,1,0.36,1)";
+
 export function OnboardingTour({
   open,
   onDone,
+  visibleTab,
+  onNeedTargetTab,
 }: {
   open: boolean;
   onDone: (outcome: OnboardingOutcome) => void;
+  /** 当前可见 tab：切页后坐标会失效，需要重新测量。 */
+  visibleTab: string;
+  /** 高亮目标所在 tab 不可见时请求切回去（全部步骤都在「提醒」页）。 */
+  onNeedTargetTab: () => void;
 }) {
   const { t } = useI18n();
   const { hydrated, alert } = useMobileConfig();
   const [index, setIndex] = useState(0);
   const [layout, setLayout] = useState<Layout | null>(null);
+  /** 换步后的 260ms 内允许镂空做位移动画，之后关掉，跟随滚动时即时贴合。 */
+  const [spotAnimated, setSpotAnimated] = useState(true);
 
   const bubbleRef = useRef<HTMLDivElement | null>(null);
   const indexRef = useRef(0);
@@ -97,6 +136,13 @@ export function OnboardingTour({
       return;
     }
     const rect = el.getBoundingClientRect();
+    // 目标在隐藏的 tab 里时 rect 是 0×0：照这个坐标画会把气泡贴到屏幕左上角，
+    // 四块压暗面板也会拉成一整屏黑。此时先请求切回目标所在页，下一帧重量。
+    if (rect.width === 0 || rect.height === 0) {
+      setLayout(null);
+      onNeedTargetTab();
+      return;
+    }
     const viewportWidth = window.innerWidth;
     const viewportHeight = window.innerHeight;
     const bubbleWidth = Math.min(360, viewportWidth - 32);
@@ -125,7 +171,7 @@ export function OnboardingTour({
         left: Math.max(12, Math.min(rect.left, viewportWidth - 132)),
       },
     });
-  }, [step.key]);
+  }, [step.key, onNeedTargetTab]);
 
   const finish = useCallback(
     (outcome: OnboardingOutcome) => {
@@ -206,7 +252,8 @@ export function OnboardingTour({
     };
     tryPlace();
     return () => window.clearTimeout(timer);
-  }, [open, hydrated, index, place, step.key]);
+    // visibleTab 变化（例如引导期间被通知点击切到今日页）也要重新定位。
+  }, [open, hydrated, index, place, step.key, visibleTab]);
 
   // 首次定位时气泡还没渲染，用估算高度选位；渲染后按真实高度再修正一次。
   const correctedFor = useRef(-1);
@@ -235,6 +282,14 @@ export function OnboardingTour({
     };
   }, [open, place]);
 
+  // 换步时镂空平滑移到新目标；动画窗口结束后关闭过渡，滚动时不再拖影。
+  useEffect(() => {
+    if (!open) return;
+    setSpotAnimated(true);
+    const timer = window.setTimeout(() => setSpotAnimated(false), 300);
+    return () => window.clearTimeout(timer);
+  }, [open, index]);
+
   // 检测用户在真实控件上的操作。
   useEffect(() => {
     if (!open) return;
@@ -247,8 +302,8 @@ export function OnboardingTour({
       if (!target) return;
       const control = target.closest("button, input, [role='button']");
       if (!control) return;
-      // 点时间输入只是打开原生选择器，真正完成以 change 事件为准。
-      if (control instanceof HTMLInputElement && control.type === "time") return;
+      // 时间控件只是打开滚轮面板，确认提交后才推进（见下方的确认事件）。
+      if (control.getAttribute("aria-haspopup") === "dialog") return;
       if (!inCurrentStep(target)) return;
       // 重复日是多选：用户可能连着点好几天，单击就跳步会让后面的日期来不及选。
       // 这一步不自动前进，由下方「下一步」按钮确认。
@@ -256,19 +311,17 @@ export function OnboardingTour({
       advance(420);
     };
 
-    const onChange = (event: Event) => {
-      const target = event.target;
-      if (!(target instanceof HTMLInputElement)) return;
-      if (target.type !== "time") return;
-      if (!inCurrentStep(target)) return;
+    const onTimeConfirmed = (event: Event) => {
+      const detail = (event as CustomEvent<OnboardingTimeConfirmedDetail>).detail;
+      if (!detail || detail.step !== current) return;
       advance(240);
     };
 
     document.addEventListener("click", onClick, true);
-    document.addEventListener("change", onChange, true);
+    window.addEventListener(ONBOARDING_TIME_CONFIRMED_EVENT, onTimeConfirmed);
     return () => {
       document.removeEventListener("click", onClick, true);
-      document.removeEventListener("change", onChange, true);
+      window.removeEventListener(ONBOARDING_TIME_CONFIRMED_EVENT, onTimeConfirmed);
     };
   }, [open, step.key, advance]);
 
@@ -306,6 +359,21 @@ export function OnboardingTour({
   if (!open || !hydrated || !layout) return null;
 
   const { rect, bubble, hint } = layout;
+  const StepIcon = STEP_ICON[step.key];
+  // 镂空比目标外扩 4px，正好把目标卡片自身的 12px 圆角包成 16px 的洞。
+  const spot = {
+    top: rect.top - 4,
+    left: rect.left - 4,
+    width: rect.width + 8,
+    height: rect.height + 8,
+    transition: spotAnimated ? SPOT_TRANSITION : "none",
+  };
+  // 气泡落在目标下半段即视为在下方，箭头朝上；否则箭头朝下。
+  const bubbleBelow = bubble.top > rect.top + rect.height / 2;
+  const arrowLeft = Math.min(
+    Math.max(rect.left + rect.width / 2 - bubble.left - 6, 24),
+    bubble.width - 34
+  );
 
   return (
     <div
@@ -314,21 +382,21 @@ export function OnboardingTour({
       aria-labelledby="onboarding-title"
       className="pointer-events-none fixed inset-0 z-[60]"
     >
-      {/* 四块压暗面板围出高亮洞：洞内无元素，点击直达真实控件。 */}
+      {/* 四块只负责挡住洞外点击，视觉压暗交给下面那块圆角镂空，避免直角黑边。 */}
       <div
-        className="pointer-events-auto fixed left-0 right-0 top-0 bg-slate-950/55"
+        className="pointer-events-auto fixed left-0 right-0 top-0"
         style={{ height: Math.max(0, rect.top) }}
       />
       <div
-        className="pointer-events-auto fixed bottom-0 left-0 right-0 bg-slate-950/55"
+        className="pointer-events-auto fixed bottom-0 left-0 right-0"
         style={{ top: rect.top + rect.height }}
       />
       <div
-        className="pointer-events-auto fixed left-0 bg-slate-950/55"
+        className="pointer-events-auto fixed left-0"
         style={{ top: rect.top, height: rect.height, width: Math.max(0, rect.left) }}
       />
       <div
-        className="pointer-events-auto fixed right-0 bg-slate-950/55"
+        className="pointer-events-auto fixed right-0"
         style={{
           top: rect.top,
           height: rect.height,
@@ -336,45 +404,86 @@ export function OnboardingTour({
         }}
       />
 
+      {/* 单层压暗 + 圆角镂空：阴影铺满全屏，洞内完全可点。 */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed rounded-2xl border-2 border-sky-400 ring-4 ring-sky-400/25 transition-all duration-300"
-        style={{
-          top: rect.top - 4,
-          left: rect.left - 4,
-          width: rect.width + 8,
-          height: rect.height + 8,
-        }}
+        className="pointer-events-none fixed rounded-2xl"
+        style={{ ...spot, boxShadow: "0 0 0 9999px rgb(2 6 23 / 0.58)" }}
+      />
+
+      {/* 高亮描边：细线 + 一层柔光，替代原来的 2px 边框 + 4px ring。 */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed rounded-2xl border-[1.5px] border-sky-400/70"
+        style={{ ...spot, boxShadow: "0 0 0 4px rgb(56 189 248 / 0.13)" }}
       />
 
       <div
-        className="pointer-events-none fixed flex h-7 items-center rounded-full bg-sky-500 px-2.5 text-[11px] font-semibold text-white shadow-lg shadow-sky-500/30"
+        className="pointer-events-none fixed flex h-7 items-center gap-1.5 rounded-full bg-slate-900/85 px-2.5 text-[11px] font-medium text-white shadow-lg shadow-slate-950/30 backdrop-blur-sm"
         style={hint}
       >
+        <span
+          aria-hidden="true"
+          className="onboarding-hint-dot h-1.5 w-1.5 rounded-full bg-sky-400"
+        />
         {t("mobile.onboarding.hint")}
       </div>
 
       <div
+        key={index}
         ref={bubbleRef}
-        className="pointer-events-auto fixed rounded-[22px] border border-border/80 bg-card p-4 shadow-2xl shadow-slate-950/25"
+        className="onboarding-bubble pointer-events-auto fixed rounded-[20px] border border-border/70 bg-card p-4 shadow-[0_18px_40px_-16px_rgba(2,6,23,0.45)]"
         style={{
           top: bubble.top,
           left: bubble.left,
           width: bubble.width,
         }}
       >
-        <div className="flex items-start justify-between gap-2">
-          <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold leading-4 text-sky-700 dark:text-sky-300">
-            {t("mobile.onboarding.stepProgress", {
+        {/* 气泡指向高亮目标的小三角：只描外沿两条边，和卡片融为一体。 */}
+        <span
+          aria-hidden="true"
+          className={cn(
+            "absolute h-3 w-3 rotate-45 border-border/70 bg-card",
+            bubbleBelow ? "-top-1.5 border-l border-t" : "-bottom-1.5 border-b border-r"
+          )}
+          style={{ left: arrowLeft }}
+        />
+
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-sky-500/12 text-sky-600 dark:text-sky-300">
+            <StepIcon className="h-4 w-4" />
+          </span>
+          <div
+            role="progressbar"
+            aria-valuemin={1}
+            aria-valuemax={ONBOARDING_STEPS.length}
+            aria-valuenow={index + 1}
+            aria-label={t("mobile.onboarding.stepProgress", {
               index: index + 1,
               total: ONBOARDING_STEPS.length,
             })}
-          </span>
+            className="flex flex-1 items-center gap-1"
+          >
+            {ONBOARDING_STEPS.map((item, i) => (
+              <span
+                key={item.key}
+                aria-hidden="true"
+                className={cn(
+                  "h-[3px] flex-1 rounded-full transition-colors duration-200",
+                  i < index
+                    ? "bg-sky-500"
+                    : i === index
+                      ? "bg-sky-500/45"
+                      : "bg-foreground/12"
+                )}
+              />
+            ))}
+          </div>
           <button
             type="button"
             aria-label={t("mobile.onboarding.skip")}
             onClick={dismiss}
-            className="-mr-1.5 -mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 transition-colors hover:bg-foreground/5 hover:text-foreground"
+            className="-mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground/50 transition-colors hover:bg-foreground/5 hover:text-foreground"
           >
             <X className="h-4 w-4" />
           </button>
@@ -382,7 +491,7 @@ export function OnboardingTour({
 
         <h2
           id="onboarding-title"
-          className="mt-2 text-[17px] font-semibold leading-6 tracking-tight"
+          className="mt-3 text-[17px] font-semibold leading-6 tracking-tight"
         >
           {t(stepText.title)}
         </h2>
@@ -390,24 +499,14 @@ export function OnboardingTour({
           {t(stepText.body)}
         </p>
 
-        {last ? (
-          <button
-            type="button"
-            onClick={() => finish("completed")}
-            className="mt-3 flex h-11 w-full items-center justify-center gap-1 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 text-[15px] font-semibold text-white shadow-lg shadow-sky-500/20 transition-transform duration-150 active:scale-[0.985]"
-          >
-            {t("mobile.onboarding.finish")}
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => advance(0)}
-            className="mt-3 flex h-10 w-full items-center justify-center rounded-xl border border-border/70 bg-background/60 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-          >
-            {t("mobile.onboarding.next")}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => (last ? finish("completed") : advance(0))}
+          className="mt-3.5 flex h-11 w-full items-center justify-center gap-1 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 text-[15px] font-semibold text-white shadow-lg shadow-sky-500/20 transition-transform duration-150 active:scale-[0.985]"
+        >
+          {t(last ? "mobile.onboarding.finish" : "mobile.onboarding.next")}
+          {last && <ChevronRight className="h-4 w-4" />}
+        </button>
       </div>
     </div>
   );

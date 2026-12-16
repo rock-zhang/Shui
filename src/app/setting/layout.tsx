@@ -11,7 +11,7 @@ import { useTray } from "@/hooks/use-tray";
 import { sendReminderNotification, setupDesktopNotificationBridge } from "@/utils/notification";
 import { getGeneralConfig } from "@/utils/store";
 import { MobileApp } from "@/components/mobile/mobile-app";
-import { ProDesktopBuildBanner } from "@/components/pro-desktop-build";
+import { ProDesktopUpgradeDialog } from "@/components/pro-desktop-build";
 import { DesktopOnboardingTour } from "@/components/desktop/onboarding-tour";
 import { StreakMilestoneWatcher } from "@/components/streak-milestone";
 import { readDesktopOnboardingSeen } from "@/lib/desktop-onboarding";
@@ -176,7 +176,7 @@ export default function RootLayout({
       )}
       <AppSidebar />
       <main className="flex-1 p-10 pt-8 overflow-y-auto">
-        <ProDesktopBuildBanner />
+        <ProDesktopUpgradeDialog />
         {children}
       </main>
       <Toaster />

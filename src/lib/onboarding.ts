@@ -9,6 +9,7 @@
 export type OnboardingOutcome = "completed" | "dismissed" | "limit";
 
 export type OnboardingStepKey =
+  | "scene"
   | "goal"
   | "gap"
   | "weekdays"
@@ -21,14 +22,33 @@ export interface OnboardingStep {
   bodyKey: string;
 }
 
-/** 开始与结束时间分开两步：时间范围是两次独立选择，不能并成一个高亮框。 */
+/**
+ * 首步先给场景预设（上班族 / 规律作息），一键把重复日、时间范围、间隔、
+ * 午休静默和文案语气都配好；后续步骤仍可逐项细调，不做强制绑定。
+ * 开始与结束时间分开两步：时间范围是两次独立选择，不能并成一个高亮框。
+ */
 export const ONBOARDING_STEPS: readonly OnboardingStep[] = [
+  { key: "scene", titleKey: "mobile.onboarding.step.scene.title", bodyKey: "mobile.onboarding.step.scene.body" },
   { key: "goal", titleKey: "mobile.onboarding.step.goal.title", bodyKey: "mobile.onboarding.step.goal.body" },
   { key: "gap", titleKey: "mobile.onboarding.step.gap.title", bodyKey: "mobile.onboarding.step.gap.body" },
   { key: "weekdays", titleKey: "mobile.onboarding.step.weekdays.title", bodyKey: "mobile.onboarding.step.weekdays.body" },
   { key: "timeStart", titleKey: "mobile.onboarding.step.timeStart.title", bodyKey: "mobile.onboarding.step.timeStart.body" },
   { key: "timeEnd", titleKey: "mobile.onboarding.step.timeEnd.title", bodyKey: "mobile.onboarding.step.timeEnd.body" },
 ];
+
+/**
+ * 时间选择器确认事件。
+ *
+ * 提醒页的时间控件是自绘的滚轮面板，不是原生 `<input type="time">`：点开面板
+ * 只代表用户开始选，点「完成」才是这一步结束。控件与引导没有父子关系，
+ * 用事件解耦，避免在控件里反向依赖引导。
+ */
+export const ONBOARDING_TIME_CONFIRMED_EVENT = "shui:onboarding-time-confirmed";
+
+export interface OnboardingTimeConfirmedDetail {
+  /** 对应 `data-onboarding` 锚点，即步骤 key。 */
+  step: string;
+}
 
 export const ONBOARDING_SEEN_KEY = "shui:onboarding-seen";
 /** 流程结构升级时 +1，老版本标记失效后会重新引导。 */

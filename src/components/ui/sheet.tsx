@@ -54,12 +54,15 @@ function SheetOverlay({
 
 function SheetContent({
   className,
+  overlayClassName,
   children,
   side = "right",
   style,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left"
+  /** 面板需要盖在其它浮层（首启引导）之上时，遮罩要一起抬高，否则会漏亮。 */
+  overlayClassName?: string
 }) {
   const closeRef = React.useRef<HTMLButtonElement>(null)
   // 读屏用户靠这个按钮退出面板，文案必须跟随界面语言，不能写死英文。
@@ -158,7 +161,7 @@ function SheetContent({
 
   return (
     <SheetPortal>
-      <SheetOverlay />
+      <SheetOverlay className={overlayClassName} />
       <SheetPrimitive.Content
         ref={resetGesture}
         data-slot="sheet-content"

@@ -1,6 +1,7 @@
 mod commands;
 mod core;
 mod data_backup;
+mod apple_auth;
 mod google_auth;
 #[cfg(desktop)]
 mod desktop_notification;
@@ -15,6 +16,7 @@ mod pro;
 mod reminder_history;
 mod reminder_session;
 mod review;
+mod growth;
 mod streak;
 mod timer;
 
@@ -88,6 +90,11 @@ use tauri::Manager;
 /// native Activity loads the cdylib and calls this symbol instead of `main`.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // 必须在任何 GTK 初始化之前：Wayland 下没有置顶能力，改走 XWayland，
+    // 让桌面小组件「窗口置顶」与全屏提醒覆盖生效（见函数注释）。
+    #[cfg(target_os = "linux")]
+    crate::core::window::prefer_x11_backend_for_stacking();
+
     // Register first so a second launch cannot start another timer or webview.
     #[cfg(desktop)]
     let mut builder = tauri::Builder::default().plugin(
@@ -307,6 +314,8 @@ pub fn run() {
         crate::streak::get_streak,
         crate::streak::ack_streak,
         crate::streak::ack_makeup,
+        crate::growth::get_growth_profile,
+        crate::growth::ack_growth,
         crate::desktop_widget::set_desktop_widget,
         crate::desktop_widget::set_desktop_widget_always_on_top,
         crate::desktop_widget::open_desktop_widget_main,
@@ -319,6 +328,8 @@ pub fn run() {
         crate::data_backup::restore_cloud_snapshot,
         crate::google_auth::google_oauth_available,
         crate::google_auth::google_oauth_sign_in,
+        crate::apple_auth::apple_oauth_available,
+        crate::apple_auth::apple_oauth_sign_in,
         #[cfg(feature = "pro")]
         crate::pro::sync_merge_remote_days,
         #[cfg(feature = "pro")]
@@ -360,6 +371,8 @@ pub fn run() {
         crate::streak::get_streak,
         crate::streak::ack_streak,
         crate::streak::ack_makeup,
+        crate::growth::get_growth_profile,
+        crate::growth::ack_growth,
         crate::review::get_review_decision,
         crate::review::request_in_app_review,
         mobile::reset_timer,
@@ -377,6 +390,7 @@ pub fn run() {
         mobile::set_system_bar_theme,
         mobile::get_status_bar_inset,
         mobile::consume_pending_reminder,
+        mobile::consume_cold_start,
         mobile::is_exact_alarm_granted,
         mobile::open_exact_alarm_settings,
         mobile::notification_permission_state,
@@ -465,6 +479,8 @@ pub fn run() {
         crate::streak::get_streak,
         crate::streak::ack_streak,
         crate::streak::ack_makeup,
+        crate::growth::get_growth_profile,
+        crate::growth::ack_growth,
         crate::review::get_review_decision,
         crate::review::request_in_app_review,
         mobile::reset_timer,
@@ -488,9 +504,15 @@ pub fn run() {
         mobile::text_scale,
         mobile::get_status_bar_inset,
         mobile::consume_pending_reminder,
+        mobile::peek_pending_reminder,
+        mobile::consume_cold_start,
         mobile::minimize_app,
         mobile::apple_sign_in,
         mobile::apple_sign_in_available,
+        mobile::health_status,
+        mobile::health_request_authorization,
+        mobile::health_set_enabled,
+        mobile::health_sync,
         mobile::get_widget_status,
         mobile::refresh_widget,
         #[cfg(feature = "pro")]
@@ -559,6 +581,13 @@ pub fn run() {
                         serde_json::json!({ "launch_source": "dock", "cold_start": false }),
                     );
                 }
+            }
+
+            // 退出前把去抖窗口里的统计状态落盘，避免最后一条事件只留在内存。
+            // Android 的统计走 Kotlin/Firebase 侧，没有本地去抖队列，不参与落盘。
+            #[cfg(any(desktop, target_os = "ios"))]
+            if let tauri::RunEvent::Exit = _event {
+                crate::desktop_analytics::flush_state(_app);
             }
         });
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { load } from "@tauri-apps/plugin-store";
 import { STORE_NAME } from "@/lib/constants";
 import {
@@ -116,6 +116,9 @@ export function useDrinkData(period: number = 7) {
   const [snapshot, setSnapshot] = useState<Snapshot>(EMPTY);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  // 只有首次加载才进入 loading；后续刷新保留旧数据静默替换，
+  // 避免切回常驻的 tab 时骨架屏闪一下、页面高度来回跳。
+  const loadedOnce = useRef(false);
 
   const reload = useCallback(() => setRevision((value) => value + 1), []);
 
@@ -133,6 +136,7 @@ export function useDrinkData(period: number = 7) {
 
   useEffect(() => {
     if (isDemoPreview()) {
+      loadedOnce.current = true;
       setSnapshot(buildDemoSnapshot(period));
       setLoading(false);
       setError(false);
@@ -140,7 +144,7 @@ export function useDrinkData(period: number = 7) {
     }
 
     let cancelled = false;
-    setLoading(true);
+    if (!loadedOnce.current) setLoading(true);
     setError(false);
 
     (async () => {
@@ -199,6 +203,7 @@ export function useDrinkData(period: number = 7) {
       const streak = await getStreak();
 
       if (!cancelled) {
+        loadedOnce.current = true;
         setSnapshot({
           goal,
           today: normalizeDrinkDay(todaySource, goal, { preferFallbackGoal: true }),
@@ -216,7 +221,8 @@ export function useDrinkData(period: number = 7) {
     })()
       .catch((failure) => {
         console.error("读取饮水数据失败", failure);
-        if (!cancelled) {
+        // 已有旧数据时静默失败：一次后台刷新不该把用户当前看到的内容打成错误页。
+        if (!cancelled && !loadedOnce.current) {
           if (isMobilePreview()) setSnapshot(EMPTY);
           else setError(true);
         }

@@ -9,7 +9,6 @@ import {
   ArrowLeft,
   Check,
   Copy,
-  Lock,
   Mail,
   Send,
 } from "lucide-react";
@@ -293,14 +292,6 @@ export function FeedbackSheet({
             </p>
           )}
         </MobileSection>
-
-        {/* 隐私说明 */}
-        <div className="mb-3 flex gap-2 rounded-xl bg-primary/10 p-3">
-          <Lock className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-          <p className="text-xs leading-5 text-muted-foreground">
-            {t("feedback.privacy")}
-          </p>
-        </div>
 
         {/* 主操作 */}
         <Button

@@ -233,7 +233,12 @@ export function CloudBackupCard({  variant = "desktop",
   // 登录失败的错误来自共享 store（侧边栏登录失败也会在这里显示），
   // 卡片自己的云端操作错误优先级更高。
   const failureKey: MessageKey | null =
-    errorKey ?? (accountApi.failed ? "settings.data.cloud.error.google" : null);
+    errorKey ??
+    (accountApi.failed
+      ? accountApi.failedProvider === "apple"
+        ? "settings.data.cloud.error.apple"
+        : "settings.data.cloud.error.google"
+      : null);
 
   return (
     <section className={sectionClass}>
@@ -262,20 +267,26 @@ export function CloudBackupCard({  variant = "desktop",
           )}
 
           {accountApi.signInAvailable && (
-            <Button
-              size="sm"
-              className={isMobile ? "min-h-10 w-full" : "w-full"}
-              disabled={busy}
-              onClick={() => void accountApi.signIn()}
-            >
-              {busy
-                ? t("settings.data.cloud.working")
-                : t(
-                    accountApi.provider === "apple"
-                      ? "settings.data.cloud.continueWithApple"
-                      : "settings.data.cloud.continueWithGoogle"
-                  )}
-            </Button>
+            <div className="flex flex-col gap-2">
+              {accountApi.providers.map((item, index) => (
+                <Button
+                  key={item}
+                  size="sm"
+                  variant={index === 0 ? "default" : "outline"}
+                  className={isMobile ? "min-h-10 w-full" : "w-full"}
+                  disabled={busy}
+                  onClick={() => void accountApi.signIn(item)}
+                >
+                  {busy && accountApi.pendingProvider === item
+                    ? t("settings.data.cloud.working")
+                    : t(
+                        item === "apple"
+                          ? "settings.data.cloud.continueWithApple"
+                          : "settings.data.cloud.continueWithGoogle"
+                      )}
+                </Button>
+              ))}
+            </div>
           )}
         </>
       ) : (
@@ -374,9 +385,12 @@ export function CloudBackupCard({  variant = "desktop",
                 {t("settings.data.cloud.delete")}
               </Button>
             </div>
-            {/* 桌面端退出入口留在备份卡（桌面没有移动端的首屏身份卡）；
-                移动端移到「我的」首屏身份卡，避免两处重复。 */}
-            {!isMobile && <SignOutButton variant="ghost" size="sm" disabled={busy} />}
+            {/* 桌面端只保留退出登录。删除账号是 Apple 5.1.1(v) 对 iOS App
+                的强制要求，入口放在移动端「我的」首屏身份卡一处即可；桌面端
+                不受 App Store 审核约束，账号本体也在手机端，不重复放置破坏性入口。 */}
+            {!isMobile && (
+              <SignOutButton variant="ghost" size="sm" disabled={busy} />
+            )}
           </div>
         </>
       )}

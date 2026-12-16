@@ -3,12 +3,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { load } from "@tauri-apps/plugin-store";
 import {
-  Clock3,
   Download,
   Droplets,
   Flame,
   Target,
-  TimerReset,
   TrendingUp,
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
@@ -22,15 +20,19 @@ import { summarizeReminders } from "@/lib/reminder-history";
 import {
   DrinkDaySummary,
   DrinkHistoryValue,
-  DrinkPatternAnalysis,
-  DrinkTimeBucket,
   analyzeDrinkPatterns,
   exportDrinkHistoryCsv,
   getLocalDateKey,
   getRecentDates,
   summarizeDrinkDays,
 } from "@/lib/drink-history";
-import { useI18n, type Locale, type MessageKey } from "@/lib/i18n";
+import {
+  DrinkIntervalCard,
+  DrinkTimingCard,
+  DrinkTypeCard,
+  ReminderStatsCard,
+} from "@/components/stats-insights";
+import { useI18n, type Locale } from "@/lib/i18n";
 import { normalizeDrinkDay, readRevokedRequestIds } from "@/lib/drink-day";
 import { mergeRemoteEntries } from "@/cross-device/aggregate";
 import { useRemoteToday } from "@/cross-device/use-today";
@@ -40,15 +42,6 @@ import { track, trackFunnel } from "@/lib/analytics";
 import { getStreak, type StreakInfo } from "@/lib/streak";
 
 const PERIODS = [7, 30, 365] as const;
-
-type Translate = ReturnType<typeof useI18n>["t"];
-
-const BUCKET_LABEL_KEYS: Record<DrinkTimeBucket["key"], MessageKey> = {
-  overnight: "settings.statistics.bucket.overnight",
-  morning: "settings.statistics.bucket.morning",
-  afternoon: "settings.statistics.bucket.afternoon",
-  evening: "settings.statistics.bucket.evening",
-};
 
 function formatShortDate(date: Date, locale: Locale) {
   return date.toLocaleDateString(locale, { month: "numeric", day: "numeric" });
@@ -157,139 +150,6 @@ function WaterTrendChart({
             </div>
           </div>
         </div>
-      </div>
-    </div>
-  );
-}
-
-function formatInterval(minutes: number | null, t: Translate) {
-  if (minutes === null) return "--";
-  if (minutes < 1) return t("settings.statistics.interval.lessThanMinute");
-  const rounded = Math.round(minutes);
-  if (rounded < 60)
-    return t("settings.statistics.interval.minutes", { minutes: rounded });
-
-  const hours = Math.floor(rounded / 60);
-  const remainingMinutes = rounded % 60;
-  return remainingMinutes
-    ? t("settings.statistics.interval.hoursMinutes", {
-        hours,
-        minutes: remainingMinutes,
-      })
-    : t("settings.statistics.interval.hours", { hours });
-}
-
-function DrinkPatternCards({ analysis }: { analysis: DrinkPatternAnalysis }) {
-  const { t } = useI18n();
-  return (
-    <div className="mt-4 grid grid-cols-1 gap-3">
-      <div className="rounded-lg border p-4 shadow-xs">
-        <div className="mb-3 flex items-center gap-2">
-          <Clock3 className="h-4 w-4 text-cyan-500" />
-          <div>
-            <h4 className="text-sm font-medium">
-              {t("settings.statistics.pattern.timing.title")}
-            </h4>
-            <p className="text-[11px] text-muted-foreground">
-              {t("settings.statistics.pattern.timing.description", {
-                count: analysis.totalEntries,
-              })}
-            </p>
-          </div>
-        </div>
-
-        {analysis.totalEntries === 0 ? (
-          <div className="flex h-28 items-center justify-center text-center text-xs leading-5 text-muted-foreground">
-            {t("settings.statistics.pattern.timing.empty")}
-          </div>
-        ) : (
-          <div className="space-y-2.5">
-            {analysis.timeBuckets.map((bucket) => (
-              <div key={bucket.key}>
-                <div className="mb-1 flex items-baseline justify-between gap-2">
-                  <span className="text-xs font-medium">
-                    {t(BUCKET_LABEL_KEYS[bucket.key])}
-                    <span className="ml-1 text-[10px] font-normal text-muted-foreground">
-                      {bucket.range}
-                    </span>
-                  </span>
-                  <span className="whitespace-nowrap text-[10px] text-muted-foreground">
-                    {t("settings.statistics.pattern.timing.entry", {
-                      amount: bucket.amount,
-                      count: bucket.count,
-                    })}
-                  </span>
-                </div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full rounded-full bg-cyan-500 transition-[width] duration-300"
-                    style={{ width: `${bucket.percentage}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="rounded-lg border p-4 shadow-xs">
-        <div className="mb-3 flex items-center gap-2">
-          <TimerReset className="h-4 w-4 text-violet-500" />
-          <div>
-            <h4 className="text-sm font-medium">
-              {t("settings.statistics.pattern.interval.title")}
-            </h4>
-            <p className="text-[11px] text-muted-foreground">
-              {t("settings.statistics.pattern.interval.description")}
-            </p>
-          </div>
-        </div>
-
-        {analysis.intervalCount === 0 ? (
-          <div className="flex h-28 items-center justify-center text-center text-xs leading-5 text-muted-foreground">
-            {t("settings.statistics.pattern.interval.empty")}
-          </div>
-        ) : (
-          <>
-            <p className="text-[11px] text-muted-foreground">
-              {t("settings.statistics.pattern.interval.average")}
-            </p>
-            <p className="mb-3 text-xl font-semibold">
-              {formatInterval(analysis.averageIntervalMinutes, t)}
-            </p>
-            <div className="grid grid-cols-3 gap-1.5 border-t pt-3 text-center">
-              <div>
-                <p className="text-[10px] text-muted-foreground">
-                  {t("settings.statistics.pattern.interval.shortest")}
-                </p>
-                <p className="mt-0.5 text-xs font-medium">
-                  {formatInterval(analysis.shortestIntervalMinutes, t)}
-                </p>
-              </div>
-              <div>
-                <p className="text-[10px] text-muted-foreground">
-                  {t("settings.statistics.pattern.interval.median")}
-                </p>
-                <p className="mt-0.5 text-xs font-medium">
-                  {formatInterval(analysis.medianIntervalMinutes, t)}
-                </p>
-              </div>
-              <div>
-                <p className="text-[10px] text-muted-foreground">
-                  {t("settings.statistics.pattern.interval.longest")}
-                </p>
-                <p className="mt-0.5 text-xs font-medium">
-                  {formatInterval(analysis.longestIntervalMinutes, t)}
-                </p>
-              </div>
-            </div>
-            <p className="mt-3 text-[10px] text-muted-foreground">
-              {t("settings.statistics.pattern.interval.basis", {
-                count: analysis.intervalCount,
-              })}
-            </p>
-          </>
-        )}
       </div>
     </div>
   );
@@ -653,74 +513,20 @@ export default function StatisticsPage() {
                   )}
                 </>
               )}
-              <DrinkPatternCards analysis={patternAnalysis} />
-              <section
-                className="mt-4 rounded-lg border p-4 shadow-xs"
-                aria-label={t("settings.statistics.reminder.title")}
-              >
-                <h4 className="text-sm font-medium">
-                  {t("settings.statistics.reminder.title")}
-                </h4>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {t("settings.statistics.reminder.description")}
-                </p>
-                {reminderError ? (
-                  <p role="alert" className="mt-3 text-sm text-destructive">
-                    {t("settings.statistics.reminder.error")}
-                  </p>
-                ) : (
-                  <>
-                    <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
-                      {[
-                        [
-                          t("settings.statistics.reminder.completed"),
-                          t("settings.statistics.reminder.count", {
-                            count: reminders.completed,
-                          }),
-                        ],
-                        [
-                          t("settings.statistics.reminder.confirmed"),
-                          t("settings.statistics.reminder.count", {
-                            count: reminders.confirmed,
-                          }),
-                        ],
-                        [
-                          t("settings.statistics.reminder.skipped"),
-                          t("settings.statistics.reminder.count", {
-                            count: reminders.skipped,
-                          }),
-                        ],
-                        [
-                          t("settings.statistics.reminder.timedOut"),
-                          t("settings.statistics.reminder.count", {
-                            count: reminders.timedOut,
-                          }),
-                        ],
-                        [
-                          t("settings.statistics.reminder.duration"),
-                          t("settings.statistics.reminder.durationValue", {
-                            minutes: Math.floor(reminders.displaySeconds / 60),
-                            seconds: reminders.displaySeconds % 60,
-                          }),
-                        ],
-                      ].map(([label, value]) => (
-                        <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 font-medium">{value}</dd></div>
-                      ))}
-                    </dl>
-                    {reminders.completed === 0 && (
-                      <p className="mt-3 text-xs text-muted-foreground">
-                        {t("settings.statistics.reminder.empty")}
-                      </p>
-                    )}
-                  </>
-                )}
-                <p className="mt-3 text-xs text-muted-foreground">
-                  {t("settings.statistics.reminder.note")}
-                </p>
-              </section>
-              <p className="mt-2 text-[11px] text-muted-foreground">
-                {t("settings.statistics.note")}
-              </p>
+              <div className="mt-4 space-y-3">
+                <DrinkTimingCard analysis={patternAnalysis} />
+                <DrinkIntervalCard analysis={patternAnalysis} />
+                <DrinkTypeCard
+                  buckets={patternAnalysis.typeBuckets}
+                  rangeLabel={t("settings.statistics.period", {
+                    days: period,
+                  })}
+                />
+                <ReminderStatsCard
+                  reminders={reminders}
+                  error={reminderError}
+                />
+              </div>
             </>
           )}
         </>

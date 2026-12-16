@@ -11,6 +11,7 @@ use tauri::{Emitter, Manager};
 #[cfg(desktop)]
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use timer::IS_RUNNING;
+#[cfg(desktop)]
 use tokio::time::{sleep, Duration};
 
 use std::sync::Mutex;

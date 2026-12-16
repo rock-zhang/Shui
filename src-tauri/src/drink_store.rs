@@ -229,6 +229,13 @@ fn save_drink_typed(
             );
         }
     }
+    // Apple 健康同步：只写真正新增的那一笔，幂等命中（added=false）直接跳过，
+    // 不会重复写入。必须放在这里而不是 record()——record 只拿到 store，
+    // 没有 AppHandle，写健康数据需要它。
+    #[cfg(mobile)]
+    if receipt.added {
+        crate::mobile::write_health_sample(app, amount, request_id, now);
+    }
     Ok(receipt)
 }
 
@@ -277,7 +284,26 @@ pub(crate) fn remote_today_amount(app: &tauri::AppHandle) -> u64 {
         .unwrap_or(0)
 }
 
-/// 本机账本 + 对端水量：所有「今日进度」展示与达标判定统一走这里。
+/// Apple 健康里「非 Shui 来源」的今日饮水量。
+///
+/// 由 iOS 侧读取 HealthKit 后写在这份缓存里（见 `mobile::ios::health_sync`），
+/// 桌面端与 Android 上没有这个文件，恒为 0。和 `remote_today_amount` 一样带
+/// 日期校验，跨天后旧值自动失效，不会把昨天的量算进今天。
+pub(crate) fn health_today_amount(app: &tauri::AppHandle) -> u64 {
+    let today = Local::now().format("%Y%m%d").to_string();
+    app.store("health_today_store.json")
+        .ok()
+        .and_then(|store| store.get("today"))
+        .and_then(|value| {
+            if value["dateKey"].as_str() != Some(today.as_str()) {
+                return None;
+            }
+            value["remoteAmount"].as_u64()
+        })
+        .unwrap_or(0)
+}
+
+/// 本机账本 + 对端水量 + 健康里读回的水量：所有「今日进度」展示与达标判定统一走这里。
 pub(crate) fn today_amount_with_remote(app: &tauri::AppHandle) -> u64 {
     let local = app
         .store("drink_history_store.json")
@@ -290,7 +316,9 @@ pub(crate) fn today_amount_with_remote(app: &tauri::AppHandle) -> u64 {
                 .unwrap_or(0)
         })
         .unwrap_or(0);
-    local.saturating_add(remote_today_amount(app))
+    local
+        .saturating_add(remote_today_amount(app))
+        .saturating_add(health_today_amount(app))
 }
 
 #[cfg(test)]

@@ -13,6 +13,7 @@ import {
 import { listen } from "@tauri-apps/api/event";
 import { load } from "@tauri-apps/plugin-store";
 import { STORE_NAME } from "@/lib/constants";
+import { refreshNativeWidget } from "@/lib/mobile";
 import {
   detectSystemLocale,
   isLanguagePreference,
@@ -158,7 +159,9 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     touched.current = true;
     setPreferenceState(next);
     writeStoredPreference(next);
-    void persistPreference(next);
+    // 原生界面（iOS 小组件 / 灵动岛）的文案跟随 App 内语言，由 Rust 随快照下发：
+    // 偏好写进 store 之后再叫醒原生取舍一次，否则那块文案会停在旧语言上。
+    void persistPreference(next).then(refreshNativeWidget);
   }, []);
 
   const t = useCallback(

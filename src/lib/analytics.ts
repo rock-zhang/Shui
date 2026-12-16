@@ -67,7 +67,8 @@ export function setAnalyticsProStatus(pro: boolean): void {
 }
 
 function withBuildContext(params: AnalyticsParams): AnalyticsParams {
-  return { app_build: APP_BUILD, pro_status: proStatus, ...params };
+  // 构建与权益状态放在展开之后：业务参数不能覆盖这两个关键维度。
+  return { ...params, app_build: APP_BUILD, pro_status: proStatus };
 }
 
 export function track(
@@ -85,14 +86,20 @@ export function track(
 }
 
 /**
- * 会话级去重：同一 key 在一次 App 进程内只上报一次。
+ * 会话级去重：同一 key 在一段时间内只上报一次。
  *
  * 用于挂在 useEffect / 轮询里的「曝光类」事件（同步卡、跨端入口等），
- * 避免组件反复挂载把一次曝光放大成十几次。用 sessionStorage 而不是
- * localStorage：只要求本次会话内不重复，重启后重新计数才是真实曝光。
+ * 避免组件反复挂载把一次曝光放大成十几次。
+ *
+ * 用 localStorage 而不是 sessionStorage：桌面端主窗口、小组件、全屏提醒
+ * 是不同的 WebView，sessionStorage 各存一份，同一个曝光会被重复计数。
+ * 这里按 30 分钟窗口合并（约等于一次会话），比「每个窗口各报一次」更接近
+ * 真实曝光。
  *
  * 写入失败（隐私模式）时宁可照常上报，也不静默丢数据。
  */
+const ONCE_WINDOW_MS = 30 * 60 * 1000;
+
 export function trackOnce(
   key: string,
   name: AnalyticsEventName,
@@ -104,8 +111,12 @@ export function trackOnce(
   }
   const storageKey = `shui.analytics.once.${key}`;
   try {
-    if (window.sessionStorage.getItem(storageKey)) return;
-    window.sessionStorage.setItem(storageKey, "1");
+    const raw = window.localStorage.getItem(storageKey);
+    if (raw) {
+      const at = Number(raw);
+      if (Number.isFinite(at) && Date.now() - at < ONCE_WINDOW_MS) return;
+    }
+    window.localStorage.setItem(storageKey, String(Date.now()));
   } catch {
     // 忽略：下面照常上报。
   }
@@ -141,13 +152,12 @@ export function screenView(
   previous?: string,
   isSwitch = false
 ): void {
+  // 不能用 firebase_screen / firebase_screen_class：Measurement Protocol 的
+  // 参数名不允许以 firebase_ / ga_ / google_ / _ 开头，带了会被 GA4 校验器
+  // 判为 NAME_RESERVED，整条请求不写库。屏幕维度只用自定义参数 screen_name。
   const params: AnalyticsParams = {
     screen_name: screen,
     is_switch: isSwitch,
-    // GA4 的「页面/屏幕」报告只认这两个保留参数；只发 screen_name 的话
-    // 事件能落库，但标准屏幕报告一直是空的，只能在探索里手查。
-    firebase_screen: screen,
-    firebase_screen_class: "screen",
   };
   if (previous) params.previous_screen = previous;
   track("screen_view", params);
@@ -312,12 +322,40 @@ export async function setAnalyticsEnabled(enabled: boolean): Promise<void> {
   }
 }
 
+/**
+ * 同一类异常每天只上报一次。
+ *
+ * 渲染树里反复抛错会在一个会话内刷出成百上千条同样的事件，首条已经足够
+ * 定位问题；用 message + 栈前缀做指纹，跨窗口共享 localStorage 去重。
+ */
+function errorFingerprint(message: string, stack: string | undefined): string {
+  const raw = `${message}|${(stack ?? "").slice(0, 300)}`;
+  let hash = 5381;
+  for (let i = 0; i < raw.length; i += 1) {
+    hash = ((hash << 5) + hash + raw.charCodeAt(i)) | 0;
+  }
+  return `shui.analytics.error.${Math.abs(hash).toString(36)}`;
+}
+
+function shouldReportError(fingerprint: string): boolean {
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    if (window.localStorage.getItem(fingerprint) === today) return false;
+    window.localStorage.setItem(fingerprint, today);
+    return true;
+  } catch {
+    // 存储不可用时宁可重复上报，也不吞掉异常。
+    return true;
+  }
+}
+
 function reportException(
   message: string,
   stack: string | undefined,
   fatal: boolean
 ): void {
   if (!canTrack()) return;
+  if (!shouldReportError(errorFingerprint(message, stack))) return;
   void invoke("analytics_record_exception", {
     message: fatal ? `[fatal] ${message}` : message,
     stack: (stack ?? "").slice(0, 3500),

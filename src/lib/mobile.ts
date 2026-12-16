@@ -51,6 +51,9 @@ export interface AlertConfig {
   quickAmounts: number[];
 }
 
+/** 提醒文案语气：标准（默认）或打工人（带薪喝水梗，仅简中 / 英文有专属文案池）。 */
+export type ReminderTone = "default" | "office";
+
 export interface GeneralConfig {
   isAutoStart: boolean;
   isCountDown: boolean;
@@ -67,6 +70,8 @@ export interface GeneralConfig {
   quietEnd: string;
   /** iOS：在灵动岛 / 锁屏实时活动里显示下一杯倒计时，可直接记水（16.1+）。 */
   isLiveActivity: boolean;
+  /** 提醒文案语气；只影响通知 / 全屏提醒的措辞，不改变提醒节奏。 */
+  reminderTone: ReminderTone;
 }
 
 /** 快捷杯量的合法范围与编辑步进（今日页长按卡片可自定义）。 */
@@ -117,6 +122,7 @@ export const DEFAULT_GENERAL: GeneralConfig = {
   quietEnd: "07:00",
   // 默认关闭：实时活动会出现在锁屏/灵动岛，必须由用户主动开启。
   isLiveActivity: false,
+  reminderTone: "default",
 };
 
 export const GOLD_OPTIONS = [
@@ -489,6 +495,21 @@ export function onOpenSync(callback: () => void) {
   return () => window.removeEventListener(OPEN_SYNC_EVENT, callback);
 }
 
+/** 今日页点「徽章 3 / 10」跳徽章墙：与同步入口同一套事件，不切 tab 直接盖子页。 */
+export const OPEN_BADGES_EVENT = "shui:open-badges";
+
+export function emitOpenBadges() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(OPEN_BADGES_EVENT));
+  }
+}
+
+export function onOpenBadges(callback: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(OPEN_BADGES_EVENT, callback);
+  return () => window.removeEventListener(OPEN_BADGES_EVENT, callback);
+}
+
 /**
  * 注册远程推送并取回 token（仅手机端有实现）。
  *
@@ -540,6 +561,56 @@ export function isMobilePreview() {
   );
 }
 
+/** Apple 健康（HealthKit）同步状态。Android 与桌面端恒为不可用。 */
+export interface HealthSyncState {
+  available: boolean;
+  authorized: boolean;
+  enabled: boolean;
+}
+
+const HEALTH_UNAVAILABLE: HealthSyncState = {
+  available: false,
+  authorized: false,
+  enabled: false,
+};
+
+/** 查询可用性与授权状态；命令不存在（桌面 / Android）时按不可用处理。 */
+export async function readHealthSyncState(): Promise<HealthSyncState> {
+  try {
+    return await invoke<HealthSyncState>("health_status");
+  } catch {
+    return HEALTH_UNAVAILABLE;
+  }
+}
+
+/** 拉起系统授权面板，返回用户是否完成授权。 */
+export async function requestHealthAuthorization(): Promise<boolean> {
+  const result = await invoke<{ authorized?: boolean }>(
+    "health_request_authorization",
+  );
+  return Boolean(result?.authorized);
+}
+
+export async function setHealthSyncEnabled(
+  enabled: boolean,
+): Promise<boolean> {
+  return invoke<boolean>("health_set_enabled", { enabled });
+}
+
+/**
+ * 读回健康里「非本 App 来源」的今日饮水量并写进缓存，返回合并后的今日总量。
+ * 失败返回 null，调用方保持原值即可。
+ */
+export async function syncHealthToday(): Promise<number | null> {
+  try {
+    const result = await invoke<{ total?: number }>("health_sync");
+    return typeof result?.total === "number" ? result.total : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Desktop-only UI preview; never writes to the local store. */
 export function isDemoPreview() {
   if (typeof window === "undefined") return false;
   return new URLSearchParams(window.location.search).get("demo") === "1";

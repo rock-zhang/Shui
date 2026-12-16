@@ -199,6 +199,42 @@ pub(crate) fn record_pending_drink(app: &tauri::AppHandle, item: &PendingDrink) 
         .unwrap_or(false)
 }
 
+/// 记水成功后把这一笔同步到 Apple 健康。
+///
+/// 只在 iOS 且用户开启「同步到 Apple 健康」时调用。健康同步是附加能力，
+/// 失败不影响主记账链路：Swift 侧写失败只打日志，不回调错误。
+pub(crate) fn write_health_sample(
+    app: &tauri::AppHandle,
+    amount: u64,
+    request_id: &str,
+    at: DateTime<Local>,
+) {
+    #[cfg(target_os = "ios")]
+    {
+        let enabled = app
+            .store("config_store.json")
+            .ok()
+            .and_then(|store| store.get("health"))
+            .and_then(|value| value["enabled"].as_bool())
+            .unwrap_or(false);
+        if enabled && amount > 0 {
+            native_detached(
+                app,
+                "healthWrite",
+                json!({
+                    "amount": amount,
+                    "at": at.timestamp_millis() as f64,
+                    "requestId": request_id,
+                }),
+            );
+        }
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = (app, amount, request_id, at);
+    }
+}
+
 /// 今日页「预计下一杯」的统一形状，两端 command 都返回它。
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -381,8 +417,9 @@ fn next_slots_inner(app: &tauri::AppHandle, limit: usize, respect_suppression: b
         .unwrap_or(now);
     let today = now.date_naive();
 
-    // gap==1 是测试档：完全绕过工作日/时段/勿扰，只排「一分钟后」这一条，
+    // gap==1 是测试档：绕过工作日/时段/勿扰，只排「一分钟后」这一条，
     // 让用户随时能验证通知链路，其余时刻交给前台计时线程。
+    // 达标不绕过：今日已完成就该安静，要再验证链路先撤销几杯水。
     let test_mode = plan.gap_ms == 60_000;
 
     let mut slots: Vec<i64> = Vec::new();
@@ -401,7 +438,7 @@ fn next_slots_inner(app: &tauri::AppHandle, limit: usize, respect_suppression: b
             .unwrap_or(false);
         // 今日已达标：今天不再提醒，明天的排期照常（goal 每天重新计）。
         let goal_blocked = plan.goal_reached && cursor.date_naive() == today;
-        let allowed = test_mode
+        let allowed = (test_mode && !goal_blocked)
             || (plan.weekdays.contains(&weekday) && in_work && !in_quiet && !goal_blocked);
 
         if allowed {
@@ -457,6 +494,20 @@ pub(crate) fn next_slot_at(app: &tauri::AppHandle) -> i64 {
 pub fn get_reminder_slots(app: tauri::AppHandle, limit: Option<usize>) -> Result<Vec<i64>, String> {
     let limit = limit.unwrap_or(32).clamp(1, 48);
     Ok(upcoming_slots(&app, limit))
+}
+
+/// 进程冷启动标记：App 进程内第一次被问到时返回 true。
+///
+/// 手机端 WebView 在部分场景（从系统设置改权限返回、Activity 重建）会整页重载，
+/// React 树整体重挂载，前端据此恢复上次停留的 tab。但用户真正杀掉 App 再打开时
+/// 期望回到今日页——两者在 JS 侧长得一模一样，只有 Rust 的进程状态能区分：
+/// 进程起来后第一次询问必定是冷启动，之后的询问都是重载。
+static COLD_START_PENDING: AtomicBool = AtomicBool::new(true);
+
+/// 消费冷启动标记，读一次即翻转。
+#[tauri::command]
+pub fn consume_cold_start() -> bool {
+    COLD_START_PENDING.swap(false, Ordering::SeqCst)
 }
 
 /// 切换「服务端唯一发信」。开启后立刻撤掉系统里已排的本地提醒；

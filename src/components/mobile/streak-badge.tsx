@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Award, Flame } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import {
@@ -32,7 +38,7 @@ const BANNER_MS = 2600;
  * 里程碑由这里统一处理（读取 → 横幅 → 写回 ack），桌面端另有自己的提示，
  * 两端不会同时挂载。
  */
-export function StreakBadge() {
+export function StreakBadge({ fallback }: { fallback?: ReactNode } = {}) {
   const { t } = useI18n();
   const [streak, setStreak] = useState<StreakInfo | null>(null);
   const [open, setOpen] = useState(false);
@@ -101,7 +107,16 @@ export function StreakBadge() {
       </div>
     ) : null;
 
-  if (!badgeVisible) return <>{bannerNode}</>;
+  // 还没有连续天数时（新用户第一天）用调用方给的占位（今日页传日期），
+  // 页头右侧不留空，也不会把日期挤到暖橙胶囊旁边。
+  if (!badgeVisible) {
+    return (
+      <>
+        {bannerNode}
+        {fallback}
+      </>
+    );
+  }
 
   const current = streak.current;
   const nextMilestone = MILESTONES.find((days) => days > current) ?? null;
@@ -117,7 +132,7 @@ export function StreakBadge() {
         type="button"
         aria-label={t("streak.pill", { days: current })}
         onClick={() => setOpen(true)}
-        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border/70 bg-card px-2.5 py-1 text-xs font-medium shadow-sm transition-transform active:scale-95"
+        className="c-streak shrink-0 transition-transform active:scale-95"
       >
         <Flame className="h-3.5 w-3.5 text-orange-500" aria-hidden="true" />
         <span className="tabular-nums">
