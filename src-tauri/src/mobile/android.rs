@@ -22,6 +22,9 @@ use super::{last_reminder_at, mark_reminder, native, NextReminderState, Notifica
 
 /// 把 config_store 里原始配置透传给 Kotlin，由原生侧自己判断工作日/时段/勿扰。
 fn schedule_payload(app: &tauri::AppHandle) -> Value {
+    // 通知栏刚点的「暂停提醒」优先落到 store：这次下发给 Kotlin 的 payload
+    // 就会带上暂停字段，原生侧随 storeConfig/scheduleNext 一起撤掉闹钟。
+    super::apply_pending_pause(app);
     let Ok(store) = app.store("config_store.json") else {
         return json!({ "alert": {}, "general": {}, "anchorMs": 0 });
     };
@@ -114,6 +117,10 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     crate::localization::init(app);
     crate::localization::watch_store_changes(app);
 
+    // 通知栏点过「暂停提醒」但进程当时没跑起来：先把标记落进 store，
+    // 后面的 load_from_store / sync_schedule 才能按暂停配置撤掉闹钟。
+    super::apply_pending_pause(app);
+
     // 前台计时：以共享账本为唯一时间锚点。WebView 活着时给出全屏提醒；
     // 退后台由 Kotlin 闹钟兜底，两者写同一份账本，互不重复。
     let timer_handle = app.clone();
@@ -189,6 +196,15 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                             continue;
                         }
                         _ => {
+                            // 服务端唯一发信：后台这一杯由 FCM 推送负责。本地判到
+                            // 「不是前台可弹全屏」后就把账本推进到这一杯，否则
+                            // 用户稍后切回前台时这里会立刻补弹一次全屏，与推送
+                            // 已经投出的通知重复。同时避免每 5 秒反复问原生。
+                            if super::is_remote_push_only() {
+                                mark_reminder(&timer_handle);
+                                sync_schedule(&timer_handle);
+                                continue;
+                            }
                             // "defer"（含 native 失败）：Rust 完全放手——不写账本、
                             // 不 emit。账本留给 AlarmManager，由它独占后台通知这一路。
                             // 拉长空转间隔，避免每秒重复问一次原生。
@@ -207,6 +223,11 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .name("pending-drinks".into())
         .spawn(move || loop {
             drain_pending_drinks(&drain_handle);
+            if super::apply_pending_pause(&drain_handle) {
+                // 原生侧已立刻静音；这里补上统一配置后的排期与小组件刷新。
+                sync_schedule(&drain_handle);
+                update_widget(&drain_handle);
+            }
             std::thread::sleep(Duration::from_secs(2));
         })?;
 
@@ -226,6 +247,30 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 struct ReminderDelivery {
     #[serde(default)]
     mode: String,
+}
+
+/// 取走 Kotlin 通知按钮落下的「暂停提醒」标记。
+///
+/// 与 pending_drinks 同样先改名再读：Kotlin 用 tmp+rename 覆盖写入，改名
+/// 互斥后不会出现「刚读到的标记被新一次点击覆盖/删掉」。读失败也删除临时
+/// 文件，避免坏文件卡住后续所有暂停。
+pub(super) fn take_pending_pause(app: &tauri::AppHandle) -> Option<i64> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = LOCK.lock().ok()?;
+    let dir = app.path().app_data_dir().ok()?;
+    let path = dir.join("pending_pause.json");
+    if !path.exists() {
+        return None;
+    }
+    let processing = dir.join("pending_pause.processing.json");
+    if std::fs::rename(&path, &processing).is_err() {
+        return None;
+    }
+    let raw = std::fs::read_to_string(&processing).ok();
+    let _ = std::fs::remove_file(&processing);
+    let value: Value = serde_json::from_str(&raw?).ok()?;
+    let until = value.get("pausedUntil").and_then(Value::as_i64)?;
+    (until > 0).then_some(until)
 }
 
 fn drain_pending_drinks(app: &tauri::AppHandle) {
@@ -355,20 +400,30 @@ pub fn sync_reminder_config(app: tauri::AppHandle) -> Result<(), String> {
 /// 前端不再按「当前时间 + gap」现算，因此重渲染不会让文案跳动。
 #[tauri::command]
 pub fn get_next_reminder(app: tauri::AppHandle) -> Result<NextReminderState, String> {
+    // presence 上报会先问这里：先消费通知栏暂停标记，避免把已暂停报成可用。
+    super::apply_pending_pause(&app);
     // 服务端唯一发信时，原生那边已经被要求撤掉闹钟（remoteSuppressed），
     // 再问它只会得到 0；下一次时刻改由 Rust 按同一份账本与配置算出来，
     // 这样今日页、presence 上报与上报给服务端的节奏是同一个数。
+    // 暂停只看用户配置（isPaused / pausedUntil，与前端 isPauseActive 同口径）。
+    // 不能用 IS_RUNNING：前台全屏计时到点时会先把它置 false，那个瞬间
+    // 上报成 manual_pause 会让对端以为这台手机不可用而抢走提醒；反过来
+    // 用户真正暂停时它也可能还是 true，于是对端继续把提醒让给停表的手机。
+    let settings = AppSettings::load_from_store::<tauri::Wry>(&app);
     if super::is_remote_push_only() {
         return Ok(NextReminderState {
             next_at: super::next_slots(&app, 1).first().copied().unwrap_or(0),
-            paused: !IS_RUNNING.load(Ordering::SeqCst),
+            paused: settings.is_paused,
+            paused_until: settings.paused_until,
             suppressed: crate::timer::is_sync_suppressed(),
             remote_at: crate::timer::remote_reminder_at(),
         });
     }
     let mut state = native::<NextReminderState>(&app, "nextReminder", json!({}))?;
-    // 同步抑制与远端时间只存在于 Rust 侧（Kotlin 的排期只看自己的配置），
-    // 在这里补上，前端就能用同一次调用决定展示哪种文案。
+    // 暂停状态与恢复时刻、同步抑制、远端时间都以 Rust 侧唯一事实源为准：
+    // Kotlin 只返回自己的排期，拼上这些前端才能在同一轮调用决定文案并上报 presence。
+    state.paused = settings.is_paused;
+    state.paused_until = settings.paused_until;
     state.suppressed = crate::timer::is_sync_suppressed();
     state.remote_at = crate::timer::remote_reminder_at();
     Ok(state)
@@ -449,6 +504,14 @@ pub fn analytics_is_enabled(app: tauri::AppHandle) -> Result<bool, String> {
 #[tauri::command]
 pub fn analytics_set_enabled(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
     native::<Value>(&app, "setAnalyticsEnabled", json!({ "enabled": enabled })).map(|_| ())
+}
+
+#[tauri::command]
+pub fn analytics_set_user_id(
+    app: tauri::AppHandle,
+    user_id: Option<String>,
+) -> Result<(), String> {
+    native::<Value>(&app, "setAnalyticsUserId", json!({ "userId": user_id })).map(|_| ())
 }
 
 #[tauri::command]

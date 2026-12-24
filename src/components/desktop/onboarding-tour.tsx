@@ -6,7 +6,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { clampBubbleLeft, computeBubbleLayout } from "@/lib/onboarding";
-import { track } from "@/lib/analytics";
+import { track, trackOnboardingShown } from "@/lib/analytics";
 import {
   DESKTOP_ONBOARDING_STEPS,
   markDesktopOnboardingSeen,
@@ -153,6 +153,7 @@ export function DesktopOnboardingTour({
     (outcome: "completed" | "dismissed") => {
       markDesktopOnboardingSeen();
       if (outcome === "completed") {
+        trackOnboardingShown("desktop_first_launch");
         track("onboarding_completed", {
           steps_total: DESKTOP_ONBOARDING_STEPS.length,
           duration_ms: Math.max(0, Date.now() - shownAt.current),
@@ -173,14 +174,12 @@ export function DesktopOnboardingTour({
   useEffect(() => {
     if (!open) return;
     shownAt.current = Date.now();
-    track("onboarding_shown", {
-      trigger: "desktop_first_launch",
-      entry_source: "startup",
-    });
+    trackOnboardingShown("desktop_first_launch");
   }, [open]);
 
   useEffect(() => {
     if (!open) return;
+    trackOnboardingShown("desktop_first_launch");
     track("onboarding_step_view", {
       step: index,
       step_index: index,

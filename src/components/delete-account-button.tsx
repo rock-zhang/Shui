@@ -18,6 +18,7 @@
  */
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Dialog,
   DialogContent,
@@ -153,9 +154,14 @@ export function DeleteAccountButton({
               disabled={disabled}
               onClick={() => void confirm()}
             >
-              {submitting
-                ? t("settings.data.cloud.working")
-                : t("account.delete.confirm")}
+              {submitting ? (
+                <>
+                  <Spinner />
+                  {t("settings.data.cloud.working")}
+                </>
+              ) : (
+                t("account.delete.confirm")
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>

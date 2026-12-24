@@ -167,6 +167,9 @@ pub fn hide_reminder(app_handle: &tauri::AppHandle) {
                 panel.order_out(None);
             }
         }
+        // 窗口隐藏兜底：即使会话收尾异常，所有提醒面板都已收起，也不该继续
+        // 占用系统级 Esc（Carbon RegisterEventHotKey 会吞掉其他应用的按键）。
+        crate::commands::unregister_escape_shortcut(app);
     });
 }
 
@@ -175,6 +178,11 @@ pub fn hide_reminder_single(app_handle: &tauri::AppHandle, label: &str) {
     on_main_thread(app_handle, move |app| {
         if let Ok(panel) = app.get_webview_panel(&label) {
             panel.order_out(None);
+        }
+        // 单屏隐藏时若已经没有活跃会话，顺手释放可能残留的全局 Esc；
+        // 会话仍活跃（其他屏还在提醒）则不动，否则会打断 Esc 关闭提醒。
+        if !crate::reminder_session::is_active() {
+            crate::commands::unregister_escape_shortcut(app);
         }
     });
 }

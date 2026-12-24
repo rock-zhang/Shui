@@ -36,15 +36,26 @@ import { UpdateDot } from "@/components/ui/update-dot";
  * 同样需要一个地方查看权益状态、重新检查、换账号——把它藏掉之后，用户
  * 只能从「数据与备份」页里那条状态行绕进去，等于没有导航。
  */
-const proEntries: Array<{ titleKey: MessageKey; url: string; icon: typeof Settings }> = [
+const proEntries: Array<{
+  titleKey: MessageKey;
+  url: string;
+  icon: typeof Settings;
+  entry?: string;
+}> = [
   {
     titleKey: "settings.nav.pro",
     url: "/setting/pro/",
     icon: Sparkles,
+    entry: "sidebar_nav",
   },
 ];
 
-const items: Array<{ titleKey: MessageKey; url: string; icon: typeof Settings }> = [
+const items: Array<{
+  titleKey: MessageKey;
+  url: string;
+  icon: typeof Settings;
+  entry?: string;
+}> = [
   {
     titleKey: "settings.nav.general",
     url: "/setting/",
@@ -123,7 +134,7 @@ export function AppSidebar() {
                       {/* macOS WKWebView 长按链接会进入拖拽，能把 tauri:// 内部地址
                           拖出去（Finder 里落成 .webloc）。菜单项只做导航，禁止拖拽。 */}
                       <Link
-                        href={item.url}
+                        href={item.entry ? `${item.url}?from=${item.entry}` : item.url}
                         className="relative [-webkit-user-drag:none]"
                         draggable={false}
                         onDragStart={(event) => event.preventDefault()}

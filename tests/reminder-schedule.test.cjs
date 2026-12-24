@@ -141,3 +141,35 @@ test('overdue native next time is reported as imminent', () => {
   const at = new Date(2026, 10, 16, 9, 30).getTime();
   assert.deepEqual(describeNextAt(at, now), { kind: 'imminent' });
 });
+
+test('quietResumeAt: inside a cross-midnight quiet window the resume point is tomorrow', () => {
+  const { quietResumeAt } = api;
+  const night = new Date(2026, 10, 15, 23, 30);
+  const resume = quietResumeAt(base({ quietEnabled: true }), night);
+  assert.ok(resume);
+  assert.equal(resume.getDate(), 16);
+  assert.equal(`${resume.getHours()}:${String(resume.getMinutes()).padStart(2, '0')}`, '7:00');
+});
+
+test('quietResumeAt: early-morning segment of a cross-midnight window resumes today', () => {
+  const { quietResumeAt } = api;
+  const dawn = new Date(2026, 10, 15, 3, 0);
+  const resume = quietResumeAt(base({ quietEnabled: true }), dawn);
+  assert.ok(resume);
+  assert.equal(resume.getDate(), 15);
+  assert.equal(resume.getHours(), 7);
+});
+
+test('quietResumeAt: same-day window resumes today and disabled quiet returns null', () => {
+  const { quietResumeAt } = api;
+  const nap = new Date(2026, 10, 15, 12, 30);
+  const resume = quietResumeAt(
+    base({ quietEnabled: true, quietStart: '12:00', quietEnd: '14:00' }),
+    nap
+  );
+  assert.ok(resume);
+  assert.equal(resume.getHours(), 14);
+  assert.equal(quietResumeAt(base({ quietEnabled: false }), nap), null);
+  // 勿扰之外的时刻不返回恢复点，避免托盘 / 小组件常驻错误状态。
+  assert.equal(quietResumeAt(base({ quietEnabled: true }), new Date(2026, 10, 15, 15, 0)), null);
+});

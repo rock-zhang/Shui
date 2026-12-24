@@ -88,6 +88,11 @@ export async function requestAppleIdToken(): Promise<AppleCredential> {
     if (message.includes("apple_cancelled")) {
       throw new Error("apple_cancelled");
     }
+    // 保留原生侧 / 桥接层给的错误码（如 apple_failed:1000，ASAuthorizationError
+    // 1000=unknown）。之前统一压成 apple_failed 会丢掉唯一能定位的线索。
+    if (message.startsWith("apple_failed")) {
+      throw new Error(message);
+    }
     throw new Error("apple_failed");
   }
 }

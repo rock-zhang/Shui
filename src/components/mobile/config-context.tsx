@@ -84,7 +84,24 @@ function formatSetting(value: unknown): string {
   return String(value).slice(0, 100);
 }
 
-/** 逐字段上报变化，避免把整份配置当字符串塞进同一个参数。 */
+type SettingChange = {
+  key: string;
+  from: string;
+  to: string;
+  reschedule: boolean;
+};
+
+/**
+ * 逐字段合并上报变化。
+ *
+ * 目标步进器长按每 110ms 调一次 patchAlert，同字段在 800ms 内只保留
+ * 「最初 from → 最终 to」一条事件，避免一次调目标灌出几十条 setting_changed
+ * （线上 iOS 曾出现人均 30 次）。合并后顺带产出 goal_changed /
+ * reminder_gap_changed 两个专用事件，用来关联后续 D7 达标率。
+ */
+const pendingSettingChanges = new Map<string, SettingChange>();
+let settingChangeTimer: ReturnType<typeof setTimeout> | null = null;
+
 function trackSettingChanges(
   prev: object,
   next: object,
@@ -95,13 +112,30 @@ function trackSettingChanges(
     const before = (prev as Record<string, unknown>)[field];
     const after = (next as Record<string, unknown>)[field];
     if (JSON.stringify(before) === JSON.stringify(after)) continue;
-    track("setting_changed", {
+    const existing = pendingSettingChanges.get(key);
+    pendingSettingChanges.set(key, {
       key,
-      from: formatSetting(before),
+      from: existing ? existing.from : formatSetting(before),
       to: formatSetting(after),
-      reschedule,
+      reschedule: reschedule || Boolean(existing?.reschedule),
     });
   }
+  if (pendingSettingChanges.size === 0) return;
+  if (settingChangeTimer) clearTimeout(settingChangeTimer);
+  settingChangeTimer = setTimeout(() => {
+    settingChangeTimer = null;
+    for (const change of pendingSettingChanges.values()) {
+      // 800ms 内改了又改回原值：对外没有可观察变化，不必上报。
+      if (change.from === change.to) continue;
+      track("setting_changed", change);
+      if (change.key === "goal_ml") {
+        track("goal_changed", { from: change.from, to: change.to, source: "mobile_settings" });
+      } else if (change.key === "gap") {
+        track("reminder_gap_changed", { from: change.from, to: change.to, source: "mobile_settings" });
+      }
+    }
+    pendingSettingChanges.clear();
+  }, 800);
 }
 
 function scheduleChanged<T extends object>(
@@ -127,6 +161,18 @@ export function MobileConfigProvider({ children }: { children: ReactNode }) {
   // Refs keep rapid successive taps from basing a patch on a stale render.
   const alertRef = useRef(alert);
   const generalRef = useRef(general);
+  // 每次本地补丁递增，用来识别「读盘结果比本地状态旧」的竞态。
+  const patchEpochRef = useRef(0);
+  // 落盘任务队列：连续快速修改（长按步进器）合并成最新快照的一次写入，
+  // 既避免多个异步写盘乱序互相覆盖，也不会每点一下都同步一次原生。
+  const flushRef = useRef({
+    running: false,
+    alert: false,
+    general: false,
+    alertReschedule: false,
+    generalReschedule: false,
+    goalChanged: false,
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -173,11 +219,20 @@ export function MobileConfigProvider({ children }: { children: ReactNode }) {
 
   // 从 store 重读整份配置。同步层写远端值后会调用，否则界面停在挂载时的旧值。
   const reload = useCallback(() => {
+    // 记录读盘开始时的本地补丁序号：读盘期间若用户又改了配置（比如长按
+    // 步进器连发），这次读到的可能是旧快照，直接丢弃，别把数字闪回上一档。
+    const epochAtStart = patchEpochRef.current;
     void Promise.all([
       readConfig<AlertConfig>("alert", DEFAULT_ALERT),
       readConfig<GeneralConfig>("general", DEFAULT_GENERAL),
     ])
       .then(([nextAlert, nextGeneral]) => {
+        if (
+          epochAtStart !== patchEpochRef.current ||
+          flushRef.current.running
+        ) {
+          return;
+        }
         alertRef.current = nextAlert;
         generalRef.current = nextGeneral;
         setAlert(nextAlert);
@@ -209,33 +264,58 @@ export function MobileConfigProvider({ children }: { children: ReactNode }) {
     return unsubscribe;
   }, [t, reload]);
 
-  const persist = useCallback(
-    async (
-      key: "alert" | "general",
-      value: AlertConfig | GeneralConfig,
-      reschedule: boolean
-    ) => {
-      try {
-        await writeConfig(key, value);
-        if (!reschedule) {
-          // 不改变节奏的开关（音效/通知/目标/全屏）也要让 Kotlin 拿到新配置，
-          // 否则原生会继续按旧值决定是否发通知、走哪个渠道、是否已达标。
-          await syncReminderConfig();
-        } else {
-          await rescheduleReminders();
-          // 通知今日页：原生已按新配置重排，重新读取下次提醒时间。
-          setScheduleRevision((revision) => revision + 1);
+  /**
+   * 落盘工作循环：把排队期间的多次修改合并成「写最新快照一次」。
+   * 写盘、原生同步严格串行，避免多个异步写乱序把旧值盖回 store；
+   * 目标变化的 refresh 广播也合并到这一拍，而不是每点一下都广播一次。
+   */
+  const flush = useCallback(async () => {
+    const state = flushRef.current;
+    if (state.running) return;
+    state.running = true;
+    try {
+      while (state.alert || state.general) {
+        const writeAlert = state.alert;
+        const writeGeneral = state.general;
+        const reschedule =
+          (writeAlert && state.alertReschedule) ||
+          (writeGeneral && state.generalReschedule);
+        const goalChanged = writeAlert && state.goalChanged;
+        state.alert = false;
+        state.general = false;
+        state.alertReschedule = false;
+        state.generalReschedule = false;
+        state.goalChanged = false;
+        try {
+          // 写的是 ref 里的最新值：循环排队期间用户可能又点了好几下。
+          if (writeAlert) await writeConfig("alert", alertRef.current);
+          if (writeGeneral) await writeConfig("general", generalRef.current);
+          if (reschedule) {
+            await rescheduleReminders();
+            // 通知今日页：原生已按新配置重排，重新读取下次提醒时间。
+            setScheduleRevision((revision) => revision + 1);
+          } else {
+            // 不改变节奏的开关（音效/通知/目标/全屏）也要让 Kotlin 拿到新配置，
+            // 否则原生会继续按旧值决定是否发通知、走哪个渠道、是否已达标。
+            await syncReminderConfig();
+          }
+          // 目标量 / 间隔 / 提醒模式变了，user properties 也要跟着更新，
+          // 否则受众分组会一直停在旧值上。
+          syncAnalyticsProperties();
+          if (goalChanged) {
+            // 目标变了要让「今日」页的进度区重新读取：写盘成功后再广播，
+            // 否则监听方可能读到旧值。
+            emitRefresh();
+          }
+        } catch (failure) {
+          console.error("保存提醒配置失败", failure);
+          toast.error(t("mobile.config.saveFailed"));
         }
-        // 目标量 / 间隔 / 提醒模式变了，user properties 也要跟着更新，
-        // 否则受众分组会一直停在旧值上。
-        syncAnalyticsProperties();
-      } catch (failure) {
-        console.error("保存提醒配置失败", failure);
-        toast.error(t("mobile.config.saveFailed"));
       }
-    },
-    [t]
-  );
+    } finally {
+      state.running = false;
+    }
+  }, [t]);
 
   const patchAlert = useCallback(
     (patch: Partial<AlertConfig>) => {
@@ -249,17 +329,15 @@ export function MobileConfigProvider({ children }: { children: ReactNode }) {
         ALERT_SCHEDULE_FIELDS
       );
       trackSettingChanges(alertRef.current, next, ALERT_ANALYTICS_KEYS, reschedule);
+      patchEpochRef.current += 1;
       alertRef.current = next;
       setAlert(next);
-      if (goalChanged) {
-        // 目标变了要让「今日」页的进度区重新读取：写盘成功后再广播，
-        // 否则监听方可能读到旧值。
-        void persist("alert", next, reschedule).then(() => emitRefresh());
-      } else {
-        void persist("alert", next, reschedule);
-      }
+      flushRef.current.alert = true;
+      if (reschedule) flushRef.current.alertReschedule = true;
+      if (goalChanged) flushRef.current.goalChanged = true;
+      void flush();
     },
-    [persist]
+    [flush]
   );
 
   const patchGeneral = useCallback(
@@ -271,11 +349,14 @@ export function MobileConfigProvider({ children }: { children: ReactNode }) {
         GENERAL_SCHEDULE_FIELDS
       );
       trackSettingChanges(generalRef.current, next, GENERAL_ANALYTICS_KEYS, reschedule);
+      patchEpochRef.current += 1;
       generalRef.current = next;
       setGeneral(next);
-      void persist("general", next, reschedule);
+      flushRef.current.general = true;
+      if (reschedule) flushRef.current.generalReschedule = true;
+      void flush();
     },
-    [persist]
+    [flush]
   );
 
   /**

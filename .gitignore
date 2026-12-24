@@ -52,6 +52,11 @@ key.properties
 # 桌面端 Apple 登录的 Services ID 与中转端点（本地构建用，绝不入库）
 /src-tauri/apple-oauth.local.json
 
+# App Store Connect API 密钥配置（本地发版用，绝不入库）
+scripts/.asc-config.json
+scripts/.play-config.json
+play-service-account*.json
+
 # Firebase CLI 本地缓存（部署时自动生成）
 /.firebase/
 

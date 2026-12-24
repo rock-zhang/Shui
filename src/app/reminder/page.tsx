@@ -17,7 +17,7 @@ import { STORE_NAME } from "@/lib/constants";
 import { readTodayCache } from "@/cross-device/cache";
 import { usePlatform } from "@/hooks/use-platform";
 import { normalizeDrinkDay, type DrinkHistoryValue, type DrinkReceipt } from "@/lib/drink-day";
-import { DEFAULT_QUICK_AMOUNTS, normalizeQuickAmounts } from "@/lib/mobile";
+import { DEFAULT_QUICK_AMOUNTS, isDemoPreview, normalizeQuickAmounts } from "@/lib/mobile";
 import { amountBucket, progressBucket, track, trackDrinkRecorded } from "@/lib/analytics";
 import { getStreak } from "@/lib/streak";
 import { GoalCelebration } from "@/components/goal-celebration";
@@ -25,6 +25,9 @@ import { useI18n, type MessageKey } from "@/lib/i18n";
 
 /** 点完杯量后先播完就地反馈（水位上涨 + ✓），再淡出关窗，与安卓端一致。 */
 const FEEDBACK_MS = 350;
+
+/** 首次写入失败后等一小会儿再补一次的间隔；会话还在时多是一次性 IO 抖动。 */
+const SAVE_RETRY_DELAY_MS = 400;
 
 /** 达标整屏庆祝要展示的三层信息：总量、连续天数、明天是第几天。 */
 type GoalCelebrationState = {
@@ -101,6 +104,8 @@ export default function ReminderPage() {
   const { t } = useI18n();
   const [reminderTextKey, setReminderTextKey] = useState<MessageKey | null>(null);
   const shownLogged = useRef(false);
+  /** 连按 Esc 时只上报一次 skipped，避免同一次关闭重复埋点。 */
+  const lastEscAt = useRef(0);
   const [water, setWater] = useState({
     gold: 0,
     drink: 0,
@@ -111,9 +116,15 @@ export default function ReminderPage() {
     ...DEFAULT_QUICK_AMOUNTS,
   ]);
   const [monitorName, setMonitorName] = useState("");
-  const { isLinux } = usePlatform();
+  const { isLinux, isWindows } = usePlatform();
+  // Linux / Windows 的提醒窗口可聚焦，Esc 走窗口内 keydown，不占系统级热键。
+  const usesLocalEscape = isLinux || isWindows;
   const saving = useRef(false);
-  const [saveError, setSaveError] = useState<MessageKey | null>(null);
+  const [saveError, setSaveError] = useState<{
+    key: MessageKey;
+    /** 原生侧返回的具体错误，附在提示下方，便于定位到底是哪一步失败。 */
+    detail?: string;
+  } | null>(null);
   // 已记录的杯量：驱动被点按钮的「水位上涨 + ✓」就地反馈（与安卓端同一套动效）。
   const [drinkFeedback, setDrinkFeedback] = useState<{
     index: number;
@@ -140,7 +151,11 @@ export default function ReminderPage() {
 
   useEffect(() => {
     const countdownListener = listen("countdown", (event) => {
-      setCountdown(event.payload as number);
+      const next = event.payload as number;
+      // 新会话的倒计时从 30 重新开始：上一轮残留的保存失败提示要一起收掉，
+      // 不能等 reminder-session-closed，否则上一轮的报错会挂在新一轮提醒上。
+      if (next >= 30) setSaveError(null);
+      setCountdown(next);
     });
     // 复用窗口：会话结束后重置，下一次 show() 才能重新上报曝光。
     // 提醒窗口是预创建/复用的，会话结束时不清掉就地反馈等临时状态，
@@ -165,25 +180,33 @@ export default function ReminderPage() {
   }, []);
 
   useEffect(() => {
-    // 添加键盘事件监听作为 Linux 下的备选方案
+    // Linux / Windows 不注册系统级全局 Esc（XGrabKey / RegisterHotKey）：
+    // 它会吞掉其他应用的按键且偶发漏注销。改由提醒窗口自身聚焦后的 keydown
+    // 处理；窗口隐藏后收不到按键，不会干扰其他应用。
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        console.log("Esc key detected via keyboard event");
-        hideWindowAction("skipped");
-      }
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      const now = Date.now();
+      if (now - lastEscAt.current < 500) return;
+      lastEscAt.current = now;
+      void getCurrentWindow()
+        .isVisible()
+        .then((visible) => {
+          if (visible) hideWindowAction("skipped");
+        })
+        .catch(() => {});
     };
 
-    // 在 Linux 系统上添加键盘事件监听
-    if (isLinux) {
+    if (usesLocalEscape) {
       document.addEventListener("keydown", handleKeyDown);
     }
 
     return () => {
-      if (isLinux) {
+      if (usesLocalEscape) {
         document.removeEventListener("keydown", handleKeyDown);
       }
     };
-  }, [isLinux]);
+  }, [usesLocalEscape]);
 
   useEffect(() => {
     if (!monitorName) return;
@@ -200,6 +223,13 @@ export default function ReminderPage() {
 
   useEffect(() => {
     const storeUpdate = async () => {
+      // 桌面预览 / 商店截图没有 store：给一套与移动端 demo 快照一致的假数据，
+      // 否则进度条与杯量永远是 0。走 preview 通道，不写真实 store。
+      if (isDemoPreview()) {
+        setQuickAmounts(normalizeQuickAmounts(undefined));
+        setWater({ gold: 1500, drink: 1200 });
+        return;
+      }
       const config_store = await load(STORE_NAME.config, { autoSave: false });
       const drinkHistory = await load(STORE_NAME.drink_history, {
         autoSave: false,
@@ -266,18 +296,62 @@ export default function ReminderPage() {
     if (session) hideWindowAction("confirmed", session).catch(console.error);
   }
 
+  /**
+   * 写入这一杯；会话仍然有效时对瞬时失败自动补一次。
+   *
+   * requestId 由会话 id 决定，重试是幂等的：即便第一次其实已经落盘，
+   * 第二次也只会拿到 added=false 的回执，不会多算一杯。
+   */
+  async function recordDrink(session: string, ml: number): Promise<DrinkReceipt> {
+    try {
+      return await invoke<DrinkReceipt>("record_reminder_drink", { amount: ml, session });
+    } catch (error) {
+      // 会话已结束 / 已被新一轮提醒替换时不再重试，重试也会被同一道校验拦下。
+      const current = await invoke<string | null>("get_reminder_session").catch(() => null);
+      if (current !== session) throw error;
+      await new Promise((resolve) => window.setTimeout(resolve, SAVE_RETRY_DELAY_MS));
+      return await invoke<DrinkReceipt>("record_reminder_drink", { amount: ml, session });
+    }
+  }
+
+  /**
+   * 失败收尾：会话已经没了（或已被新一轮替换）说明这一轮提醒结束了，
+   * 提示用户去饮水记录页补记；会话还在则说明是真的没写进去，
+   * 把原生错误原样带出来，不再用一句兜底文案盖掉原因。
+   */
+  async function reportSaveFailure(session: string | null, error: unknown) {
+    const current = await invoke<string | null>("get_reminder_session").catch(() => null);
+    if (!current || current !== session) {
+      setSaveError({ key: "desktop.reminder.sessionEnded" });
+      // 会话已经结束时倒计时与 Esc 可能都已失效，主动收掉窗口，
+      // 避免留下一个点「跳过」也关不掉的全屏僵尸窗口。
+      // 若窗口已经属于新一轮会话，则保留它。
+      if (current) return;
+      const visible = await getCurrentWindow()
+        .isVisible()
+        .catch(() => false);
+      if (visible) hideWindowAction("skipped");
+      return;
+    }
+    setSaveError({
+      key: "desktop.reminder.saveFailed",
+      detail: error instanceof Error ? error.message : String(error ?? ""),
+    });
+  }
+
   const handleWaterSelection = async (ml: number, index: number) => {
     if (saving.current) return;
     saving.current = true;
     setSaveError(null);
     track("fullscreen_drink_click", { amount_bucket: amountBucket(ml), source: "fullscreen" });
+    let session: string | null = null;
     try {
       // Refresh on click: a reused window can still hold the previous session
       // before the first countdown event of its next presentation arrives.
-      const session = await invoke<string | null>("get_reminder_session");
-      if (!session) throw new Error(t("mobile.fullscreen.sessionEnded"));
+      session = await invoke<string | null>("get_reminder_session");
+      if (!session) throw new Error(t("desktop.reminder.sessionEnded"));
       const wasReached = water.gold > 0 && water.drink >= water.gold;
-      const updated = await invoke<DrinkReceipt>("record_reminder_drink", { amount: ml, session });
+      const updated = await recordDrink(session, ml);
       // receipt 只含本机水量，必须补回对端缓存，否则进度条会瞬间倒退。
       const remote = await readTodayCache(todayDate);
       setWater({ gold: updated.goal, drink: updated.total + remote });
@@ -303,25 +377,14 @@ export default function ReminderPage() {
       await new Promise((resolve) => window.setTimeout(resolve, FEEDBACK_MS));
       setIsClosing(true);
       window.setTimeout(() => {
-        hideWindowAction("confirmed", session).catch(console.error);
+        hideWindowAction("confirmed", session ?? undefined).catch(console.error);
         setIsClosing(false);
         saving.current = false;
       }, isLinux ? 100 : 300);
     } catch (error) {
       console.error("保存饮水记录失败:", error);
-      setSaveError("desktop.reminder.saveFailed");
+      await reportSaveFailure(session, error);
       saving.current = false;
-      // 会话已经结束时倒计时与 Esc 可能都已失效，主动收掉窗口，
-      // 避免留下一个点「跳过」也关不掉的全屏僵尸窗口。
-      invoke<string | null>("get_reminder_session")
-        .then(async (session) => {
-          if (session) return;
-          const visible = await getCurrentWindow()
-            .isVisible()
-            .catch(() => false);
-          if (visible) hideWindowAction("skipped");
-        })
-        .catch(() => {});
     }
   };
 
@@ -401,7 +464,14 @@ export default function ReminderPage() {
         </div>
 
         <div className="mt-6 text-center">
-          {saveError && <p role="alert" className="mb-2 text-red-600">{t(saveError)}</p>}
+          {saveError && (
+            <div role="alert" className="mb-2">
+              <p className="text-red-600">{t(saveError.key)}</p>
+              {saveError.detail && (
+                <p className="mt-1 break-words text-xs text-red-500/80">{saveError.detail}</p>
+              )}
+            </div>
+          )}
           <button
             onClick={() => hideWindowAction("skipped")}
             tabIndex={-1}

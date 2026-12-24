@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::Runtime;
+use tauri::{Emitter, Runtime};
 use tauri_plugin_store::StoreExt;
 
 use crate::core::store::settings::AppSettings;
@@ -140,18 +140,74 @@ pub(crate) fn last_reminder_at(app: &tauri::AppHandle) -> i64 {
         .unwrap_or(0)
 }
 
-pub(crate) fn mark_reminder(app: &tauri::AppHandle) {
-    let Some(path) = ledger_path(app) else { return };
-    let Some(parent) = path.parent() else { return };
+/// 把账本锚点写成指定值（毫秒）。
+///
+/// 写临时文件再原子替换，避免与原生侧并发写时读到半截数字。
+pub(crate) fn write_ledger(app: &tauri::AppHandle, value: i64) -> bool {
+    let Some(path) = ledger_path(app) else {
+        return false;
+    };
+    let Some(parent) = path.parent() else {
+        return false;
+    };
     if std::fs::create_dir_all(parent).is_err() {
-        return;
+        return false;
     }
-    // 写临时文件再原子替换，避免与原生侧并发写时读到半截数字。
     let tmp = path.with_extension("tmp");
-    let now = Local::now().timestamp_millis();
-    if std::fs::write(&tmp, now.to_string()).is_ok() {
-        let _ = std::fs::rename(&tmp, &path);
+    if std::fs::write(&tmp, value.to_string()).is_ok() {
+        return std::fs::rename(&tmp, &path).is_ok();
     }
+    false
+}
+
+pub(crate) fn mark_reminder(app: &tauri::AppHandle) {
+    let now = Local::now().timestamp_millis();
+    write_ledger(app, now);
+}
+
+/// 当前提醒间隔（毫秒）。交接继承锚点时要按它把「下一杯」换算成账本值。
+pub(crate) fn plan_gap_ms(app: &tauri::AppHandle) -> i64 {
+    load_plan_with_suppression(app, true).gap_ms
+}
+
+/// 交接时继承上一任承诺的提醒时刻（毫秒，0 表示不继承）。
+///
+/// 两端的「下次提醒」本来就是各自算的：桌面用进程内的计时器，手机用
+/// `last_reminder_at.txt` 账本。交接那一刻谁也不通知谁「我这一轮到几点」，
+/// 新主设备从自己的旧账本重算，两端显示的时间就分叉了——电脑说 22:51，
+/// 手机说 22:49，两边都对、但说的不是同一杯。
+#[tauri::command]
+pub fn sync_set_next_at(app: tauri::AppHandle, next_at: i64) -> Result<(), String> {
+    let now = Local::now().timestamp_millis();
+    let gap_ms = plan_gap_ms(&app);
+    let anchor = inherited_ledger_anchor(next_at, now, gap_ms, last_reminder_at(&app));
+    if anchor <= 0 {
+        return Ok(());
+    }
+    if !write_ledger(&app, anchor) {
+        return Err("写入提醒账本失败".to_string());
+    }
+    sync_schedule(&app);
+    Ok(())
+}
+
+/// 交接继承锚点的纯计算：返回要写入账本的值，0 表示不继承。
+///
+/// 账本只能向前挪：倒退会让已经提醒过的那一杯再响一次。目标时刻已经
+/// 过去时不继承——那种交接（对方早就掉线）该重新走一个完整间隔，
+/// 而不是立刻补一次。
+fn inherited_ledger_anchor(next_at: i64, now_ms: i64, gap_ms: i64, current: i64) -> i64 {
+    if next_at <= 0 || gap_ms <= 0 {
+        return 0;
+    }
+    if next_at <= now_ms {
+        return 0;
+    }
+    let anchor = next_at - gap_ms;
+    if anchor <= current {
+        return 0;
+    }
+    anchor
 }
 
 /// 通知 Action 在 WebView 未启动时记下的一杯水。
@@ -243,6 +299,9 @@ pub struct NextReminderState {
     pub next_at: i64,
     /// 「暂停提醒」时原生会撤掉排期，返回 0。
     pub paused: bool,
+    /// 限时暂停的自动恢复时刻（毫秒）；paused 为 true 且此值 >0 时对端同步页可显示剩余时长。
+    #[serde(default)]
+    pub paused_until: i64,
     /// 另一台设备负责提醒（同步抑制）。此时 `next_at` 只是本机排期，不应展示。
     #[serde(default)]
     pub suppressed: bool,
@@ -524,6 +583,45 @@ pub fn set_remote_push_only(app: tauri::AppHandle, enabled: bool) -> Result<(), 
     Ok(())
 }
 
+/// 原生侧交给 Rust 的「通知栏暂停提醒」标记；读一次即消费。
+fn take_pending_pause(app: &tauri::AppHandle) -> Option<i64> {
+    #[cfg(target_os = "android")]
+    {
+        android::take_pending_pause(app)
+    }
+    #[cfg(target_os = "ios")]
+    {
+        ios::take_pending_pause(app)
+    }
+}
+
+/// 把通知栏点的「暂停提醒」写进唯一事实源 config_store。
+///
+/// 原生侧点按钮时 WebView 往往没运行，只能先改自己的配置快照、撤掉当前通知，
+/// 并落下「暂停到何时」的标记。Rust 在启动、定时线程或下一次排期前消费它：
+/// 更新 store（前端读到的暂停状态、AppSettings 的 is_paused、presence 的
+/// manual_pause 都由此而来），广播给前端刷新界面，并通知同步层重报 presence。
+/// 返回 true 表示这次确实消费到了新的暂停请求。
+pub(crate) fn apply_pending_pause(app: &tauri::AppHandle) -> bool {
+    let Some(until) = take_pending_pause(app) else {
+        return false;
+    };
+    let Ok(store) = app.store("config_store.json") else {
+        return false;
+    };
+    let mut general = store
+        .get("general")
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default();
+    general.insert("isPaused".into(), Value::Bool(true));
+    general.insert("pausedUntil".into(), json!(until));
+    store.set("general", Value::Object(general));
+    let _ = store.save();
+    let _ = app.emit("reminder-paused-from-notification", until);
+    crate::timer::notify_sync_state();
+    true
+}
+
 /// 注册远程推送，返回 FCM token。失败表示这台设备收不到服务端推送，
 /// 前端据此继续使用本地排期，绝不因此静默。
 ///
@@ -541,7 +639,9 @@ pub async fn push_register(
             &app,
             "pushRegister",
             json!({
-                "amounts": amounts.iter().map(|amount| *amount as i64).collect::<Vec<i64>>()
+                "amounts": amounts.iter().map(|amount| *amount as i64).collect::<Vec<i64>>(),
+                // 接管通知分类里「暂停提醒」按钮的文案，按 App 当前语言下发。
+                "pauseTitle": crate::localization::t("notification.takeover.pause"),
             }),
         )
         .await
@@ -553,3 +653,28 @@ pub async fn push_register(
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::inherited_ledger_anchor;
+
+    /// 交接时继承上一任的提醒时刻：账本要挪到「下一杯之前一个间隔」，
+    /// 这样本机的下一次提醒正好落在对方承诺的那一刻上。
+    #[test]
+    fn ledger_anchor_lands_on_the_inherited_instant() {
+        let now = 1_800_000_000_000i64;
+        let gap = 20 * 60 * 1000i64;
+        // 上一任承诺 22:51，本机在 22:49 接手 → 账本挪到 22:31。
+        let next_at = now + 2 * 60 * 1000;
+        assert_eq!(inherited_ledger_anchor(next_at, now, gap, 0), next_at - gap);
+        // 账本已经更新（更靠后）时不继承：倒退会让已提醒过的那一杯再响一次。
+        assert_eq!(inherited_ledger_anchor(next_at, now, gap, next_at - gap + 1), 0);
+        assert_eq!(inherited_ledger_anchor(next_at, now, gap, next_at - gap), 0);
+        // 目标时刻已经过去 → 不继承，重新走一个完整间隔。
+        assert_eq!(inherited_ledger_anchor(now - 1000, now, gap, 0), 0);
+        assert_eq!(inherited_ledger_anchor(now, now, gap, 0), 0);
+        // 非法输入。
+        assert_eq!(inherited_ledger_anchor(0, now, gap, 0), 0);
+        assert_eq!(inherited_ledger_anchor(next_at, now, 0, 0), 0);
+    }
+}

@@ -28,6 +28,10 @@ pub mod store_fields {
     pub const ISPAUSED: &str = "isPaused";
     /// 暂停的自动恢复时刻（毫秒时间戳）；0 表示「直到手动恢复」。
     pub const PAUSEDUNTIL: &str = "pausedUntil";
+    /// 勿扰时段开关；开启后时段内不提醒。
+    pub const QUIETENABLED: &str = "quietEnabled";
+    pub const QUIETSTART: &str = "quietStart";
+    pub const QUIETEND: &str = "quietEnd";
 }
 
 /// 全屏提醒铺在哪块屏上。
@@ -99,6 +103,8 @@ pub struct AppSettings {
     pub is_show_countdown: bool,
     /// 「暂停提醒」：前后台都要停，前台 timer 也必须遵守。
     pub is_paused: bool,
+    /// 限时暂停的自动恢复时刻（毫秒时间戳）；0 表示未暂停或暂停到手动恢复。
+    pub paused_until: i64,
     /// 「全屏提醒」：前台 timer 只为全屏页服务，关掉后不该继续跑——
     /// 否则它到期会写提醒账本，把后台通知也一并抑制掉。
     pub is_full_screen: bool,
@@ -119,6 +125,23 @@ fn drink_amount_from_value(value: &serde_json::Value) -> u64 {
         .as_u64()
         .or_else(|| value.get("total").and_then(|total| total.as_u64()))
         .unwrap_or(0)
+}
+
+/// 时间窗口判定：`end <= start` 表示跨夜（如 22:00–07:00），
+/// 与移动端 `mobile::in_window` 的语义保持一致。
+fn in_clock_window(now: NaiveTime, start: NaiveTime, end: NaiveTime) -> bool {
+    if end <= start {
+        now >= start || now <= end
+    } else {
+        now >= start && now <= end
+    }
+}
+
+/// 解析 `"HH:MM"`；非法或缺失时用兜底时刻。
+fn parse_clock(value: Option<&str>, fallback: NaiveTime) -> NaiveTime {
+    value
+        .and_then(|raw| NaiveTime::parse_from_str(raw, "%H:%M").ok())
+        .unwrap_or(fallback)
 }
 
 impl AppSettings {
@@ -191,7 +214,10 @@ impl AppSettings {
                 "isCountDown": true,
                 "isFullScreen": true,
                 "fullScreenScope": ReminderScope::ALL,
-                "whitelistBehavior": WhitelistBehavior::NOTIFY
+                "whitelistBehavior": WhitelistBehavior::NOTIFY,
+                "quietEnabled": false,
+                "quietStart": "22:00",
+                "quietEnd": "07:00"
             }),
         );
         // 保存到文件
@@ -246,13 +272,38 @@ impl AppSettings {
             .unwrap_or(NaiveTime::from_hms_opt(18, 0, 0).unwrap());
 
         let current_time = Local::now().time();
-        let is_in_time_range = if time_end == NaiveTime::from_hms_opt(0, 0, 0).unwrap() {
+        let in_time_range = if time_end == NaiveTime::from_hms_opt(0, 0, 0).unwrap() {
             // 如果结束时间是 00:00，表示次日 0 点
             current_time >= time_start || current_time <= time_end
         } else {
             // 普通情况
             current_time >= time_start && current_time <= time_end
         };
+
+        // 勿扰时段：与移动端同一套语义（跨夜按 end <= start 判定），
+        // 落在勿扰里等同「不在提醒时段」——计时器、通知、托盘状态一起停。
+        let general_config = config_store
+            .get(config_store_category::GENERAL)
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        let quiet_enabled = general_config
+            .get(store_fields::QUIETENABLED)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let quiet_start = parse_clock(
+            general_config
+                .get(store_fields::QUIETSTART)
+                .and_then(|v| v.as_str()),
+            NaiveTime::from_hms_opt(22, 0, 0).unwrap(),
+        );
+        let quiet_end = parse_clock(
+            general_config
+                .get(store_fields::QUIETEND)
+                .and_then(|v| v.as_str()),
+            NaiveTime::from_hms_opt(7, 0, 0).unwrap(),
+        );
+        let in_quiet = quiet_enabled && in_clock_window(current_time, quiet_start, quiet_end);
+        let is_in_time_range = in_time_range && !in_quiet;
 
         let weekdays = alert_config
             .get(store_fields::WEEKDAYS)
@@ -307,6 +358,9 @@ impl AppSettings {
         // ReminderReceiver.isPaused 保持一致。
         let is_paused = is_paused_raw
             && (paused_until <= 0 || Local::now().timestamp_millis() < paused_until);
+        // 只有生效中的限时暂停才带恢复时刻：过期/未暂停/无限期都归零，
+        // 跨端 presence 与今日页据此显示「暂停 1 小时」而不是一个过期时间。
+        let paused_until = if is_paused && paused_until > 0 { paused_until } else { 0 };
 
         // 旧版本升级上来的用户没有这个字段，默认开启全屏（与前端 store.ts 一致）。
         let is_full_screen = config_store
@@ -343,6 +397,7 @@ impl AppSettings {
             is_in_time_range: is_in_time_range,
             is_show_countdown: is_show_countdown,
             is_paused: is_paused,
+            paused_until: paused_until,
             is_full_screen: is_full_screen,
             full_screen_scope: full_screen_scope,
             whitelist_behavior: whitelist_behavior,
@@ -431,6 +486,7 @@ mod tests {
             is_in_time_range: true,
             is_show_countdown: true,
             is_paused: false,
+            paused_until: 0,
             is_full_screen: true,
             full_screen_scope: ReminderScope::All,
             whitelist_behavior: WhitelistBehavior::Pause,
@@ -475,6 +531,24 @@ mod tests {
             ..running_settings()
         };
         assert!(!goal_met.should_run_timer());
+    }
+
+    #[test]
+    fn quiet_window_matches_mobile_semantics() {
+        use super::{in_clock_window, parse_clock};
+        let hm = |h, m| NaiveTime::from_hms_opt(h, m, 0).unwrap();
+        // 同日窗口 12:00–13:30
+        assert!(in_clock_window(hm(12, 0), hm(12, 0), hm(13, 30)));
+        assert!(in_clock_window(hm(13, 30), hm(12, 0), hm(13, 30)));
+        assert!(!in_clock_window(hm(11, 59), hm(12, 0), hm(13, 30)));
+        // 跨夜窗口 22:00–07:00
+        assert!(in_clock_window(hm(23, 0), hm(22, 0), hm(7, 0)));
+        assert!(in_clock_window(hm(6, 59), hm(22, 0), hm(7, 0)));
+        assert!(!in_clock_window(hm(7, 1), hm(22, 0), hm(7, 0)));
+        assert!(!in_clock_window(hm(12, 0), hm(22, 0), hm(7, 0)));
+        // 非法值回退默认
+        assert_eq!(parse_clock(Some("25:99"), hm(22, 0)), hm(22, 0));
+        assert_eq!(parse_clock(None, hm(7, 0)), hm(7, 0));
     }
 
     #[test]

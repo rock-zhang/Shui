@@ -1,14 +1,14 @@
 //! Shared reminder lifecycle; consumers may observe closed sessions without
 //! depending on either the drink-recording or statistics feature.
-use chrono::Local;
+use chrono::{Local, Timelike};
 use serde::{Deserialize, Serialize};
 use std::{
     sync::{Mutex, MutexGuard},
     time::Instant,
 };
 use tauri::{AppHandle, Emitter};
-#[cfg(desktop)]
-use tauri_plugin_global_shortcut::GlobalShortcutExt;
+
+use crate::localization::t;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -21,6 +21,8 @@ pub enum Outcome {
 struct Session {
     id: String,
     day: String,
+    /// 会话开始时的本地小时（0–23），供统计页按 2 小时槽分析提醒结果。
+    hour: u32,
     started: Instant,
     confirmed: bool,
     /// 正在写饮水记录。写入期间不允许结束会话，否则会出现「数据已写入、
@@ -41,6 +43,9 @@ pub struct ClosedSession {
     pub day: String,
     pub outcome: Outcome,
     pub display_seconds: u64,
+    /// 开始提醒的本地小时；旧版本事件没有该字段，反序列化时回退为 0。
+    #[serde(default)]
+    pub hour: u32,
 }
 
 impl Tracker {
@@ -55,6 +60,7 @@ impl Tracker {
                 Local::now().timestamp_nanos_opt().unwrap_or_default()
             ),
             day: Local::now().format("%Y%m%d").to_string(),
+            hour: Local::now().hour(),
             started: Instant::now(),
             confirmed: false,
             saving: false,
@@ -77,6 +83,7 @@ impl Tracker {
                 outcome
             },
             display_seconds: session.started.elapsed().as_secs().min(30),
+            hour: session.hour,
         })
     }
 }
@@ -111,9 +118,9 @@ pub fn begin_save(id: &str) -> Result<(), String> {
         .active
         .as_mut()
         .filter(|session| session.id == id)
-        .ok_or("本次提醒已结束，请在饮水记录页添加")?;
+        .ok_or(t("err.reminder_session_ended"))?;
     if session.saving {
-        return Err("正在保存，请稍候".to_string());
+        return Err(t("err.reminder_save_busy").to_string());
     }
     session.saving = true;
     Ok(())
@@ -163,8 +170,8 @@ fn finish_side_effects(app: &AppHandle, closed: &ClosedSession) {
     // Never hold TRACKER while calling native window/shortcut APIs: these can
     // wait on the UI thread, which can itself be handling a session command.
     crate::core::window::hide_reminder_windows(app);
-    #[cfg(desktop)]
-    let _ = app.global_shortcut().unregister("Esc");
+    #[cfg(target_os = "macos")]
+    crate::commands::unregister_escape_shortcut(app);
     let _ = app.emit("reminder_already_hidden", ());
     let _ = app.emit("reminder-session-closed", closed.clone());
 }

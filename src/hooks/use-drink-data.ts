@@ -50,7 +50,7 @@ const EMPTY: Snapshot = {
 function buildDemoSnapshot(period: number): Snapshot {
   const goal = 1500;
   const dates = getRecentDates(period);
-  const totals = [1200, 1650, 900, 1800, 1400, 1550, 2100, 1350, 1700, 1100];
+  const totals = [1200, 1650, 900, 1800, 1400, 1550, 1200, 1350, 1700, 1100];
   const values: DrinkHistoryValue[] = dates.map((date, index) => {
     const total = totals[index % totals.length];
     const at = (hour: number, minute: number) =>

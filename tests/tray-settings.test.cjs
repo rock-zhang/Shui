@@ -5,8 +5,10 @@ const ts = require('typescript');
 
 // Run the real tray hook with an in-memory native menu/window boundary. No desktop
 // state or autostart registration is changed by these regression tests.
-async function settingsAction({ minimized = false, missing = false } = {}) {
+async function settingsAction({ minimized = false, missing = false, quietResume = null } = {}) {
   const effects = [], items = [], calls = [];
+  // 供勿扰行的断言读取最近一次构建的菜单项。
+  settingsAction.lastItems = items;
   let installed;
   const ready = new Promise(resolve => { installed = resolve; });
   const mainWindow = {
@@ -71,6 +73,8 @@ async function settingsAction({ minimized = false, missing = false } = {}) {
       PRO_STALE_AFTER_MS: 45 * 60 * 1000,
       platformLabel: () => null,
     },
+    // 勿扰只读行依赖排期口径；测试里恒返回 null（不在勿扰中），菜单与原断言一致。
+    '@/lib/reminder-schedule': { quietResumeAt: () => quietResume },
     '@/utils/sound': { playConfirmSound: async () => {} },
     '@/lib/i18n': {
       useI18n: () => ({
@@ -84,6 +88,7 @@ async function settingsAction({ minimized = false, missing = false } = {}) {
           'tray.pause': '暂停计时',
           'tray.restart': '重新计时',
           'tray.quit': '退出',
+          'quiet.until': '勿扰至 {time}',
         }[key] ?? key),
       }),
     },
@@ -115,4 +120,24 @@ test('tray preferences restores minimized settings before showing and focusing',
 
 test('tray preferences tolerates an unavailable main window', { timeout: 2000 }, async () => {
   assert.deepEqual(await settingsAction({ missing: true }), []);
+});
+
+test('tray menu leads with the quiet-hours line inside the quiet window', { timeout: 2000 }, async () => {
+  const original = console.error;
+  console.error = () => {};
+  try {
+    // 复用 settingsAction 的 harness，但只取菜单项，不执行「偏好设置」。
+    await settingsAction({ quietResume: new Date(2026, 10, 15, 7, 0) });
+  } finally {
+    console.error = original;
+  }
+  const texts = settingsAction.lastItems.map(item => item.text);
+  // t 的 stub 不做 {time} 插值，断言 key 对应的前缀即可。
+  assert.ok(
+    texts.some(text => typeof text === 'string' && text.includes('勿扰至')),
+    `quiet line should be in the menu: ${JSON.stringify(texts)}`
+  );
+  // 勿扰行必须排在菜单最顶部，解释「现在为什么安静」是第一优先级。
+  const quietIndex = texts.findIndex(text => typeof text === 'string' && text.includes('勿扰至'));
+  assert.equal(quietIndex, 0);
 });

@@ -125,7 +125,17 @@ fn run_timer(app_handle: &tauri::AppHandle, is_running: &std::sync::atomic::Atom
             continue;
         }
 
-        let elapsed_secs = elapsed_total + timer.elapsed().as_secs();
+        let mut elapsed_secs = elapsed_total + timer.elapsed().as_secs();
+
+        // 交接后本机接任：下一次提醒对齐到上一任承诺的那一刻，两端显示的
+        // 「下次提醒」才不会在交接瞬间分叉。已经到点（长时间被抑制）时
+        // 不继承——那种情况立刻提醒才是对的。
+        let inherited = crate::timer::take_anchor_elapsed_secs(app_settings.gap);
+        if inherited > 0 && elapsed_secs < app_settings.gap {
+            elapsed_total = inherited;
+            timer = Instant::now();
+            elapsed_secs = inherited;
+        }
 
         // 处理白名单应用。
         // 「完全暂停」保持旧行为：白名单期间不计时、不提醒，切走后重新开始；

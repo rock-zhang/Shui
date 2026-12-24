@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
+import android.os.SystemClock
 import androidx.activity.enableEdgeToEdge
 
 class MainActivity : TauriActivity() {
@@ -38,7 +40,12 @@ class MainActivity : TauriActivity() {
         val launchSource = launchSourceFrom(intent)
         AnalyticsTracker.logAppOpen(this, launchSource, coldStart = true)
         if (launchSource == "notification") {
-            AnalyticsTracker.logNotificationOpened(this, coldStart = true)
+            AnalyticsTracker.logNotificationOpened(
+                this,
+                coldStart = true,
+                reminderId = intent.getStringExtra(ReminderScheduler.EXTRA_REMINDER_ID),
+                origin = intent.getStringExtra(AnalyticsTracker.EXTRA_ORIGIN),
+            )
         }
         AnalyticsTracker.logPermissionSnapshot(this, this, "startup")
 
@@ -81,7 +88,12 @@ class MainActivity : TauriActivity() {
         val launchSource = launchSourceFrom(intent)
         AnalyticsTracker.logAppOpen(this, launchSource, coldStart = false)
         if (launchSource == "notification") {
-            AnalyticsTracker.logNotificationOpened(this, coldStart = false)
+            AnalyticsTracker.logNotificationOpened(
+                this,
+                coldStart = false,
+                reminderId = intent.getStringExtra(ReminderScheduler.EXTRA_REMINDER_ID),
+                origin = intent.getStringExtra(AnalyticsTracker.EXTRA_ORIGIN),
+            )
         }
         ReminderPlugin.deliverIntent(intent)
         // 暖启动的魔法链接：暂存并直接通知 WebView。
@@ -104,8 +116,16 @@ class MainActivity : TauriActivity() {
         return if (intent.action == Intent.ACTION_MAIN) "icon" else "other"
     }
 
+    private var startupLogged = false
+
     override fun onResume() {
         super.onResume()
+        if (!startupLogged) {
+            startupLogged = true
+            // 冷启动耗时：进程创建到首个 Activity resume，只上报分桶。
+            val elapsed = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
+            AnalyticsTracker.logAppStartup(applicationContext, elapsed.coerceAtLeast(0L))
+        }
         // Tauri 通知插件每次启动都会建一个 id 为 "default"、名称 Default 的渠道，
         // 但 Android 上的提醒全部走 ReminderScheduler 自己的渠道，从不往它发通知。
         // 留着只会在系统通知设置里多出一个 "Default" 分类，这里在插件加载后删掉。

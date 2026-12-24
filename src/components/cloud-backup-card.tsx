@@ -31,6 +31,8 @@ import {
 } from "@/lib/cloud/auto-backup";
 import { cloudErrorKey } from "@/lib/cloud/error";
 import { SignOutButton } from "@/components/sign-out-button";
+import { Spinner } from "@/components/ui/spinner";
+import { accountDisplayName } from "@/lib/account-display";
 
 type Notice = { key: MessageKey; params?: Record<string, string | number> };
 type PendingAction = "restore" | "delete";
@@ -230,15 +232,8 @@ export function CloudBackupCard({  variant = "desktop",
     );
   }
 
-  // 登录失败的错误来自共享 store（侧边栏登录失败也会在这里显示），
-  // 卡片自己的云端操作错误优先级更高。
-  const failureKey: MessageKey | null =
-    errorKey ??
-    (accountApi.failed
-      ? accountApi.failedProvider === "apple"
-        ? "settings.data.cloud.error.apple"
-        : "settings.data.cloud.error.google"
-      : null);
+  // 登录失败只弹 toast，不在这里常驻；卡片只展示自身云端操作的错误。
+  const failureKey: MessageKey | null = errorKey;
 
   return (
     <section className={sectionClass}>
@@ -277,13 +272,18 @@ export function CloudBackupCard({  variant = "desktop",
                   disabled={busy}
                   onClick={() => void accountApi.signIn(item)}
                 >
-                  {busy && accountApi.pendingProvider === item
-                    ? t("settings.data.cloud.working")
-                    : t(
-                        item === "apple"
-                          ? "settings.data.cloud.continueWithApple"
-                          : "settings.data.cloud.continueWithGoogle"
-                      )}
+                  {busy && accountApi.pendingProvider === item ? (
+                    <>
+                      <Spinner />
+                      {t("settings.data.cloud.working")}
+                    </>
+                  ) : (
+                    t(
+                      item === "apple"
+                        ? "settings.data.cloud.continueWithApple"
+                        : "settings.data.cloud.continueWithGoogle"
+                    )
+                  )}
                 </Button>
               ))}
             </div>
@@ -293,7 +293,9 @@ export function CloudBackupCard({  variant = "desktop",
         <>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/50 p-3">
             <p className="break-all text-sm">
-              {t("settings.data.cloud.signedInAs", { email: account.email ?? "" })}
+              {t("settings.data.cloud.signedInAs", {
+                email: accountDisplayName(account),
+              })}
             </p>
             <span className="text-xs text-muted-foreground">
               {lastAt
@@ -353,9 +355,16 @@ export function CloudBackupCard({  variant = "desktop",
               disabled={busy}
               onClick={backupNow}
             >
-              {busy
-                ? t("settings.data.cloud.working")
-                : t("settings.data.cloud.backupNow")}
+              {/* 只有备份/恢复等数据操作（working）在此转圈；登录中该按钮
+                  只禁用，避免「点的是备份、圈是登录」的错位联想。 */}
+              {working ? (
+                <>
+                  <Spinner />
+                  {t("settings.data.cloud.working")}
+                </>
+              ) : (
+                t("settings.data.cloud.backupNow")
+              )}
             </Button>
             <div className={isMobile ? "grid grid-cols-2 gap-2" : "contents"}>
               <Button
@@ -425,9 +434,14 @@ export function CloudBackupCard({  variant = "desktop",
               disabled={busy}
               onClick={runPending}
             >
-              {busy
-                ? t("settings.data.cloud.working")
-                : pendingCopy && t(pendingCopy.title)}
+              {busy ? (
+                <>
+                  <Spinner />
+                  {t("settings.data.cloud.working")}
+                </>
+              ) : (
+                pendingCopy && t(pendingCopy.title)
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -443,10 +457,10 @@ export function CloudBackupCard({  variant = "desktop",
           {t(failureKey)}
         </p>
       )}
-      {/* 诊断信息：Firebase 的 error code + id_token 的 aud。排查完可移除。 */}
-      {failureKey && (accountApi.errorDetail || opDetail) && (
+      {/* 诊断信息：云端操作的错误码。排查完可移除。 */}
+      {failureKey && opDetail && (
         <p className="mt-1 break-all font-mono text-[10px] leading-4 text-muted-foreground">
-          {accountApi.errorDetail ?? opDetail}
+          {opDetail}
         </p>
       )}
     </section>

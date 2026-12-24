@@ -9,6 +9,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
@@ -35,7 +36,7 @@ import { useBackToClose } from "@/hooks/use-back-to-close";
 import { track, trackDrinkRecorded } from "@/lib/analytics";
 import { haptic } from "@/lib/haptics";
 import { getLocalDateKey } from "@/lib/drink-history";
-import { PRO_STALE_AFTER_MS } from "@/lib/pro-contract";
+import { PRO_UNREACHABLE_AFTER_MS } from "@/lib/pro-contract";
 import { useRemoteDeviceLabel } from "@/cross-device/use-peer-device";
 import { proModule } from "@/pro";
 import { ackStreak, getStreak } from "@/lib/streak";
@@ -46,6 +47,7 @@ import {
   emitOpenSync,
   emitRefresh,
   formatTimeLabel,
+  GAP_OPTIONS,
   MAX_QUICK_AMOUNT,
   MIN_QUICK_AMOUNT,
   STEP_QUICK_AMOUNT,
@@ -58,6 +60,7 @@ import {
   dayPace,
   describeNextAt,
   findNextReminder,
+  quietResumeAt,
   type NextReminderText,
 } from "@/lib/reminder-schedule";
 import { isPauseActive } from "@/lib/pause";
@@ -123,8 +126,6 @@ const QUICK_DEDUPE_MS = 1200;
 const CELEBRATE_MS = 1400;
 /** 主页面内联展示的明细条数，更早的记录收进底部抽屉。 */
 const DETAIL_INLINE_COUNT = 3;
-/** Reminder Loadout 的三档常用间隔；当前档位不在其中时会额外补在第一格。 */
-const LOADOUT_GAPS = ["30", "45", "60"] as const;
 
 type Celebration = { amount: number; token: number };
 
@@ -163,6 +164,31 @@ function nextReminderText(description: NextReminderText, t: Translate): string {
 }
 
 /**
+ * 勿扰生效时的状态行：暂停有「已暂停 · xx:xx 恢复」，勿扰作为系统级
+ * 自动暂停给同款解释——否则用户在晚上看到「下次提醒明天 08:00」只会
+ * 以为排期出了 bug。{time} 用真实的下一次提醒时刻，而不是勿扰结束点
+ * （勿扰 07:00 结束但时段 08:00 才开始时，「07:00 恢复」会是空头支票）。
+ */
+function quietReminderText(
+  description: NextReminderText | null,
+  t: Translate
+): string {
+  switch (description?.kind) {
+    case "today":
+      return t("mobile.today.next.quietToday", { time: description.time });
+    case "later":
+      return description.weekday === null
+        ? t("mobile.today.next.quietTomorrow", { time: description.time })
+        : t("mobile.today.next.quietWeekday", {
+            weekday: t(WEEKDAY_LONG_KEYS[description.weekday]),
+            time: description.time,
+          });
+    default:
+      return t("mobile.today.next.quiet");
+  }
+}
+
+/**
  * 下一次提醒的状态与文案。
  *
  * 绝对时间只来自原生已排定的闹钟，不再按「当前时间 + gap」现算——因此
@@ -197,18 +223,23 @@ function useNextReminder({
   const [now, setNow] = useState(() => Date.now());
   /** 同步开启且主设备在电脑上时，本机被抑制，只负责把对端承诺的时间显示出来。 */
   const [peerReminderAt, setPeerReminderAt] = useState<number | null>(null);
+  /** 对端（电脑）已经失联：它承诺的时间冻结了，展示那个时间只会误导。 */
+  const [peerOffline, setPeerOffline] = useState(false);
 
   // 只订阅同步状态，不在这里初始化：没开同步的用户不该为首屏付 Firebase 的体积。
   useEffect(() => {
     const unsubscribe = proModule.subscribe((state) => {
       const peer = state.devices.find((device) => !device.isSelf);
       const peerOwns = Boolean(state.paired && !state.isPrimary);
-      // 主设备裁决对心跳彻底失联有 45 分钟兜底；在那之前仍按对端负责显示，
-      // 但超过 3 次心跳没动静就别再承诺一个不会来的提醒。
-      const fresh =
+      // 归属按「不可达」判定（18 分钟），不是按「失联」（45 分钟）：
+      // 电脑 App 一旦被杀，它的存在会冻结在最后一次心跳上，用失联阈值
+      // 会让手机一直显示那个永远不会到来的时间。归属会在下一次重算时
+      // 交回本机，这里先把冻结的时间收起来。
+      const reachable =
         Boolean(peer && peer.lastSeen > 0) &&
-        proModule.nowMs() - (peer?.lastSeen ?? 0) <= PRO_STALE_AFTER_MS;
-      setPeerReminderAt(peerOwns && fresh ? state.nextReminderAt ?? 0 : null);
+        proModule.nowMs() - (peer?.lastSeen ?? 0) <= PRO_UNREACHABLE_AFTER_MS;
+      setPeerOffline(peerOwns && !reachable);
+      setPeerReminderAt(peerOwns && reachable ? state.nextReminderAt ?? 0 : null);
     });
     return unsubscribe;
   }, []);
@@ -326,14 +357,22 @@ function useNextReminder({
     };
   }
 
+  // 电脑已经失联：它承诺的时间不会再兑现，提醒归属即将交回本机。
+  // 显示那个冻结的旧时间只会让用户盯着一个永远不来的提醒。
+  if (peerOffline) {
+    return { clock: null, line: t("mobile.today.next.peerOffline") };
+  }
+
   let text: string;
   let clock: string | null = null;
+  let description: NextReminderText | null = null;
   if (isTauri && nativeState === "ready") {
     if (nextAt === null || nextAt === undefined) {
       text = t("mobile.today.next.none");
     } else {
       clock = clockOf(nextAt);
-      text = nextReminderText(describeNextAt(nextAt, now), t);
+      description = describeNextAt(nextAt, now);
+      text = nextReminderText(description, t);
     }
   } else if (isTauri && nativeState === "idle") {
     text = t("mobile.today.next.loadingTime");
@@ -356,10 +395,18 @@ function useNextReminder({
     );
     if (result.kind === "time") {
       clock = clockOf(result.date.getTime());
-      text = nextReminderText(describeNextAt(result.date.getTime(), now), t);
+      description = describeNextAt(result.date.getTime(), now);
+      text = nextReminderText(description, t);
     } else {
       text = t("mobile.today.next.none");
     }
+  }
+
+  // 勿扰生效时段内给状态解释；暂停 / 达标 / 对端负责各有更优先的文案，
+  // 都已在上面提前返回，这里只会覆盖「下一次正常排期」的分支。
+  const quietResume = quietResumeAt(general, new Date(now));
+  if (quietResume) {
+    text = quietReminderText(description, t);
   }
 
   return { clock, line: text };
@@ -369,14 +416,26 @@ export function TodayTab({
   pour,
   onPourDone,
   onOpenTab,
+  parallaxStyle,
+  subpageOpen,
 }: {
   /** 灵动岛 / 锁屏卡片刚记的这一杯：非空时播一段水流注入圆环的动画。 */
   pour?: number | null;
   onPourDone?: () => void;
   /** 提醒配置卡的 EDIT 用它跳到「提醒」tab。 */
   onOpenTab?: (tab: MobileTabId) => void;
+  /** 由 mobile-app 传入：徽章墙 / 同步等全屏子页推入时，今日页内容同步左移压暗。 */
+  parallaxStyle: CSSProperties;
+  /** 子页开合状态，供包裹层对底层内容加 aria-hidden。 */
+  subpageOpen: boolean;
 }) {
   const { t, locale } = useI18n();
+  // iOS 的明细行是左滑露出撤销键、点击直接生效（无二次确认），
+  // 文案要和 Android / 桌面的行内按钮 + 二次确认区分开。
+  const { isIOS } = usePlatform();
+  const detailsDescriptionKey = isIOS
+    ? "mobile.today.details.descriptionIOS"
+    : "mobile.today.details.description";
   const remoteDeviceLabel = useRemoteDeviceLabel();
   const { today, goal, error, streak, remoteAmount } = useDrinkData(7);
   const lastStreak = useRef<number | null>(null);
@@ -586,10 +645,9 @@ export function TodayTab({
     todayTotal: today.total,
     onOpenPro: showRelayLink ? () => setProOpen(true) : undefined,
   });
-  // 固定三枚胶囊：当前间隔一定在列，其余用 30/45/60 补齐，避免出现四枚挤不下。
-  const loadoutGaps = Array.from(new Set<string>([alert.gap, ...LOADOUT_GAPS]))
-    .slice(0, 3)
-    .sort((a, b) => Number(a) - Number(b));
+  // 展示全部合法间隔选项（与「提醒」页的间隔一致），不再按当前值临时截成三枚：
+  // 否则选中 30 之后 10 / 20 会从列表里消失，用户没法再切回去。
+  const loadoutGaps = GAP_OPTIONS;
   const pace = hydrated
     ? dayPace({
         now: new Date(),
@@ -735,6 +793,10 @@ export function TodayTab({
 
   return (
     <>
+      {/* 与「我的」「数据」页的二级页共用同一条视差：子页推入时底层内容
+          一起左移压暗。弹层（Sheet / 庆祝 / Pro 介绍）必须留在包裹层外，
+          祖先有 transform 时 fixed 定位会变成相对包裹层、不再贴视口。 */}
+      <div style={parallaxStyle} aria-hidden={subpageOpen}>
       <NotificationNudge />
       <WidgetGuideNudge />
       <LiveActivityNudge hasDrinkToday={today.total > 0} />
@@ -936,6 +998,9 @@ export function TodayTab({
                   if (alert.gap !== gap) {
                     haptic("selection");
                     patchAlert({ gap });
+                    toast.success(
+                      t("mobile.today.loadout.gapChanged", { minutes: gap })
+                    );
                   }
                 }}
                 className={cn("c-pill", alert.gap === gap && "on")}
@@ -969,7 +1034,7 @@ export function TodayTab({
 
       <section className="c-glass c-details mb-4">
         <h4>{t("mobile.today.details.title")}</h4>
-        <p>{t("mobile.today.details.description")}</p>
+        <p>{t(detailsDescriptionKey)}</p>
         <div className="mt-2">
           {error ? (
             <p role="alert" className="text-sm text-destructive">
@@ -1005,13 +1070,14 @@ export function TodayTab({
           )}
         </div>
       </section>
+      </div>
 
       <Sheet open={detailsOpen} onOpenChange={setDetailsOpen}>
         <SheetContent side="bottom" className="mx-auto max-h-[80dvh] rounded-t-2xl">
           <div data-sheet-drag aria-hidden className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-muted-foreground/40" />
           <SheetHeader className="pr-10">
             <SheetTitle>{t("mobile.today.details.title")}</SheetTitle>
-            <SheetDescription>{t("mobile.today.details.description")}</SheetDescription>
+            <SheetDescription>{t(detailsDescriptionKey)}</SheetDescription>
           </SheetHeader>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">
             <TodayDetailList
@@ -1093,7 +1159,11 @@ export function TodayTab({
           onClose={closeGoalCelebration}
         />
       )}
-      <ProIntroSheet open={proOpen} onClose={() => setProOpen(false)} />
+      <ProIntroSheet
+        open={proOpen}
+        onClose={() => setProOpen(false)}
+        entry="today_relay"
+      />
     </>
   );
 }

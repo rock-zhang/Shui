@@ -50,12 +50,24 @@ object AnalyticsTracker {
      * MainActivity 据此把 app_open.launch_source 写成真实入口而不是 other。
      */
     const val EXTRA_OPEN_SOURCE = "com.shui.app.OPEN_SOURCE"
+    /**
+     * 通知来源标记：接力（服务端推送 relay）/ 本地提醒（local）/ 即时测试（instant）。
+     * 写进通知的点击、杯量、划掉、暂停 Intent，交互埋点据此区分来源。
+     */
+    const val EXTRA_ORIGIN = "com.shui.app.extra.ORIGIN"
     private const val KEY_INSTALL_CHANNEL = "install_channel"
     private const val KEY_GUIDE_STATUS = "guide_status"
     private const val KEY_GUIDE_DISMISS = "guide_dismiss_count"
     private const val KEY_LAST_ACTIVE_DATE = "last_active_date"
     private const val KEY_FIRST_OPEN_DATE = "first_open_date"
     private const val KEY_GOAL_DAY = "goal_reached_day"
+    private const val KEY_USER_ID = "ga4_user_id"
+    private const val KEY_ACTIVATED = "user_activated"
+    private const val KEY_FIRST_OPEN_AT = "first_open_at_ms"
+    private const val KEY_LAST_STATE_SNAPSHOT = "last_state_snapshot"
+    private const val KEY_LAST_REMINDER_ID = "last_reminder_id"
+    private const val KEY_LAST_REMINDER_AT = "last_reminder_at_ms"
+    private const val REMINDER_CORRELATION_WINDOW_MS = 30 * 60 * 1000L
 
     // 用户级计数器（同时映射为 Firebase user property）
     private const val C_NOTIF_SHOWN = "notif_shown_count"
@@ -113,6 +125,10 @@ object AnalyticsTracker {
                 analytics = FirebaseAnalytics.getInstance(app)
                 crashlytics = FirebaseCrashlytics.getInstance()
                 analytics?.setDefaultEventParameters(defaultParams(app))
+                // 恢复上次的 user_id：SDK 侧不保证跨进程持久化，这里主动补回。
+                prefs(app).getString(KEY_USER_ID, null)?.takeIf { it.isNotBlank() }?.let {
+                    analytics?.setUserId(it)
+                }
             }
         } catch (error: Throwable) {
             analytics = null
@@ -121,31 +137,6 @@ object AnalyticsTracker {
         }
         applyEnabled(isEnabled(app))
         syncProperties(app)
-    }
-
-    /**
-     * 默认值按安装渠道区分：Play 商店安装（AAB）默认关闭，需要用户主动开启；
-     * 侧载 APK 默认开启。用户手动切换后，以保存的值为准。
-     */
-    @Volatile
-    private var defaultEnabledCache: Boolean? = null
-
-    private fun defaultEnabled(context: Context): Boolean {
-        defaultEnabledCache?.let { return it }
-        val fromPlay = try {
-            val installer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                context.packageManager
-                    .getInstallSourceInfo(context.packageName)
-                    .installingPackageName
-            } else {
-                @Suppress("DEPRECATION")
-                context.packageManager.getInstallerPackageName(context.packageName)
-            }
-            installer == PLAY_STORE_PACKAGE
-        } catch (_: Throwable) {
-            true
-        }
-        return (!fromPlay).also { defaultEnabledCache = it }
     }
 
     /**
@@ -188,12 +179,23 @@ object AnalyticsTracker {
         return cleaned.ifEmpty { "apk" }
     }
 
+    /** 匿名统计默认开启，用户可在「我的 → 隐私与统计」随时关闭；手动切换后以保存值为准。 */
     fun isEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_ENABLED, defaultEnabled(context))
+        prefs(context).getBoolean(KEY_ENABLED, true)
 
     fun setEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
         applyEnabled(enabled)
+    }
+
+    /** 跨端统一身份：anonymous_id → Firebase uid，三端 GA4 user_id 一致。 */
+    fun setUserId(context: Context, uid: String?) {
+        val cleaned = uid?.trim()?.takeIf { it.isNotEmpty() && it.length <= 128 }
+        prefs(context).edit().putString(KEY_USER_ID, cleaned).apply()
+        try {
+            analytics?.setUserId(cleaned)
+        } catch (_: Throwable) {
+        }
     }
 
     private fun applyEnabled(enabled: Boolean) {
@@ -217,12 +219,100 @@ object AnalyticsTracker {
         if (!isEnabled(context)) return
         val client = analytics ?: return
         try {
-            val bundle = toBundle(params)
+            val p = params ?: JSONObject()
+            val now = System.currentTimeMillis()
+            val prefs = prefs(context)
+
+            // 提醒关联 ID：30 分钟内的记水自动归属最近一次提醒。
+            val incomingReminderId = p.optString("reminder_id", "").ifEmpty { null }
+            if (incomingReminderId != null && name in setOf(
+                    "fullscreen_reminder_shown", "reminder_outcome", "notification_shown",
+                    "notification_opened", "notification_action_drink", "reminder_delivered"
+                )) {
+                prefs.edit()
+                    .putString(KEY_LAST_REMINDER_ID, incomingReminderId)
+                    .putLong(KEY_LAST_REMINDER_AT, now)
+                    .apply()
+            }
+            if (name == "drink_recorded" || name == "drink_goal_reached") {
+                val lastId = prefs.getString(KEY_LAST_REMINDER_ID, null)
+                val lastAt = prefs.getLong(KEY_LAST_REMINDER_AT, 0L)
+                if (incomingReminderId == null && !lastId.isNullOrEmpty() &&
+                    now - lastAt <= REMINDER_CORRELATION_WINDOW_MS
+                ) {
+                    p.put("reminder_id", lastId)
+                }
+            }
+
+            // 流失前状态快照：只留低基数维度，沉默回归时用来归因。
+            if (name in setOf("permission_snapshot", "setting_changed", "drink_recorded", "app_open")) {
+                val snapshot = stateSnapshot(p)
+                if (snapshot != null) prefs.edit().putString(KEY_LAST_STATE_SNAPSHOT, snapshot).apply()
+            }
+
+            val bundle = toBundle(p)
             client.logEvent(name.take(40), bundle)
-            applyCounterSideEffects(context, name, params)
+            applyCounterSideEffects(context, name, p)
             schedulePropertySync(context)
+
+            // 首次真实记水即激活：与 Rust / iOS 同口径。
+            if (name == "drink_recorded" && p.optBoolean("is_first_today", false) &&
+                !prefs.getBoolean(KEY_ACTIVATED, false)
+            ) {
+                prefs.edit().putBoolean(KEY_ACTIVATED, true).apply()
+                val firstAt = prefs.getLong(KEY_FIRST_OPEN_AT, now)
+                val minutes = ((now - firstAt) / 60_000L).coerceIn(0L, 60L * 24 * 30)
+                val activation = JSONObject()
+                    .put("activation_minutes", minutes)
+                    .put("activation_bucket", when {
+                        minutes <= 5 -> "le_5"
+                        minutes <= 30 -> "6_30"
+                        minutes <= 24 * 60 -> "31_1440"
+                        else -> "gt_1440"
+                    })
+                    .put("source", p.optString("source", "unknown"))
+                mergeSnapshot(prefs.getString(KEY_LAST_STATE_SNAPSHOT, null), activation)
+                logEvent(context, "user_activated", activation)
+            }
+
+            // 目标与提醒间隔调优版：从 setting_changed 拆出专用事件，便于关联 D7 达标率。
+            if (name == "setting_changed") {
+                when (p.optString("key", "")) {
+                    "goal_ml" -> logEvent(context, "goal_changed", JSONObject()
+                        .put("from", p.optString("from", ""))
+                        .put("to", p.optString("to", ""))
+                        .put("source", "settings"))
+                    "gap" -> logEvent(context, "reminder_gap_changed", JSONObject()
+                        .put("from", p.optString("from", ""))
+                        .put("to", p.optString("to", ""))
+                        .put("source", "settings"))
+                }
+            }
         } catch (error: Throwable) {
             Log.w(TAG, "事件 $name 上报失败：${error.message}")
+        }
+    }
+
+    private fun stateSnapshot(params: JSONObject): String? {
+        val keys = listOf(
+            "notification_permission", "notification_granted", "reminder_mode",
+            "reminder_gap_bucket", "progress_bucket", "goal_reached",
+            "is_fullscreen", "is_notification", "goal_bucket", "gap_bucket"
+        )
+        val out = JSONObject()
+        for (key in keys) {
+            val value = params.opt(key) ?: continue
+            if (value is Number || value is Boolean || value is String) out.put(key, value)
+        }
+        return if (out.length() == 0) null else out.toString()
+    }
+
+    private fun mergeSnapshot(raw: String?, into: JSONObject) {
+        if (raw.isNullOrBlank()) return
+        try {
+            val snapshot = JSONObject(raw)
+            for (key in snapshot.keys()) into.put(key, snapshot.get(key))
+        } catch (_: Throwable) {
         }
     }
 
@@ -239,11 +329,19 @@ object AnalyticsTracker {
         val today = todayKey()
         val firstOpenDate = p.getString(KEY_FIRST_OPEN_DATE, null)
         val isFirstOpen = firstOpenDate == null
-        if (isFirstOpen) p.edit().putString(KEY_FIRST_OPEN_DATE, today).apply()
+        if (isFirstOpen) {
+            p.edit()
+                .putString(KEY_FIRST_OPEN_DATE, today)
+                .putLong(KEY_FIRST_OPEN_AT, System.currentTimeMillis())
+                .apply()
+        }
 
         val lastActive = p.getString(KEY_LAST_ACTIVE_DATE, null)
+        val daysAway = if (lastActive == null || isFirstOpen) 0L else
+            daysBetween(lastActive, today) - 1L
         var activeDays = p.getLong(C_ACTIVE_DAYS, if (isFirstOpen) 0L else 1L)
-        if (lastActive != today) {
+        val newDay = lastActive != today
+        if (newDay) {
             activeDays += 1
             p.edit()
                 .putString(KEY_LAST_ACTIVE_DATE, today)
@@ -263,7 +361,44 @@ object AnalyticsTracker {
                 .put("active_days", activeDays)
                 .put("install_days", installDays)
         )
+        if (daysAway >= 3) {
+            val winback = JSONObject()
+                .put("days_away", daysAway)
+                .put("days_away_bucket", when {
+                    daysAway <= 3 -> "d2_3"
+                    daysAway <= 7 -> "d4_7"
+                    daysAway <= 30 -> "d8_30"
+                    else -> "gt_30"
+                })
+            mergeSnapshot(p.getString(KEY_LAST_STATE_SNAPSHOT, null), winback)
+            logEvent(context, "churn_risk_snapshot", winback)
+            logEvent(context, "winback_app_open", winback)
+        }
+        if (newDay) {
+            val snapshot = p.getString(KEY_LAST_STATE_SNAPSHOT, null)
+            if (!snapshot.isNullOrBlank()) {
+                val daily = JSONObject()
+                try {
+                    val parsed = JSONObject(snapshot)
+                    for (key in parsed.keys()) daily.put(key, parsed.get(key))
+                } catch (_: Throwable) {
+                }
+                logEvent(context, "daily_health_snapshot", daily)
+            }
+        }
         syncProperties(context)
+    }
+
+    /** 冷启动耗时分桶：只上报区间，不把精确毫秒写进 GA4。 */
+    fun logAppStartup(context: Context, elapsedMs: Long) {
+        logEvent(context, "app_startup", JSONObject()
+            .put("startup_ms_bucket", when {
+                elapsedMs <= 500 -> "le_500"
+                elapsedMs <= 1500 -> "500_1500"
+                elapsedMs <= 3000 -> "1500_3000"
+                else -> "gt_3000"
+            })
+            .put("launch_source", "cold"))
     }
 
     // ───────────────────────── 权限与通知状态 ─────────────────────────
@@ -354,7 +489,12 @@ object AnalyticsTracker {
             .apply()
     }
 
-    fun logNotificationOpened(context: Context, coldStart: Boolean) {
+    fun logNotificationOpened(
+        context: Context,
+        coldStart: Boolean,
+        reminderId: String? = null,
+        origin: String? = null,
+    ) {
         val shownAt = prefs(context).getLong(KEY_LAST_NOTIF_SHOWN_AT, 0L)
         val delaySeconds = if (shownAt > 0) {
             ((System.currentTimeMillis() - shownAt) / 1000).coerceAtLeast(0)
@@ -364,6 +504,8 @@ object AnalyticsTracker {
         val params = JSONObject()
             .put("cold_start", coldStart)
             .put("delay_seconds", delaySeconds)
+        if (!reminderId.isNullOrEmpty()) params.put("reminder_id", reminderId)
+        if (!origin.isNullOrEmpty()) params.put("origin", origin)
         val snapshot = healthSnapshot(context)
         params.put("progress_bucket", progressBucket(ReminderScheduler.todayAmount(context), snapshot.goalMl))
         logEvent(context, "notification_opened", params)
@@ -373,17 +515,18 @@ object AnalyticsTracker {
         context: Context,
         trigger: String,
         channelSound: Boolean,
+        reminderId: String? = null,
+        origin: String? = null,
     ) {
         val total = ReminderScheduler.todayAmount(context)
         val goal = ReminderScheduler.goalAmount(context)
-        logEvent(
-            context,
-            "notification_shown",
-            JSONObject()
-                .put("trigger", trigger)
-                .put("channel_sound", channelSound)
-                .put("progress_bucket", progressBucket(total, goal))
-        )
+        val params = JSONObject()
+            .put("trigger", trigger)
+            .put("channel_sound", channelSound)
+            .put("progress_bucket", progressBucket(total, goal))
+        if (!reminderId.isNullOrEmpty()) params.put("reminder_id", reminderId)
+        if (!origin.isNullOrEmpty()) params.put("origin", origin)
+        logEvent(context, "notification_shown", params)
         markNotificationShown(context)
     }
 
@@ -403,31 +546,49 @@ object AnalyticsTracker {
         )
     }
 
-    fun logNotificationSkipped(context: Context) {
-        logEvent(
-            context,
-            "notification_skipped",
-            JSONObject()
-                .put("progress_bucket", progressBucket(
-                    ReminderScheduler.todayAmount(context),
-                    ReminderScheduler.goalAmount(context)
-                ))
-        )
+    fun logNotificationSkipped(
+        context: Context,
+        reminderId: String? = null,
+        origin: String? = null,
+    ) {
+        val params = JSONObject()
+            .put("progress_bucket", progressBucket(
+                ReminderScheduler.todayAmount(context),
+                ReminderScheduler.goalAmount(context)
+            ))
+        if (!reminderId.isNullOrEmpty()) params.put("reminder_id", reminderId)
+        if (!origin.isNullOrEmpty()) params.put("origin", origin)
+        logEvent(context, "notification_skipped", params)
     }
 
     /** 用户主动划掉提醒通知（区别于点击内容、点按钮与 App 自己撤销）。 */
-    fun logNotificationDismissed(context: Context) {
-        logEvent(
-            context,
-            "notification_dismissed",
-            JSONObject().put(
-                "progress_bucket",
-                progressBucket(
-                    ReminderScheduler.todayAmount(context),
-                    ReminderScheduler.goalAmount(context)
-                )
+    fun logNotificationDismissed(
+        context: Context,
+        reminderId: String? = null,
+        origin: String? = null,
+    ) {
+        val params = JSONObject().put(
+            "progress_bucket",
+            progressBucket(
+                ReminderScheduler.todayAmount(context),
+                ReminderScheduler.goalAmount(context)
             )
         )
+        if (!reminderId.isNullOrEmpty()) params.put("reminder_id", reminderId)
+        if (!origin.isNullOrEmpty()) params.put("origin", origin)
+        logEvent(context, "notification_dismissed", params)
+    }
+
+    /** 接管提醒（服务端推送）上的「暂停提醒」按钮。 */
+    fun logNotificationPaused(
+        context: Context,
+        reminderId: String? = null,
+        origin: String? = null,
+    ) {
+        val params = JSONObject()
+        if (!reminderId.isNullOrEmpty()) params.put("reminder_id", reminderId)
+        if (!origin.isNullOrEmpty()) params.put("origin", origin)
+        logEvent(context, "notification_action_pause", params)
     }
 
     fun logGoalNotification(context: Context, trigger: String) {
@@ -451,21 +612,26 @@ object AnalyticsTracker {
      * [source] 区分入口："notification" / "widget"，便于对比两个快捷入口的使用率。
      * 计数器在这里自增一次，pending_drinks 回灌时不再重复计数。
      */
-    fun logNativeDrink(context: Context, amount: Long, source: String = "notification") {
+    fun logNativeDrink(
+        context: Context,
+        amount: Long,
+        source: String = "notification",
+        reminderId: String? = null,
+        origin: String? = null,
+    ) {
         val before = ReminderScheduler.todayAmount(context)
         val goal = ReminderScheduler.goalAmount(context)
         val after = before + amount
         val goalReached = goal > 0 && after >= goal
 
-        logEvent(
-            context,
-            "notification_action_drink",
-            JSONObject()
-                .put("amount_bucket", amountBucket(amount))
-                .put("source", source)
-                .put("progress_bucket", progressBucket(after, goal))
-                .put("goal_reached_after", goalReached)
-        )
+        val actionParams = JSONObject()
+            .put("amount_bucket", amountBucket(amount))
+            .put("source", source)
+            .put("progress_bucket", progressBucket(after, goal))
+            .put("goal_reached_after", goalReached)
+        if (!reminderId.isNullOrEmpty()) actionParams.put("reminder_id", reminderId)
+        if (!origin.isNullOrEmpty()) actionParams.put("origin", origin)
+        logEvent(context, "notification_action_drink", actionParams)
         logDrink(
             context,
             source,
@@ -475,6 +641,7 @@ object AnalyticsTracker {
             goalReached,
             deferred = true,
             isFirstToday = before == 0L && amount > 0,
+            origin = origin,
         )
     }
 
@@ -487,28 +654,25 @@ object AnalyticsTracker {
         goalReached: Boolean,
         deferred: Boolean,
         isFirstToday: Boolean = false,
+        origin: String? = null,
     ) {
         val before = (todayTotalAfter - amount).coerceAtLeast(0)
         val justReached = goalReached && goal > 0 && before < goal
-        logEvent(
-            context,
-            "drink_recorded",
-            JSONObject()
-                .put("amount_bucket", amountBucket(amount))
-                .put("source", source)
-                .put("progress_bucket", progressBucket(todayTotalAfter, goal))
-                .put("goal_reached", goalReached)
-                .put("deferred", deferred)
-                .put("is_first_today", isFirstToday)
-        )
+        val recordParams = JSONObject()
+            .put("amount_bucket", amountBucket(amount))
+            .put("source", source)
+            .put("progress_bucket", progressBucket(todayTotalAfter, goal))
+            .put("goal_reached", goalReached)
+            .put("deferred", deferred)
+            .put("is_first_today", isFirstToday)
+        if (!origin.isNullOrEmpty()) recordParams.put("origin", origin)
+        logEvent(context, "drink_recorded", recordParams)
         if (justReached) {
-            logEvent(
-                context,
-                "drink_goal_reached",
-                JSONObject()
-                    .put("progress_bucket", progressBucket(todayTotalAfter, goal))
-                    .put("source", source)
-            )
+            val reachedParams = JSONObject()
+                .put("progress_bucket", progressBucket(todayTotalAfter, goal))
+                .put("source", source)
+            if (!origin.isNullOrEmpty()) reachedParams.put("origin", origin)
+            logEvent(context, "drink_goal_reached", reachedParams)
         }
     }
 

@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { Input } from "@/components/ui/input";
 import {
   backupError,
@@ -215,6 +216,7 @@ export function MeLocalBackup() {
               disabled={busy || passphrase.length === 0}
               onClick={decryptPicked}
             >
+              {busy && <Spinner />}
               {busy
                 ? t("settings.data.busy")
                 : t("settings.data.import.passphrase.confirm")}
@@ -284,6 +286,7 @@ export function MeLocalBackup() {
               disabled={busy || preview.newDays === 0}
               onClick={confirm}
             >
+              {busy && <Spinner />}
               {busy
                 ? t("mobile.me.import.importing")
                 : t("mobile.me.import.confirm")}

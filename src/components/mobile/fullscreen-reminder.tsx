@@ -21,6 +21,7 @@ import { getLocalDateKey } from "@/lib/drink-history";
 import {
   DEFAULT_QUICK_AMOUNTS,
   emitNextReminder,
+  isDemoPreview,
   normalizeQuickAmounts,
   notifyGoalReached,
 } from "@/lib/mobile";
@@ -210,6 +211,16 @@ export function FullscreenReminder({
     let cancelled = false;
     (async () => {
       try {
+        if (isDemoPreview()) {
+          // 桌面预览无 store：给一套与今日页 demo 快照一致的假数据。
+          const goal = 1500;
+          const total = 1200;
+          if (!cancelled) {
+            setWater({ gold: goal, drink: total });
+            setOptions(normalizeQuickAmounts(undefined));
+          }
+          return;
+        }
         const [configStore, historyStore] = await Promise.all([
           load(STORE_NAME.config, { autoSave: false }),
           load(STORE_NAME.drink_history, { autoSave: false }),

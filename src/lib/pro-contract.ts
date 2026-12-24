@@ -125,6 +125,18 @@ export interface ProModule {
  */
 export const PRO_STALE_AFTER_MS = 45 * 60 * 1000;
 
+/**
+ * 对端「不可达」阈值：1 次心跳（15 分钟）+ 3 分钟余量。
+ *
+ * 提醒归属必须用它而不是失联阈值：桌面 App 一旦被杀，它的存在会一直
+ * 冻结在最后一次心跳上，房间里的 primaryDevice 也永远指着它。两端
+ * 都要等 45 分钟过期才敢接手，中间这 45 分钟桌面不响、手机停表、服务端
+ * 也不推给任何人——整个提醒链彻底静默。
+ * 18 分钟足够覆盖一次心跳丢失与短时网络抖动，又不至于让桌面崩溃后
+ * 长时间无人提醒。
+ */
+export const PRO_UNREACHABLE_AFTER_MS = 18 * 60 * 1000;
+
 export const EMPTY_PRO_SYNC_STATE: ProSyncState = {
   status: "disabled",
   room: null,

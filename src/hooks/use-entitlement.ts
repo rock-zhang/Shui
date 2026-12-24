@@ -2,7 +2,7 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 import { proModule } from "@/pro";
-import { setAnalyticsProStatus } from "@/lib/analytics";
+import { setAnalyticsProStatus, setAnalyticsUid } from "@/lib/analytics";
 import {
   currentCloudIdentity,
   watchCloudIdentity,
@@ -69,6 +69,8 @@ let stopStore: (() => void) | null = null;
 function publish(patch: Partial<EntitlementSnapshot>): void {
   snapshot = { ...snapshot, ...patch };
   if (!snapshot.loading) setAnalyticsProStatus(snapshot.entitlement.pro);
+  const identity = currentCloudIdentity();
+  setAnalyticsUid(identity && !identity.anonymous ? identity.uid : null);
   for (const listener of listeners) listener();
 }
 

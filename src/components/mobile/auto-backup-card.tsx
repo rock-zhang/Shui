@@ -22,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { useBackToClose } from "@/hooks/use-back-to-close";
 import { haptic } from "@/lib/haptics";
+import { track } from "@/lib/analytics";
 import {
   confirmDrinkImport,
   formatBackupDate,
@@ -134,14 +135,19 @@ export function AutoBackupCard({ onImported }: { onImported?: () => void }) {
     setError("");
   }
 
-  async function run(operation: () => Promise<void>) {
+  async function run(
+    action: "enable" | "backup_now" | "change_folder" | "disable" | "restore_preview" | "restore_confirm" | "restore_open",
+    operation: () => Promise<void>
+  ) {
     if (busy) return;
     setBusy(true);
     setError("");
     setNotice("");
     try {
       await operation();
+      track("auto_backup_action", { action, result: "success" });
     } catch (failure) {
+      track("auto_backup_action", { action, result: "failed" });
       setError(errorMessage(failure, t));
     } finally {
       setBusy(false);
@@ -149,7 +155,7 @@ export function AutoBackupCard({ onImported }: { onImported?: () => void }) {
   }
 
   const enable = () =>
-    run(async () => {
+    run("enable", async () => {
       if (passphraseLength(passphrase) < MIN_PASSPHRASE) {
         throw "passphrase_too_short";
       }
@@ -167,7 +173,7 @@ export function AutoBackupCard({ onImported }: { onImported?: () => void }) {
     });
 
   const backupNow = () =>
-    run(async () => {
+    run("backup_now", async () => {
       const next = await runAutoBackup(true);
       setStatus(next);
       // 备份是「有结果的操作」：震一下比一行成功文案更容易被感知。
@@ -178,7 +184,7 @@ export function AutoBackupCard({ onImported }: { onImported?: () => void }) {
     });
 
   const changeFolder = () =>
-    run(async () => {
+    run("change_folder", async () => {
       const picked = await pickAutoBackupFolder();
       setStatus(picked);
       // 换目录后立刻写一份，避免新目录空着等下一次自动备份。
@@ -193,14 +199,14 @@ export function AutoBackupCard({ onImported }: { onImported?: () => void }) {
     });
 
   const disable = () =>
-    run(async () => {
+    run("disable", async () => {
       setStatus(await disableAutoBackup());
       reset();
       setNotice("");
     });
 
   const openRestore = () =>
-    run(async () => {
+    run("restore_open", async () => {
       setSelected(null);
       setPassphrase("");
       setFiles(null);
@@ -215,7 +221,7 @@ export function AutoBackupCard({ onImported }: { onImported?: () => void }) {
     });
 
   const previewRestore = () =>
-    run(async () => {
+    run("restore_preview", async () => {
       if (!selected) return;
       if (passphraseLength(passphrase) < MIN_PASSPHRASE) {
         throw "passphrase_too_short";
@@ -225,7 +231,7 @@ export function AutoBackupCard({ onImported }: { onImported?: () => void }) {
     });
 
   const confirmRestore = () =>
-    run(async () => {
+    run("restore_confirm", async () => {
       if (!preview) return;
       const receipt = await confirmDrinkImport(preview.token);
       setNotice(

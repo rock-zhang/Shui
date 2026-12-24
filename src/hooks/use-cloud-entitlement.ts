@@ -28,7 +28,7 @@ import {
   normalizeEntitlement,
   type Entitlement,
 } from "@/lib/entitlement";
-import { setAnalyticsProStatus } from "@/lib/analytics";
+import { setAnalyticsProStatus, setAnalyticsUid } from "@/lib/analytics";
 
 /** 与 use-entitlement 同款兜底：读不到不算「没买」，只标记确认不了。 */
 const LOADING_TIMEOUT_MS = 8000;
@@ -52,6 +52,8 @@ let stopStore: (() => void) | null = null;
 function publish(patch: Partial<Snapshot>) {
   snapshot = { ...snapshot, ...patch };
   if (!snapshot.loading) setAnalyticsProStatus(snapshot.entitlement.pro);
+  const identity = currentCloudIdentity();
+  setAnalyticsUid(identity && !identity.anonymous ? identity.uid : null);
   for (const listener of listeners) listener();
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowRight,
   BellRing,
@@ -17,7 +17,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import {
   GAP_OPTIONS,
-  GOLD_OPTIONS,
   detectPlatform,
   emitShowReminder,
 } from "@/lib/mobile";
@@ -27,6 +26,8 @@ import { haptic } from "@/lib/haptics";
 import { sendReminderNotification } from "@/utils/notification";
 import { useMobileConfig } from "./config-context";
 import { useNotificationPermission } from "./notification-permission-context";
+import { GoalStepper } from "./goal-stepper";
+import { useGoalSuggestion } from "@/hooks/use-goal-suggestion";
 import { ProIntroSheet } from "./pro-intro-sheet";
 import { useEntitlement } from "@/hooks/use-entitlement";
 import { isProUnlocked } from "@/lib/entitlement";
@@ -137,7 +138,18 @@ export function ReminderTab() {
   const { t, locale } = useI18n();
   const { alert, general, hydrated, patchAlert, patchGeneral } =
     useMobileConfig();
+  const currentGoal = Number(alert.gold) || 1500;
+  const goalSuggestion = useGoalSuggestion(currentGoal);
+  const [shownFor, setShownFor] = useState<number | null>(null);
   const [proOpen, setProOpen] = useState(false);
+
+  // 曝光埋点：同一建议值只报一次，避免切 tab 或刷新放大计数。
+  useEffect(() => {
+    const value = goalSuggestion.suggestion?.value;
+    if (value === undefined || goalSuggestion.dismissed || shownFor === value) return;
+    setShownFor(value);
+    track("goal_suggestion_shown", { source: "behavior", value });
+  }, [goalSuggestion.suggestion, goalSuggestion.dismissed, shownFor]);
   const { entitlement, loading: entitlementLoading, uncertain } =
     useEntitlement();
   // 权益落定前不渲染引导，避免已购用户先看到一次推销再翻成解锁态。
@@ -287,18 +299,64 @@ export function ReminderTab() {
         description={t("mobile.reminder.goal.description")}
         tourId="goal"
       >
-        <div className="mobile-scroll-x flex gap-2 overflow-x-auto overflow-y-hidden pb-1">
-          {GOLD_OPTIONS.map((value) => (
-            <Chip
-              key={value}
-              selected={alert.gold === value}
-              onClick={() => patchAlert({ gold: value })}
-              label={t("mobile.reminder.goal.aria", { amount: value })}
-            >
-              {value} ml
-            </Chip>
-          ))}
-        </div>
+        <GoalStepper
+          value={currentGoal}
+          onChange={(next) => patchAlert({ gold: String(next) })}
+          label={t("mobile.reminder.goal.aria", { amount: currentGoal })}
+          caption={`${t("mobile.today.ring.cups", {
+            count: Math.round(currentGoal / 250),
+          })} · ${t("mobile.reminder.goal.stepHint")}`}
+        />
+        {!goalSuggestion.loading &&
+          goalSuggestion.suggestion &&
+          !goalSuggestion.dismissed && (
+            <div className="mt-3 rounded-lg border border-primary/25 bg-primary/[0.04] px-3 py-2.5">
+              <p className="text-[13px] font-medium leading-5">
+                {t("mobile.reminder.goal.suggestion", {
+                  amount: goalSuggestion.suggestion.value,
+                })}
+              </p>
+              <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+                {t("mobile.reminder.goal.suggestionBasis")} ·{" "}
+                {Math.round(goalSuggestion.suggestion.median)} ml
+              </p>
+              <div className="mt-2 flex items-center gap-3">
+                <button
+                  type="button"
+                  className="rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground"
+                  onClick={() => {
+                    const to = goalSuggestion.suggestion?.value;
+                    if (to === undefined) return;
+                    track("goal_suggestion_adopt", {
+                      source: "behavior",
+                      from: currentGoal,
+                      to,
+                    });
+                    goalSuggestion.dismiss();
+                    patchAlert({ gold: String(to) });
+                  }}
+                >
+                  {t("mobile.reminder.goal.adopt")}
+                </button>
+                <button
+                  type="button"
+                  className="text-xs text-muted-foreground underline underline-offset-2"
+                  onClick={() => {
+                    track("goal_suggestion_dismiss", {
+                      source: "behavior",
+                      value: goalSuggestion.suggestion?.value ?? 0,
+                    });
+                    goalSuggestion.dismiss();
+                  }}
+                >
+                  {t("mobile.reminder.goal.dismiss")}
+                </button>
+              </div>
+              <p className="mt-1.5 text-[10px] leading-4 text-muted-foreground">
+                {t("mobile.reminder.goal.suggestionHint")}
+              </p>
+            </div>
+          )}
       </MobileSection>
 
       <MobileSection
@@ -609,7 +667,11 @@ export function ReminderTab() {
         </button>
       )}
 
-      <ProIntroSheet open={proOpen} onClose={() => setProOpen(false)} />
+      <ProIntroSheet
+        open={proOpen}
+        onClose={() => setProOpen(false)}
+        entry="reminder_tab"
+      />
     </>
   );
 }

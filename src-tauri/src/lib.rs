@@ -25,6 +25,9 @@ mod desktop_widget;
 
 #[cfg(desktop)]
 mod desktop_relay;
+/// 桌面退出前给同步层留一个写「不可用」心跳的窗口。
+#[cfg(desktop)]
+mod graceful_exit;
 
 #[cfg(desktop)]
 mod autostart;
@@ -48,6 +51,9 @@ tauri::ios_plugin_binding!(init_plugin_shui_ios);
 mod auto_backup;
 #[cfg(all(target_os = "android", feature = "sideload"))]
 mod sideload_update;
+/// Play 渠道应用内更新：只在 Android 编译，侧载包不调用但共享同一份 Kotlin 插件。
+#[cfg(target_os = "android")]
+mod play_update;
 #[cfg(feature = "native-smoke")]
 mod native_smoke;
 
@@ -90,6 +96,7 @@ use tauri::Manager;
 /// native Activity loads the cdylib and calls this symbol instead of `main`.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let startup_at = std::time::Instant::now();
     // 必须在任何 GTK 初始化之前：Wayland 下没有置顶能力，改走 XWayland，
     // 让桌面小组件「窗口置顶」与全屏提醒覆盖生效（见函数注释）。
     #[cfg(target_os = "linux")]
@@ -160,6 +167,19 @@ pub fn run() {
                 .setup(|app, api| {
                     let handle = api.register_android_plugin("com.shui.app", "ReviewPlugin")?;
                     app.manage(review::ReviewBridge(handle));
+                    Ok(())
+                })
+                .build(),
+        );
+
+        // Play 渠道应用内更新（In-App Updates）：与评分同一套注册方式，
+        // 只有从 Play 安装的包能真正查到更新，其余情况 Kotlin 侧返回不可用。
+        builder = builder.plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("shui-play-update")
+                .setup(|app, api| {
+                    let handle =
+                        api.register_android_plugin("com.shui.app", "PlayUpdatePlugin")?;
+                    app.manage(play_update::PlayUpdateBridge(handle));
                     Ok(())
                 })
                 .build(),
@@ -248,9 +268,38 @@ pub fn run() {
         builder = builder.plugin(native_smoke::init());
     }
 
+    let startup_elapsed = startup_at.elapsed();
+
     let builder = builder
-        .setup(|app| {
+        .setup(move |app| {
             let app_handle = app.app_handle();
+
+            // 启动性能与原生崩溃兜底：iOS / 桌面没有 Crashlytics，
+            // 用 GA4 的 app_startup / native_crash 事件保住最基本的稳定性观测。
+            crate::desktop_analytics::log_app_startup(&app_handle, startup_elapsed);
+            #[cfg(any(desktop, target_os = "ios"))]
+            {
+                let crash_handle = app_handle.clone();
+                // 链上默认 hook 保留终端里的 panic 输出；上报放到独立线程，
+                // 避免 panic 发生在持有 analytics 状态锁的临界区时重入死锁。
+                let previous_hook = std::panic::take_hook();
+                std::panic::set_hook(Box::new(move |info| {
+                    previous_hook(info);
+                    let handle = crash_handle.clone();
+                    let message = info.to_string();
+                    std::thread::spawn(move || {
+                        crate::desktop_analytics::record_native_crash(
+                            &handle, &message, "", "rust",
+                        );
+                    });
+                }));
+            }
+            #[cfg(target_os = "ios")]
+            {
+                mobile::configure_analytics_queue(&app_handle);
+                crate::desktop_analytics::drain_native_queue(&app_handle);
+            }
+
             timer::bind_app_handle(app_handle.clone());
             data_backup::init(&app_handle)?;
             reminder_history::init(&app_handle);
@@ -258,6 +307,10 @@ pub fn run() {
             #[cfg(desktop)]
             {
                 setup::default(&app_handle);
+                // macOS 的 Cmd+Q / 托盘 Quit 走 AppKit terminate:，不会触发
+                // RunEvent::ExitRequested；装上钩子才能走同一条优雅退出心跳。
+                #[cfg(target_os = "macos")]
+                crate::graceful_exit::install_macos_hook(&app_handle);
 
                 // 桌面小组件小窗：读开关决定是否显示，并拉起全屏/锁屏巡检线程。
                 desktop_widget::init(&app_handle);
@@ -278,6 +331,23 @@ pub fn run() {
                 // 预创建全屏提醒窗口并保持隐藏：到点只 show()，避免透明空窗口
                 // 先于页面绘制出现在屏幕上挡操作（dev 下页面现场编译时尤其明显）。
                 crate::core::window::prewarm_reminder_windows(&app_handle);
+
+                // macOS 全局 Esc 的最后一道兜底：会话结束后巡检释放残留热键，
+                // 主窗口失活（切到其他 App）时若已无提醒会话也立即注销。
+                #[cfg(target_os = "macos")]
+                {
+                    crate::commands::start_escape_shortcut_watchdog(&app_handle);
+                    if let Some(main) = app_handle.get_webview_window("main") {
+                        let app = app_handle.clone();
+                        main.on_window_event(move |event| {
+                            if matches!(event, tauri::WindowEvent::Focused(false))
+                                && !crate::reminder_session::is_active()
+                            {
+                                crate::commands::unregister_escape_shortcut(&app);
+                            }
+                        });
+                    }
+                }
 
                 #[cfg(debug_assertions)]
                 if let Some(main) = app_handle.get_webview_window("main") {
@@ -320,6 +390,7 @@ pub fn run() {
         crate::desktop_widget::set_desktop_widget_always_on_top,
         crate::desktop_widget::open_desktop_widget_main,
         commands::reset_timer,
+        commands::sync_set_next_at,
         commands::pause_timer,
         crate::data_backup::export_drink_backup,
         crate::data_backup::preview_drink_import,
@@ -350,9 +421,11 @@ pub fn run() {
         crate::desktop_analytics::analytics_sync_properties,
         crate::desktop_analytics::analytics_is_enabled,
         crate::desktop_analytics::analytics_set_enabled,
+        crate::desktop_analytics::analytics_set_user_id,
         crate::desktop_analytics::analytics_launch_source,
         crate::desktop_analytics::analytics_record_exception,
-        commands::quit
+        commands::quit,
+        commands::exit_ready
     ]);
 
     // 移动端只暴露平台真正支持的命令；导出/备份走 SAF + 系统分享，
@@ -380,6 +453,7 @@ pub fn run() {
         mobile::start_timer,
         mobile::sync_reminder_schedule,
         mobile::sync_reminder_config,
+        mobile::sync_set_next_at,
         mobile::get_next_reminder,
         mobile::get_reminder_slots,
         mobile::set_remote_push_only,
@@ -410,6 +484,7 @@ pub fn run() {
         mobile::analytics_sync_properties,
         mobile::analytics_is_enabled,
         mobile::analytics_set_enabled,
+        mobile::analytics_set_user_id,
         mobile::analytics_record_exception,
         mobile::get_widget_status,
         mobile::refresh_widget,
@@ -460,7 +535,10 @@ pub fn run() {
         #[cfg(feature = "sideload")]
         sideload_update::sideload_open_install_settings,
         #[cfg(feature = "sideload")]
-        sideload_update::sideload_install_apk
+        sideload_update::sideload_install_apk,
+        crate::play_update::play_update_check,
+        crate::play_update::play_update_start,
+        crate::play_update::play_update_complete
     ]);
 
     // iOS 只暴露当前已落地的命令：前台计时、提醒会话、饮水记录与云备份复用
@@ -488,6 +566,7 @@ pub fn run() {
         mobile::start_timer,
         mobile::sync_reminder_schedule,
         mobile::sync_reminder_config,
+        mobile::sync_set_next_at,
         mobile::get_next_reminder,
         mobile::get_reminder_slots,
         mobile::set_remote_push_only,
@@ -529,7 +608,9 @@ pub fn run() {
         mobile::analytics_sync_properties,
         mobile::analytics_is_enabled,
         mobile::analytics_set_enabled,
+        mobile::analytics_set_user_id,
         mobile::analytics_record_exception,
+        mobile::ios_check_update,
         mobile::export_drink_backup,
         mobile::save_drink_history_csv,
         mobile::preview_drink_import,
@@ -552,6 +633,20 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_app, _event| {
+            // 退出请求（托盘 Quit / Cmd+Q / 系统关机）先拦下来，给同步层一个
+            // 把「本机不可用」写进房间的窗口；手机因此能立刻接手提醒，而不是
+            // 等 18 分钟不可达阈值。更新重启不拦：那是另一个进程的事。
+            #[cfg(desktop)]
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = _event {
+                if code != Some(tauri::RESTART_EXIT_CODE)
+                    && !crate::graceful_exit::is_ready()
+                {
+                    api.prevent_exit();
+                    crate::graceful_exit::begin_exit(_app);
+                }
+                return;
+            }
+
             // Finder reopens an existing app without spawning a second process.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen {
@@ -588,6 +683,8 @@ pub fn run() {
             #[cfg(any(desktop, target_os = "ios"))]
             if let tauri::RunEvent::Exit = _event {
                 crate::desktop_analytics::flush_state(_app);
+                #[cfg(target_os = "macos")]
+                crate::commands::unregister_escape_shortcut(_app);
             }
         });
 }

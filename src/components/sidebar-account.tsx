@@ -10,18 +10,23 @@
  * 未登录文案不给「登录 / 注册」这类空话——用户点它得有理由，
  * 所以提示行直接写明登录换来什么（换设备解锁 Pro）。
  */
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { ChevronRight, Download } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { isProEdition } from "@/lib/edition";
+import { trackOnce } from "@/lib/analytics";
 import {
   openProDesktop,
   useProDesktopNudge,
 } from "@/components/pro-desktop-build";
 import { UpdateDot } from "@/components/ui/update-dot";
+import { Spinner } from "@/components/ui/spinner";
+import { AccountAvatar } from "@/components/ui/account-avatar";
 import { useCloudAccount } from "@/hooks/use-cloud-account";
 import { useCloudEntitlement } from "@/hooks/use-cloud-entitlement";
 import { isProUnlocked } from "@/lib/entitlement";
+import { accountDisplayName } from "@/lib/account-display";
 import { cn } from "@/lib/utils";
 
 export function SidebarAccount() {
@@ -35,8 +40,6 @@ export function SidebarAccount() {
     configured,
     busy,
     pendingProvider,
-    failed,
-    failedProvider,
     signIn,
   } = useCloudAccount();
   // 公开仓的 useEntitlement 走 stub 恒返回 free，读不到手机上的买断；
@@ -47,6 +50,20 @@ export function SidebarAccount() {
     uncertain,
   } = useCloudEntitlement();
   const { showDot } = useProDesktopNudge();
+
+  // 侧栏 Pro 入口曝光：之前只有点击没有曝光，算不出入口级转化率。
+  const proViewLogged = useRef(false);
+  useEffect(() => {
+    if (proViewLogged.current || !ready || !account) return;
+    if (entitlementLoading || uncertain) return;
+    if (isProUnlocked(entitlement)) return;
+    proViewLogged.current = true;
+    trackOnce("pro_view:sidebar", "pro_view", {
+      surface: "sidebar",
+      reason: "account_entry",
+      channel: "desktop",
+    });
+  }, [ready, account, entitlement, entitlementLoading, uncertain]);
 
   // 没配 Firebase 就没有账号体系，入口不该出现。
   if (!configured) return null;
@@ -82,52 +99,46 @@ export function SidebarAccount() {
                   : "border border-border hover:bg-accent"
               )}
             >
-              {busy && pendingProvider === item
-                ? t("settings.data.cloud.working")
-                : t(
-                    item === "apple"
-                      ? "settings.data.cloud.continueWithApple"
-                      : "settings.data.cloud.continueWithGoogle"
-                  )}
+              {busy && pendingProvider === item ? (
+                <>
+                  <Spinner className="mr-1.5 h-3 w-3" />
+                  {t("settings.data.cloud.working")}
+                </>
+              ) : (
+                t(
+                  item === "apple"
+                    ? "settings.data.cloud.continueWithApple"
+                    : "settings.data.cloud.continueWithGoogle"
+                )
+              )}
             </button>
           ))}
         </div>
-        <p
-          className={cn(
-            "mt-1.5 px-1 text-[11px] leading-4",
-            failed ? "text-destructive" : "text-muted-foreground"
-          )}
-        >
-          {failed
-            ? t(
-                failedProvider === "apple"
-                  ? "settings.data.cloud.error.apple"
-                  : "settings.data.cloud.error.google"
-              )
-            : t("account.signInHint")}
+        <p className="mt-1.5 px-1 text-[11px] leading-4 text-muted-foreground">
+          {t("account.signInHint")}
         </p>
       </div>
     );
   }
 
-  const email = account.email ?? "";
-  // Gmail 的本地部分通常能认出人；邮箱缺失时退回首字母占位。
-  const initial = (email[0] ?? "?").toUpperCase();
   const unlocked = isProUnlocked(entitlement);
+  // 昵称优先、邮箱兜底；uid 对用户无意义，任何界面都不展示。
+  const label = accountDisplayName(account);
 
   return (
     <>
+      {/* 点开看的是「我是谁、Pro 解锁没、怎么换账号」，对应独立的
+          「账户与 Pro」页；数据与备份页只承载云备份/导入导出，不再作为
+          账号入口的落地页（旧版曾链到 /setting/data/，是加入 Pro 页前的遗留）。 */}
       <Link
-        href="/setting/data/"
-        title={email || t("settings.data.account.title")}
+        href="/setting/pro/?from=sidebar"
+        title={label || t("settings.data.account.title")}
         className="flex min-h-[54px] items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-accent"
       >
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-medium text-primary">
-          {initial}
-        </span>
+        <AccountAvatar account={account} className="h-7 w-7 text-[11px]" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-xs leading-4">
-            {email || t("settings.data.account.title")}
+            {label || t("settings.data.account.title")}
           </span>
           <span
             className={cn(

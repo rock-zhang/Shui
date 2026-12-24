@@ -4,6 +4,7 @@ import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
 import { UpdateProvider } from "@/components/update-provider";
 import { CloudBackupAutomation } from "@/components/cloud-backup-automation";
+import { ConfigStoreRepair } from "@/components/config-store-repair";
 import { I18nProvider } from "@/lib/i18n";
 
 const geistSans = Geist({
@@ -57,6 +58,9 @@ export default function RootLayout({
           <I18nProvider>
             <UpdateProvider>{children}</UpdateProvider>
             <CloudBackupAutomation />
+            {/* 修复被旧版同步层写坏的 config_store。必须挂在根布局：
+                桌面端在 /setting/*、移动端在 /，两边都过根布局。 */}
+            <ConfigStoreRepair />
           </I18nProvider>
         </ThemeProvider>
       </body>

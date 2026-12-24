@@ -165,6 +165,9 @@ dependencies {
     // 由 ReviewPlugin 统一 try-catch 降级，不影响其它功能。
     // 该库只依赖 play-services-tasks，不引入广告 ID 相关权限。
     implementation("com.google.android.play:review:2.0.1")
+    // Play In-App Updates：共享的 PlayUpdatePlugin 依赖该库（公开仓侧载包
+    // 运行时不会调用，保留依赖只为共享 Kotlin 源码能编译通过）。
+    implementation("com.google.android.play:app-update:2.1.0")
     // Google 一键登录：Credential Manager + Google ID token。
     // 没有 Play 服务时 GoogleAuthPlugin 会 reject，前端隐藏入口。
     implementation("androidx.credentials:credentials:1.3.0")

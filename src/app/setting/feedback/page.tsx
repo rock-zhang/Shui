@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowLeft, Copy, Mail, Send } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -247,7 +248,7 @@ export default function FeedbackPage() {
           disabled={messageInvalid || replyInvalid || submitting}
           onClick={() => void submit()}
         >
-          <Send className="mr-2 h-4 w-4" />
+          {submitting ? <Spinner /> : <Send className="mr-2 h-4 w-4" />}
           {submitting ? t("feedback.submitting") : t("feedback.submit")}
         </Button>
         <Button variant="ghost" size="lg" onClick={() => void copyEmail()}>

@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { Award, Flame } from "lucide-react";
+import { createPortal } from "react-dom";
 import { Progress } from "@/components/ui/progress";
 import {
   Sheet,
@@ -21,6 +22,7 @@ import { useDayChange } from "@/hooks/use-day-change";
 import { useI18n } from "@/lib/i18n";
 import { onRefresh } from "@/lib/mobile";
 import { ackStreak, getStreak, type StreakInfo } from "@/lib/streak";
+import { track } from "@/lib/analytics";
 
 /** 与 Rust 侧 MILESTONES 保持一致，仅用于展示节点。 */
 const MILESTONES = [7, 30, 100];
@@ -53,6 +55,10 @@ export function StreakBadge({ fallback }: { fallback?: ReactNode } = {}) {
       if (next.milestone > 0 && celebrated.current !== next.milestone) {
         celebrated.current = next.milestone;
         setBanner(next.milestone);
+        track("streak_milestone_reached", {
+          days: next.milestone,
+          source: "mobile",
+        });
         void ackStreak(next.milestone);
       }
     });
@@ -77,8 +83,11 @@ export function StreakBadge({ fallback }: { fallback?: ReactNode } = {}) {
   const badgeVisible = !!streak && streak.current > 0;
 
   // 里程碑横幅独立挂载：即使连续天数还没回来也要能弹。
+  // 横幅固定贴视口顶部，必须 portal 到 body：今日页顶栏在徽章墙 / 同步
+  // 子页打开时会挂 transform 视差，留在 header 内的 fixed 会变成相对页头定位。
   const bannerNode =
     banner > 0 ? (
+      createPortal(
       <div
         role="status"
         className="streak-banner fixed inset-x-3 top-[calc(max(env(safe-area-inset-top,0px),var(--app-inset-top,0px))+8px)] z-50 flex items-center gap-2.5 rounded-2xl border border-border bg-card p-3 shadow-lg"
@@ -104,7 +113,9 @@ export function StreakBadge({ fallback }: { fallback?: ReactNode } = {}) {
         >
           {t("streak.milestone.view")}
         </button>
-      </div>
+      </div>,
+      document.body
+      )
     ) : null;
 
   // 还没有连续天数时（新用户第一天）用调用方给的占位（今日页传日期），

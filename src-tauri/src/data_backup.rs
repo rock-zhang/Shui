@@ -213,8 +213,17 @@ fn validate_days(days: &Days) -> Result<HashSet<String>, String> {
             ));
         }
         let total = number(&value["total"]).ok_or(t("err.backup_invalid_total"))?;
-        if number(&value["goal"]).filter(|n| *n > 0).is_none() {
-            return Err(t("err.backup_invalid_goal").into());
+        // goal 可选：Pro 同步合并产物（crates/pro merge_day）在远端 goal 快照
+        // 为 0 时不写该字段，一条这样的记录不能把云备份与恢复全部卡死。
+        // 展示层早有兜底（normalizeDrinkDay 对缺失 goal 回落当前目标），
+        // 这里缺失/null/0 一律接受；存在但非法（负数、小数、字符串、超上限）仍拒绝。
+        match value.get("goal") {
+            None | Some(Value::Null) => {}
+            Some(goal) => {
+                if goal.as_u64().filter(|n| *n <= MAX_NUMBER).is_none() {
+                    return Err(t("err.backup_invalid_goal").into());
+                }
+            }
         }
         let entries = value["entries"]
             .as_array()
@@ -430,7 +439,10 @@ pub fn build_backup_bytes(app_handle: &AppHandle) -> Result<Vec<u8>, String> {
 fn build_backup_bytes_if_any(app_handle: &AppHandle) -> Result<Option<Vec<u8>>, String> {
     let _writer = WRITER.lock().map_err(|_| t("err.store_unavailable"))?;
     let store = app_handle.store(HISTORY).map_err(|e| e.to_string())?;
-    let days = snapshot(store.as_ref());
+    let days = fill_missing_goals(
+        snapshot(store.as_ref()),
+        crate::drink_store::goal_amount(app_handle),
+    );
     if days.is_empty() {
         return Ok(None);
     }
@@ -658,7 +670,32 @@ fn reminder_day(value: &Value) -> Option<Value> {
     }
 }
 
-/// 只导出可跨端复用的设置：提醒节奏、目标、音效、语言。
+/// `"HH:MM"` 合法性校验（与前端 `CLOCK_PATTERN` 一致）。
+fn is_clock_string(value: &Value) -> bool {
+    let Some(text) = value.as_str() else {
+        return false;
+    };
+    let bytes = text.as_bytes();
+    if bytes.len() != 5 || bytes[2] != b':' {
+        return false;
+    }
+    let digits_ok = bytes
+        .iter()
+        .enumerate()
+        .all(|(index, byte)| index == 2 || byte.is_ascii_digit());
+    if !digits_ok {
+        return false;
+    }
+    let hour = (bytes[0] - b'0') * 10 + (bytes[1] - b'0');
+    let minute = (bytes[3] - b'0') * 10 + (bytes[4] - b'0');
+    hour < 24 && minute < 60
+}
+
+fn is_reminder_tone(value: &Value) -> bool {
+    matches!(value.as_str(), Some("default" | "office"))
+}
+
+/// 只导出可跨端复用的设置：提醒节奏、目标、音效、勿扰、语气、语言。
 /// 自启 / 全屏 / 小组件 / 托盘等平台专属字段不进云快照。
 fn shared_config(raw: &Map<String, Value>) -> Value {
     let mut config = Map::new();
@@ -697,15 +734,24 @@ fn shared_config(raw: &Map<String, Value>) -> Value {
             config.insert("alert".to_owned(), Value::Object(alert));
         }
     }
-    if let Some(sound) = raw
-        .get("general")
-        .and_then(Value::as_object)
-        .and_then(|general| general.get("isSound"))
-        .filter(|value| value.is_boolean())
-    {
+    if let Some(source) = raw.get("general").and_then(Value::as_object) {
         let mut general = Map::new();
-        general.insert("isSound".to_owned(), sound.clone());
-        config.insert("general".to_owned(), Value::Object(general));
+        for key in ["isSound", "quietEnabled"] {
+            if let Some(value) = source.get(key).filter(|value| value.is_boolean()) {
+                general.insert(key.to_owned(), value.clone());
+            }
+        }
+        for key in ["quietStart", "quietEnd"] {
+            if let Some(value) = source.get(key).filter(|value| is_clock_string(value)) {
+                general.insert(key.to_owned(), value.clone());
+            }
+        }
+        if let Some(tone) = source.get("reminderTone").filter(|value| is_reminder_tone(value)) {
+            general.insert("reminderTone".to_owned(), tone.clone());
+        }
+        if !general.is_empty() {
+            config.insert("general".to_owned(), Value::Object(general));
+        }
     }
     if let Some(language) = raw.get("language").and_then(Value::as_str) {
         config.insert("language".to_owned(), Value::String(language.to_owned()));
@@ -749,10 +795,36 @@ fn cloud_summary(
     }
 }
 
+/// 给缺失 goal 的结构化日条目补上当前目标快照。
+///
+/// Pro 同步合并产物可能没有 goal；云快照补上后，恢复到新设备的
+/// 「是否达标」判断也有据可依。口径与展示层一致：normalizeDrinkDay
+/// 对缺失 goal 同样回落到当前目标。纯数字旧记录与已有 goal 不动。
+fn fill_missing_goals(mut days: Days, goal: u64) -> Days {
+    if goal == 0 {
+        return days;
+    }
+    for (_, value) in days.iter_mut() {
+        // 缺失/null 与 0 等价（同步层把「未提供」导出成 0）；顺带修掉
+        // 类型不对的垃圾值（字符串/负数/小数），统一补成有效快照。
+        if value.is_object()
+            && value
+                .get("goal")
+                .map_or(true, |goal| goal.as_u64().filter(|n| *n > 0).is_none())
+        {
+            value["goal"] = Value::from(goal);
+        }
+    }
+    days
+}
+
 fn build_cloud_snapshot(app: &AppHandle) -> Result<CloudSnapshot, String> {
     let _writer = WRITER.lock().map_err(|_| t("err.store_unavailable"))?;
     let history = app.store(HISTORY).map_err(|error| error.to_string())?;
-    let days = snapshot(history.as_ref());
+    let days = fill_missing_goals(
+        snapshot(history.as_ref()),
+        crate::drink_store::goal_amount(app),
+    );
     validate_days(&days)?;
 
     let config_store = app.store(CONFIG).map_err(|error| error.to_string())?;
@@ -885,19 +957,41 @@ fn apply_shared_config(app: &AppHandle, remote: &Value) -> Result<usize, String>
             applied += alert_applied;
         }
     }
-    if let Some(sound) = config
-        .get("general")
-        .and_then(Value::as_object)
-        .and_then(|general| general.get("isSound"))
-        .filter(|value| value.is_boolean())
-    {
+    if let Some(remote_general) = config.get("general").and_then(Value::as_object) {
         let mut general = store
             .get("general")
             .and_then(|value| value.as_object().cloned())
             .unwrap_or_default();
-        general.insert("isSound".to_owned(), sound.clone());
-        store.set("general", Value::Object(general));
-        applied += 1;
+        let mut general_applied = 0;
+        for key in ["isSound", "quietEnabled"] {
+            if let Some(value) = remote_general
+                .get(key)
+                .filter(|value| value.is_boolean())
+            {
+                general.insert(key.to_owned(), value.clone());
+                general_applied += 1;
+            }
+        }
+        for key in ["quietStart", "quietEnd"] {
+            if let Some(value) = remote_general
+                .get(key)
+                .filter(|value| is_clock_string(value))
+            {
+                general.insert(key.to_owned(), value.clone());
+                general_applied += 1;
+            }
+        }
+        if let Some(tone) = remote_general
+            .get("reminderTone")
+            .filter(|value| is_reminder_tone(value))
+        {
+            general.insert("reminderTone".to_owned(), tone.clone());
+            general_applied += 1;
+        }
+        if general_applied > 0 {
+            store.set("general", Value::Object(general));
+            applied += general_applied;
+        }
     }
     if let Some(language) = config
         .get("language")
@@ -1053,7 +1147,6 @@ mod tests {
             assert!(parse_backup(&encode(Days::from([("20261022".into(), value)]))).is_err());
         }
         for (field, bad) in [
-            ("goal", json!(0)),
             ("schemaVersion", json!(2)),
             ("total", json!(50)),
         ] {
@@ -1061,6 +1154,64 @@ mod tests {
             value[field] = bad;
             assert!(parse_backup(&encode(Days::from([("20261022".into(), value)]))).is_err());
         }
+    }
+
+    #[test]
+    fn accepts_goalless_days_from_sync_merge_but_rejects_illegal_goals() {
+        // Pro 同步合并产物：结构化但缺 goal（或 goal=0），必须能备份与恢复，
+        // 否则一条记录就把两个入口全部卡死（2026-12-20 手机端实报）。
+        let goalless = json!({ "schemaVersion": 1, "total": 300, "legacyTotal": 300,
+            "entries": [{ "amount": 100, "timestamp": "2026-10-22T01:00:00Z", "requestId": "manual:one" }] });
+        let zero = json!({ "schemaVersion": 1, "total": 300, "goal": 0, "entries": [] });
+        let days = Days::from([
+            ("20261022".into(), goalless.clone()),
+            ("20261023".into(), zero.clone()),
+        ]);
+        assert_eq!(
+            parse_backup(&encode(days)).unwrap().drink_history,
+            Days::from([("20261022".into(), goalless), ("20261023".into(), zero)])
+        );
+        // 存在但非法仍然拒绝：负数、小数、字符串、超上限。
+        for bad in [json!(-1), json!(1.5), json!("1000"), json!(MAX_NUMBER + 1)] {
+            let mut value = day();
+            value["goal"] = bad.clone();
+            assert!(
+                parse_backup(&encode(Days::from([("20261022".into(), value)]))).is_err(),
+                "非法 goal {bad} 必须被拒绝"
+            );
+        }
+    }
+
+    #[test]
+    fn fill_missing_goals_only_touches_goalless_objects() {
+        let days = Days::from([
+            (
+                "20261022".into(),
+                json!({ "schemaVersion": 1, "total": 300, "entries": [] }),
+            ),
+            ("20261021".into(), json!(800)),
+            ("20261020".into(), day()),
+        ]);
+        let filled = fill_missing_goals(days, 1000);
+        // 缺 goal 的对象补上当前目标；纯数字旧记录与已有 goal 的不动。
+        assert_eq!(filled["20261022"]["goal"], 1000);
+        assert_eq!(filled["20261021"], 800);
+        assert_eq!(filled["20261020"]["goal"], 1500);
+        // goal=0 与缺失等价，同样补齐。
+        let days = Days::from([(
+            "20261022".into(),
+            json!({ "schemaVersion": 1, "total": 300, "goal": 0, "entries": [] }),
+        )]);
+        assert_eq!(fill_missing_goals(days, 1000)["20261022"]["goal"], 1000);
+        // 没有可用目标时原样返回，不引入 0 值 goal。
+        let days = Days::from([
+            (
+                "20261022".into(),
+                json!({ "schemaVersion": 1, "total": 300, "entries": [] }),
+            ),
+        ]);
+        let untouched = fill_missing_goals(days, 0);
+        assert!(untouched["20261022"].get("goal").is_none());
     }
 
     #[test]
@@ -1355,7 +1506,11 @@ mod tests {
                 "timeStart": "09:00", "timeEnd": "18:00",
                 "quickAmounts": [200, 300], "isCountDown": true
             },
-            "general": { "isSound": true, "isAutoStart": true, "isDesktopWidget": true },
+            "general": {
+                "isSound": true, "quietEnabled": true, "quietStart": "12:00",
+                "quietEnd": "13:30", "reminderTone": "office",
+                "isAutoStart": true, "isDesktopWidget": true
+            },
             "language": "en-US",
             "other": { "x": 1 }
         });
@@ -1364,7 +1519,13 @@ mod tests {
         assert_eq!(config["alert"]["weekdays"], json!([1, 2]));
         assert_eq!(config["alert"]["quickAmounts"], json!([200, 300]));
         assert!(config["alert"].get("isCountDown").is_none());
-        assert_eq!(config["general"], json!({ "isSound": true }));
+        assert_eq!(
+            config["general"],
+            json!({
+                "isSound": true, "quietEnabled": true, "quietStart": "12:00",
+                "quietEnd": "13:30", "reminderTone": "office"
+            })
+        );
         assert_eq!(config["language"], "en-US");
         assert!(config.get("other").is_none());
     }
@@ -1373,7 +1534,10 @@ mod tests {
     fn cloud_config_drops_invalid_quick_amounts_and_unknown_language_shapes() {
         let raw = json!({
             "alert": { "gap": 60, "quickAmounts": [5, 2010] },
-            "general": { "isSound": "yes" },
+            "general": {
+                "isSound": "yes", "quietEnabled": 1, "quietStart": "25:00",
+                "quietEnd": "7:00", "reminderTone": "angry"
+            },
             "language": 7
         });
         let config = shared_config(raw.as_object().unwrap());

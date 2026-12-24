@@ -54,9 +54,71 @@ interface CloudFirebaseConfig {
 export interface CloudIdentity {
   uid: string;
   email: string | null;
+  /** 昵称：Google 由 Firebase 直接给出；Apple 需客户端在首次授权时自存（见下）。 */
+  displayName: string | null;
+  /** 头像：仅 Google 提供；Apple 没有头像，恒为 null。 */
+  photoURL: string | null;
   anonymous: boolean;
   /** 已绑定的登录方式（`google.com` / `apple.com`），用于区分账号来源。 */
   providerIds?: string[];
+}
+
+/**
+ * Apple 的姓名只在**首次授权**（勾选「共享姓名」）时通过授权面板给一次，
+ * Firebase 的 Apple provider 不会把它写进用户资料——idToken 里根本没有姓名。
+ * 所以拿到后必须按 uid 存在本地，之后每次组装身份时读回来。
+ */
+const APPLE_NAME_PREFIX = "shui:apple-name:";
+
+function appleNameKey(uid: string): string {
+  return `${APPLE_NAME_PREFIX}${uid}`;
+}
+
+function readAppleName(uid: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(appleNameKey(uid)) || null;
+  } catch {
+    return null;
+  }
+}
+
+function writeAppleName(uid: string, name: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(appleNameKey(uid), name);
+  } catch {
+    // 存储不可用只影响昵称展示，不影响登录。
+  }
+}
+
+/**
+ * 组装统一的身份快照。displayName / photoURL 优先读 Firebase 用户资料
+ * （Google 登录会填充），Apple 账号回落到首次授权时自存的本地姓名。
+ */
+function identityFromUser(user: User): CloudIdentity {
+  const linkedName = user.providerData.find(
+    (info) => info?.displayName
+  )?.displayName;
+  const linkedPhoto = user.providerData.find(
+    (info) => info?.photoURL
+  )?.photoURL;
+  const displayName =
+    user.displayName ??
+    linkedName ??
+    (user.providerData.some((info) => info?.providerId === "apple.com")
+      ? readAppleName(user.uid)
+      : null);
+  return {
+    uid: user.uid,
+    email: user.email,
+    displayName: displayName || null,
+    photoURL: user.photoURL ?? linkedPhoto ?? null,
+    anonymous: user.isAnonymous,
+    providerIds: user.providerData
+      .map((info) => info?.providerId ?? "")
+      .filter(Boolean),
+  };
 }
 
 /** 必须写成静态的 `process.env.NEXT_PUBLIC_*`，Next 才会在编译期内联。 */
@@ -159,14 +221,7 @@ export async function ensureCloudUid(): Promise<string | null> {
 export function currentCloudIdentity(): CloudIdentity | null {
   const user = cloudAuth()?.currentUser;
   if (!user) return null;
-  return {
-    uid: user.uid,
-    email: user.email,
-    anonymous: user.isAnonymous,
-    providerIds: user.providerData
-      .map((info) => info?.providerId ?? "")
-      .filter(Boolean),
-  };
+  return identityFromUser(user);
 }
 
 /**
@@ -182,18 +237,7 @@ export function watchCloudIdentity(
     return () => {};
   }
   return onAuthStateChanged(instance, (user) => {
-    listener(
-      user
-        ? {
-            uid: user.uid,
-            email: user.email,
-            anonymous: user.isAnonymous,
-            providerIds: user.providerData
-              .map((info) => info?.providerId ?? "")
-              .filter(Boolean),
-          }
-        : null
-    );
+    listener(user ? identityFromUser(user) : null);
   });
 }
 
@@ -442,6 +486,9 @@ function appleFirebaseCredential(idToken: string, rawNonce: string): AuthCredent
  * invalid-credential。桌面与 iOS 的 nonce 口径一致，都是 lowercase hex；
  * 交给 Apple 的 hash 由 Rust / Swift 生成，这里只需把未哈希原值透传。
  *
+ * `fullName` 是首次授权面板（用户勾选「共享姓名」）给的一次性姓名，Firebase
+ * 不会保存，登录成功后必须立刻按 uid 自存（见 identityFromUser）。
+ *
  * 这里**直接** `signInWithCredential`：Apple 身份不能同时属于两个 Firebase
  * 账号，先 link 匿名 uid 必然失败（credential-already-in-use），且失败时
  * id_token 已被消费，只能再授权一次——用户会被迫点两次。直接登录以已有
@@ -450,7 +497,8 @@ function appleFirebaseCredential(idToken: string, rawNonce: string): AuthCredent
  */
 export async function signInWithAppleIdToken(
   idToken: string,
-  rawNonce: string
+  rawNonce: string,
+  fullName?: string | null
 ): Promise<void> {
   const instance = cloudAuth();
   if (!instance) throw new Error("cloud_not_configured");
@@ -459,6 +507,9 @@ export async function signInWithAppleIdToken(
       instance,
       appleFirebaseCredential(idToken, rawNonce)
     );
+    const name = fullName?.trim();
+    const uid = instance.currentUser?.uid;
+    if (name && uid) writeAppleName(uid, name);
   } catch (error) {
     console.error(`[apple] signIn failed code=${authErrorCode(error)}`);
     throw error;

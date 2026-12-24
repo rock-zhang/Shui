@@ -9,23 +9,25 @@
  * 分别是免费版和 Pro 的答案。
  */
 import { createPortal } from "react-dom";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { ArrowLeft, Check, Minus, Sparkles } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button } from "@/components/ui/button";
 import { ProRelayArt } from "@/components/pro-relay-art";
 import { useBackToClose } from "@/hooks/use-back-to-close";
+import { useCallback } from "react";
 import { useEdgeSwipeBack } from "@/hooks/use-edge-swipe-back";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { usePlatform } from "@/hooks/use-platform";
 import { useSlideIn } from "@/hooks/use-slide-in";
 import { useI18n, type MessageKey } from "@/lib/i18n";
-import { hasProCode } from "@/lib/edition";
+import { hasProCode, resolveProChannel } from "@/lib/edition";
 import {
   proCompareKey,
   type ProCompareRow,
 } from "@/lib/pro-copy";
 import { PLAY_STORE_URL } from "@/lib/pro-links";
+import { durationBucket, track, trackFunnel } from "@/lib/analytics";
 import { proModule } from "@/pro";
 import { MobileSection } from "./ui";
 
@@ -49,9 +51,12 @@ const COMPARE_GROUPS: Array<{
 export function ProIntroSheet({
   open,
   onClose,
+  entry = "mobile_intro_sheet",
 }: {
   open: boolean;
   onClose: () => void;
+  /** 打开来源（侧栏/统计锁/同步 gate 等），写入 pro_view 的 reason 维度。 */
+  entry?: string;
 }) {
   const { t } = useI18n();
   const { isIOS } = usePlatform();
@@ -60,11 +65,33 @@ export function ProIntroSheet({
   // （绕开 React state，避免每帧重渲染导致不跟手）。
   const sheetRef = useRef<HTMLDivElement>(null);
   const { mounted, style, handleTransitionEnd } = useSlideIn(open);
+  const openedAtRef = useRef(0);
+  const dismissedRef = useRef(false);
+  useEffect(() => {
+    if (!open) return;
+    dismissedRef.current = false;
+    openedAtRef.current = Date.now();
+  }, [open]);
 
   // iOS：左边缘右滑返回，位移直接写进 sheetRef；Android 与桌面保持原样。
+  const handleClose = useCallback(() => {
+    if (!dismissedRef.current) {
+      dismissedRef.current = true;
+      track("pro_paywall_dismiss", {
+        surface: "mobile_intro_sheet",
+        channel: resolveProChannel(),
+        reason: "back",
+        duration_bucket: durationBucket(
+          openedAtRef.current ? Date.now() - openedAtRef.current : 0
+        ),
+      });
+    }
+    onClose();
+  }, [onClose]);
+
   const edgeSwipe = useEdgeSwipeBack({
     enabled: isIOS,
-    onClose,
+    onClose: handleClose,
     targetRef: sheetRef,
   });
 
@@ -73,7 +100,25 @@ export function ProIntroSheet({
 
   // 面板铺满全屏，必须吃掉 Android 返回键，否则一次返回就退回桌面。
   // 挂 mounted 而不是 open，退场动画结束后才注销返回键接管。
-  useBackToClose(mounted, onClose);
+  useBackToClose(mounted, handleClose);
+
+  // 移动端 Pro 面板此前完全没有埋点，桌面 /setting/pro 却有，导致转化漏斗
+  // 在移动端断档。打开即曝光（surface 区分入口），对比表另报一条。
+  const viewed = useRef(false);
+  useEffect(() => {
+    if (!mounted || viewed.current) return;
+    viewed.current = true;
+    if (!openedAtRef.current) openedAtRef.current = Date.now();
+    trackFunnel("pro_view", {
+      surface: "mobile_intro_sheet",
+      reason: entry,
+      channel: resolveProChannel(),
+    });
+    trackFunnel("pro_compare_view", {
+      surface: "mobile_intro_sheet",
+      reason: entry,
+    });
+  }, [mounted, entry]);
 
   if (!mounted) return null;
 
@@ -92,7 +137,7 @@ export function ProIntroSheet({
           size="icon"
           className="h-9 w-9 shrink-0"
           aria-label={t("pro.back")}
-          onClick={onClose}
+          onClick={handleClose}
         >
           <ArrowLeft className="h-5 w-5" />
         </Button>

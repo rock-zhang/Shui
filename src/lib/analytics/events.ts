@@ -40,6 +40,8 @@ export const ANALYTICS_EVENTS = {
   notification_opened: "notification_opened",
   notification_dismissed: "notification_dismissed",
   notification_action_drink: "notification_action_drink",
+  // 通知上的「暂停提醒」（接管提醒专属按钮）
+  notification_action_pause: "notification_action_pause",
   reminder_delivered: "reminder_delivered",
   reminder_schedule_failed: "reminder_schedule_failed",
   goal_notification_shown: "goal_notification_shown",
@@ -106,6 +108,15 @@ export const ANALYTICS_EVENTS = {
   cross_device_pair_result: "cross_device_pair_result",
   sync_card_view: "sync_card_view",
   sync_action: "sync_action",
+  // 同步结果侧：上传/拉取成败与延迟（失败必报，成功每端每天首条）
+  sync_cycle_result: "sync_cycle_result",
+  // 主设备（负责提醒的一端）切换：natural / offline / takeover / handback
+  sync_primary_change: "sync_primary_change",
+  // 接力提醒：临时接管开始 / 结束
+  relay_takeover_start: "relay_takeover_start",
+  relay_takeover_end: "relay_takeover_end",
+  // 对端 presence 在线 / 离线翻转：在线率与掉线次数口径
+  sync_presence_state: "sync_presence_state",
 
   // 反馈 / 评价
   feedback_entry_open: "feedback_entry_open",
@@ -153,6 +164,44 @@ export const ANALYTICS_EVENTS = {
 
   // Apple 健康同步开关（仅 iOS）
   health_sync_toggle: "health_sync_toggle",
+
+  // 统计页 · 近 7 天小结（隐藏入口，本地计算）
+  weekly_insight_open: "weekly_insight_open",
+  weekly_insight_adopt: "weekly_insight_adopt",
+  weekly_insight_undo: "weekly_insight_undo",
+
+  // 每日目标建议（行为自校准）
+  goal_suggestion_shown: "goal_suggestion_shown",
+  goal_suggestion_adopt: "goal_suggestion_adopt",
+  goal_suggestion_dismiss: "goal_suggestion_dismiss",
+
+  // 留存关键节点：连续达标里程碑 / 徽章解锁 / 加密自动备份全链路。
+  // 这三类界面此前只有展示没有埋点，无法回答「成就体系有没有用」。
+  streak_milestone_reached: "streak_milestone_reached",
+  growth_badge_unlocked: "growth_badge_unlocked",
+  auto_backup_action: "auto_backup_action",
+
+  // 激活 / 流失归因骨架（原生侧合成，保证三端口径一致）
+  user_activated: "user_activated",
+  winback_app_open: "winback_app_open",
+  churn_risk_snapshot: "churn_risk_snapshot",
+  daily_health_snapshot: "daily_health_snapshot",
+
+  // 调优与付费细粒度节点
+  goal_changed: "goal_changed",
+  reminder_gap_changed: "reminder_gap_changed",
+  pro_paywall_price_view: "pro_paywall_price_view",
+  purchase_sheet_dismiss: "purchase_sheet_dismiss",
+  // 付费墙关闭 / 离开（带停留时长分桶与关闭原因）
+  pro_paywall_dismiss: "pro_paywall_dismiss",
+  // 付费墙价格不可用（商店不可用 / 商品加载失败 / 非 Play 安装）
+  pro_paywall_unavailable: "pro_paywall_unavailable",
+  // 已购权益失效（服务端判定 inactive / 退款）
+  pro_entitlement_revoked: "pro_entitlement_revoked",
+
+  // 原生崩溃与启动性能（iOS / 桌面无 Crashlytics 时的兜底）
+  native_crash: "native_crash",
+  app_startup: "app_startup",
 } as const;
 
 export type AnalyticsEventName =

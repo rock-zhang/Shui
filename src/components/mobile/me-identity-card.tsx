@@ -17,10 +17,13 @@
  */
 import { UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { AccountAvatar } from "@/components/ui/account-avatar";
 import { SignOutButton } from "@/components/sign-out-button";
 import { useI18n } from "@/lib/i18n";
 import { useCloudAccount } from "@/hooks/use-cloud-account";
 import { isProEdition } from "@/lib/edition";
+import { accountDisplayName } from "@/lib/account-display";
 import { ProStatusLine } from "@/components/pro-status";
 
 export function MeIdentityCard({
@@ -40,8 +43,6 @@ export function MeIdentityCard({
     configured,
     busy,
     pendingProvider,
-    failed,
-    failedProvider,
     signIn,
   } = useCloudAccount();
 
@@ -135,25 +136,21 @@ export function MeIdentityCard({
                   disabled={busy}
                   onClick={() => void signIn(item)}
                 >
-                  {busy && pendingProvider === item
-                    ? t("settings.data.cloud.working")
-                    : t(
-                        item === "apple"
-                          ? "settings.data.cloud.continueWithApple"
-                          : "settings.data.cloud.continueWithGoogle"
-                      )}
+                  {busy && pendingProvider === item ? (
+                    <>
+                      <Spinner />
+                      {t("settings.data.cloud.working")}
+                    </>
+                  ) : (
+                    t(
+                      item === "apple"
+                        ? "settings.data.cloud.continueWithApple"
+                        : "settings.data.cloud.continueWithGoogle"
+                    )
+                  )}
                 </Button>
               ))}
             </div>
-          )}
-          {failed && (
-            <p role="alert" className="mt-2 text-xs leading-5 text-destructive">
-              {t(
-                failedProvider === "apple"
-                  ? "settings.data.cloud.error.apple"
-                  : "settings.data.cloud.error.google"
-              )}
-            </p>
           )}
         </section>
         {proRow && <div className="mb-3 px-1">{proRow}</div>}
@@ -161,19 +158,17 @@ export function MeIdentityCard({
     );
   }
 
-  const email = account.email ?? "";
-  const initial = (email[0] ?? "?").toUpperCase();
+  // 昵称优先、邮箱兜底；uid 对用户无意义，任何界面都不展示。
+  const label = accountDisplayName(account);
 
   return (
     <>
       <section className="mb-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm">
         <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-medium text-primary">
-            {initial}
-          </span>
+          <AccountAvatar account={account} className="h-10 w-10 text-sm" />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium leading-5">
-              {email || t("settings.data.account.title")}
+              {label || t("settings.data.account.title")}
             </span>
             <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
               {t(

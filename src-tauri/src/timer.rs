@@ -68,6 +68,55 @@ pub fn set_next_reminder_at(ms: i64) {
     SYNC_NEXT_REMINDER_AT.store(ms, Ordering::SeqCst);
 }
 
+/// 交接时继承的提醒锚点：本机接任后，下一次提醒要落在哪个绝对时刻（毫秒）。
+/// 0 表示没有待处理的继承请求。
+pub static PENDING_NEXT_AT: AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// 同步层交接时调用：把下一次提醒对齐到上一任承诺的那一刻。
+///
+/// 两端的「下次提醒」各自算：桌面用进程内的计时器，手机用账本文件。
+/// 交接那一刻不把时刻传过去，新主设备会从自己的旧账本重算，两端显示的
+/// 时间就分叉了。
+pub fn set_next_reminder_anchor(next_at: i64) {
+    PENDING_NEXT_AT.store(next_at.max(0), Ordering::SeqCst);
+    notify_sync_state();
+}
+
+/// 计时线程取走待继承的锚点，换算成「已经过去多少秒」。
+///
+/// 只生效一次（取走即清零）。已经过去的时刻不继承：那种交接（对方早就
+/// 掉线）本来就该重新走一个完整间隔，而不是立刻补一次。
+pub fn take_anchor_elapsed_secs(gap_secs: u64) -> u64 {
+    let next_at = PENDING_NEXT_AT.swap(0, Ordering::SeqCst);
+    anchor_elapsed_secs(next_at, gap_secs, now_millis())
+}
+
+/// 当前时间的毫秒时间戳。
+pub fn now_millis() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// 把「下一杯要落在哪个绝对时刻」换算成计时器已经过去的秒数。纯函数，便于单测。
+///
+/// 返回 0 表示不继承：目标时刻已经过去（重新走一个完整间隔）、或者比一个
+/// 间隔还远（桌面的排期模型最多只等一个间隔，接不住更远的时刻）。
+fn anchor_elapsed_secs(next_at: i64, gap_secs: u64, now_ms: i64) -> u64 {
+    if next_at <= 0 || gap_secs == 0 {
+        return 0;
+    }
+    if next_at <= now_ms {
+        return 0;
+    }
+    let delta = ((next_at - now_ms) / 1000) as u64;
+    if delta >= gap_secs {
+        return 0;
+    }
+    gap_secs - delta
+}
+
 pub fn next_reminder_at() -> i64 {
     SYNC_NEXT_REMINDER_AT.load(Ordering::SeqCst)
 }
@@ -173,5 +222,34 @@ mod tests {
         assert_eq!(reason, "active");
         set_sync_suppressed(false);
         assert!(IS_RUNNING.load(Ordering::SeqCst), "恢复主设备后放行");
+    }
+
+    /// 交接时继承的锚点：下一次提醒要落在上一任承诺的那一刻上。
+    #[test]
+    fn anchor_elapsed_lands_on_the_inherited_instant() {
+        let now = 1_800_000_000_000i64;
+        // 目标在 10 分钟后、间隔 20 分钟 → 计时器已经过去 10 分钟。
+        assert_eq!(anchor_elapsed_secs(now + 600_000, 1200, now), 600);
+        // 目标就在此刻 → 不继承（那会让本机立刻响一次）。
+        assert_eq!(anchor_elapsed_secs(now, 1200, now), 0);
+        // 目标已经过去 → 不继承，重新走一个完整间隔。
+        assert_eq!(anchor_elapsed_secs(now - 60_000, 1200, now), 0);
+        // 比一个间隔还远 → 桌面接不住更远的时刻，走自己的完整间隔。
+        assert_eq!(anchor_elapsed_secs(now + 1300_000, 1200, now), 0);
+        // 没有待继承的锚点。
+        assert_eq!(anchor_elapsed_secs(0, 1200, now), 0);
+        assert_eq!(anchor_elapsed_secs(now + 60_000, 0, now), 0);
+    }
+
+    /// 锚点只生效一次：取走即清零，避免下一轮计时又叠加一次。
+    #[test]
+    fn pending_anchor_is_consumed_once() {
+        // 这里走真实时钟：锚点的换算本来就以「现在」为基准。
+        let now = now_millis();
+        PENDING_NEXT_AT.store(now + 600_000, Ordering::SeqCst);
+        let first = take_anchor_elapsed_secs(1200);
+        assert!(first > 0, "第一次取走应当拿到换算结果");
+        let second = take_anchor_elapsed_secs(1200);
+        assert_eq!(second, 0, "锚点只能生效一次");
     }
 }

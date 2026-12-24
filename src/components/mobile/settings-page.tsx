@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft } from "lucide-react";
 import { useBackToClose } from "@/hooks/use-back-to-close";
@@ -9,6 +9,7 @@ import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { useSlideIn } from "@/hooks/use-slide-in";
 import { usePlatform } from "@/hooks/use-platform";
 import { useI18n } from "@/lib/i18n";
+import { screenView } from "@/lib/analytics";
 
 /**
  * 「我的」页里的全屏子页容器。
@@ -31,6 +32,7 @@ export function MobileSettingsPage({
   title,
   description,
   backLabel,
+  screen,
   onBack,
   children,
 }: {
@@ -39,6 +41,8 @@ export function MobileSettingsPage({
   description?: string;
   /** 返回按钮文案 = 上一页标题；缺省用「返回」。 */
   backLabel?: string;
+  /** 埋点用的页面名（screen_name 维度）；传入后在展开时上报一次 screen_view。 */
+  screen?: string;
   onBack: () => void;
   children: ReactNode;
 }) {
@@ -52,6 +56,15 @@ export function MobileSettingsPage({
   // （绕开 React state，避免每帧重渲染导致不跟手）。
   const pageRef = useRef<HTMLDivElement>(null);
   const { mounted, style, handleTransitionEnd } = useSlideIn(open);
+
+  // 子页曝光：用 title 变化兜底去重，切 tab 回到本页再进入也算一次新曝光，
+  // 但同一次展开里反复渲染不会重复上报。
+  const lastViewed = useRef("");
+  useEffect(() => {
+    if (!mounted || !screen || lastViewed.current === screen) return;
+    lastViewed.current = screen;
+    screenView(screen);
+  }, [mounted, screen]);
 
   // iOS：从左边缘右滑返回，位移直接写进 pageRef；Android 与桌面保持原样。
   const edgeSwipe = useEdgeSwipeBack({
