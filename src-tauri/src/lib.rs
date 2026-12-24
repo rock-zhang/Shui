@@ -276,6 +276,8 @@ pub fn run() {
 
             // 启动性能与原生崩溃兜底：iOS / 桌面没有 Crashlytics，
             // 用 GA4 的 app_startup / native_crash 事件保住最基本的稳定性观测。
+            // Android 的统计走 Kotlin/Firebase 侧，不参与这条链路。
+            #[cfg(any(desktop, target_os = "ios"))]
             crate::desktop_analytics::log_app_startup(&app_handle, startup_elapsed);
             #[cfg(any(desktop, target_os = "ios"))]
             {
