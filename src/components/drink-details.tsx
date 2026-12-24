@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { formatTimeLabel } from "@/lib/mobile";
 import { track } from "@/lib/analytics";
@@ -68,7 +69,7 @@ export function DrinkDetails({ entries, goal, onChanged }: {
               : entry.requestId ? <div className="flex items-center gap-2">
               {confirmation === entry.requestId ? <>
                 <span className="text-xs">{t("common.details.confirmUndo")}</span>
-                <Button size="sm" variant="destructive" disabled={pending !== null} onClick={() => undo(day.date, entry.requestId!)}>{pending === entry.requestId ? t("common.details.undoing") : t("common.details.confirm")}</Button>
+                <Button size="sm" variant="destructive" disabled={pending !== null} onClick={() => undo(day.date, entry.requestId!)}>{pending === entry.requestId && <Spinner />}{pending === entry.requestId ? t("common.details.undoing") : t("common.details.confirm")}</Button>
                 <Button size="sm" variant="ghost" disabled={pending !== null} onClick={() => setConfirmation(null)}>{t("common.cancel")}</Button>
               </> : <Button size="sm" variant="outline" disabled={pending !== null} onClick={() => { setConfirmation(entry.requestId!); setNotice(null); }}>{t("common.details.undo")}</Button>}
             </div> : <span className="text-xs text-muted-foreground">{t("common.details.legacy")}</span>}

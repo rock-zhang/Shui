@@ -42,28 +42,28 @@ test("Linux 两种架构都能选对 deb", () => {
   );
 });
 
-test("手机平台或未知组合回落到官网下载页", () => {
+test("手机平台或未知组合回落到官网首页", () => {
   assert.equal(
     links.resolveProDesktopUrl("android", "aarch64"),
-    "https://getshui.com/#download"
+    "https://getshui.com/"
   );
   assert.equal(
     links.resolveProDesktopUrl("ios", "arm"),
-    "https://getshui.com/#download"
+    "https://getshui.com/"
   );
   assert.equal(
     links.resolveProDesktopUrl("macos", "arm"),
-    "https://getshui.com/#download"
+    "https://getshui.com/"
   );
   assert.equal(
     links.resolveProDesktopUrl("linux", "mips"),
-    "https://getshui.com/#download"
+    "https://getshui.com/"
   );
 });
 
 test("官网落地页常量保持不变", () => {
-  assert.equal(links.DOWNLOAD_URL, "https://getshui.com/#download");
-  assert.equal(links.PRO_DESKTOP_URL, "https://getshui.com/#download");
+  assert.equal(links.DOWNLOAD_URL, "https://getshui.com/");
+  assert.equal(links.PRO_DESKTOP_URL, "https://getshui.com/");
   assert.match(
     links.PLAY_STORE_URL,
     /play\.google\.com\/store\/apps\/details\?id=com\.shui\.app/

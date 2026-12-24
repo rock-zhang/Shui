@@ -25,15 +25,25 @@ const WHEEL_HEIGHT = ITEM_HEIGHT * VISIBLE_ROWS;
 const HOURS = Array.from({ length: 24 }, (_, index) =>
   String(index).padStart(2, "0")
 );
-const MINUTES = Array.from({ length: 60 }, (_, index) =>
-  String(index).padStart(2, "0")
+/** 分钟档位按 10 分钟一档：喝水提醒不需要精确到分，滚轮也更短更好选。 */
+const MINUTE_STEP = 10;
+const MINUTES = Array.from({ length: 60 / MINUTE_STEP }, (_, index) =>
+  String(index * MINUTE_STEP).padStart(2, "0")
 );
+
+/** 旧配置里存过非整 10 分钟的值（如 09:05）时，就近对齐到档位（最大 50）。 */
+function snapMinute(minute: string): string {
+  const n = Number(minute);
+  if (!Number.isFinite(n)) return "00";
+  const snapped = Math.min(50, Math.max(0, Math.round(n / MINUTE_STEP) * MINUTE_STEP));
+  return String(snapped).padStart(2, "0");
+}
 
 /** `"09:30"` → `["09", "30"]`；非法输入回退到 09:00。 */
 function splitTime(value: string): [string, string] {
   const match = /^(\d{1,2}):(\d{2})$/.exec(value);
   if (!match) return ["09", "00"];
-  return [match[1].padStart(2, "0"), match[2]];
+  return [match[1].padStart(2, "0"), snapMinute(match[2])];
 }
 
 function WheelColumn({

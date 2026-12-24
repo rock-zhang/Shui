@@ -2,7 +2,10 @@ use super::ext::LinuxWindowExt;
 use gtk::prelude::*;
 use tauri::{LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindowBuilder};
 
-use crate::core::window::{is_reminder_target, reminder_target_indexes, reminder_window_labels};
+use crate::core::window::{
+    focus_index_for_cursor, is_reminder_target, reminder_target_indexes, reminder_window_labels,
+    resolve_focus_index, start_focus_guard,
+};
 
 pub fn show_reminder(app_handle: &tauri::AppHandle) {
     println!("[linux] show_reminder");
@@ -25,6 +28,19 @@ pub fn show_reminder(app_handle: &tauri::AppHandle) {
     // 检测桌面环境
     let desktop_env = LinuxWindowExt::detect_desktop_environment();
     println!("当前桌面环境: {}", desktop_env);
+
+    // 多屏时聚焦鼠标所在的目标屏，且只让一个提醒窗口抢焦点，
+    // 避免多个全屏窗口互相抢焦导致 Esc 丢失。
+    let rects = monitors
+        .iter()
+        .map(|monitor| {
+            let pos = monitor.position();
+            let size = monitor.size();
+            (pos.x, pos.y, size.width, size.height)
+        })
+        .collect::<Vec<_>>();
+    let cursor = app_handle.cursor_position().ok().map(|pos| (pos.x, pos.y));
+    let focus_index = resolve_focus_index(&targets, &rects, cursor);
 
     for index in targets {
         let Some(monitor) = monitors.get(index) else {
@@ -68,7 +84,19 @@ pub fn show_reminder(app_handle: &tauri::AppHandle) {
                     scaled_width,
                     scaled_height,
                     scaled_position,
+                    focus_index == Some(index),
                 );
+            }
+        }
+    }
+
+    // 等所有窗口都上屏/布局完成后再聚焦主窗口：双屏、三屏下如果边循环边聚焦，
+    // 后续窗口的 show() 会把焦点抢走，页面本地 Esc 监听就收不到按键。
+    // 新建窗口由 on_page_load 在上屏后聚焦，这里只补已可见的复用窗口。
+    if let Some(index) = focus_index {
+        if let Some(window) = app_handle.get_webview_window(&format!("reminder_{}", index)) {
+            if window.is_visible().unwrap_or(false) {
+                focus_reminder_window(&window);
             }
         }
     }
@@ -104,6 +132,7 @@ fn create_reminder_window(
     width: f64,
     height: f64,
     position: tauri::PhysicalPosition<i32>,
+    focus: bool,
 ) {
     // 针对不同桌面环境调整窗口参数
     let desktop_env = LinuxWindowExt::detect_desktop_environment();
@@ -130,7 +159,8 @@ fn create_reminder_window(
             .position(position.x as f64, position.y as f64)
             // 先不上屏，等页面加载完成后再显示，避免透明全屏窗口先于首帧出现。
             .visible(false)
-            .on_page_load(|window, payload| {
+            .focusable(true)
+            .on_page_load(move |window, payload| {
                 if payload.event() == tauri::webview::PageLoadEvent::Finished
                     && crate::reminder_session::current_id().is_some()
                 {
@@ -143,6 +173,11 @@ fn create_reminder_window(
                     if let Ok(gtk_window) = window.gtk_window() {
                         gtk_window.fullscreen();
                     }
+                    // 窗口上屏后再抢焦点，让页面本地 keydown 能收到 Esc，
+                    // 不必用 XGrabKey 占用全系统的 Esc。
+                    if focus {
+                        focus_reminder_window(&window);
+                    }
                 }
             });
 
@@ -154,8 +189,9 @@ fn create_reminder_window(
     if let Ok(gtk_window) = window.gtk_window() {
         println!("设置窗口属性");
 
-        // 设置为特殊的窗口类型
-        gtk_window.set_type_hint(gtk::gdk::WindowTypeHint::Splashscreen);
+        // 统一用普通窗口类型：Splashscreen / Utility 在部分 WM 下会被排除出
+        // 焦点策略（不接受焦点或无法全屏覆盖），导致窗口内 Esc 监听失效。
+        gtk_window.set_type_hint(gtk::gdk::WindowTypeHint::Normal);
 
         // 设置窗口为全屏
         gtk_window.fullscreen();
@@ -169,9 +205,10 @@ fn create_reminder_window(
         // 设置窗口为全局显示
         gtk_window.stick();
 
-        // 禁用焦点
-        gtk_window.set_accept_focus(false);
-        gtk_window.set_can_focus(false);
+        // 允许提醒窗口获得焦点：Linux 用窗口内 keydown 处理 Esc，
+        // 不再注册系统级 XGrabKey，避免漏注销时吞掉其他应用的 ESC。
+        gtk_window.set_accept_focus(true);
+        gtk_window.set_can_focus(true);
 
         // 设置为跳过窗口管理器
         gtk_window.set_skip_taskbar_hint(true);
@@ -206,6 +243,23 @@ fn create_reminder_window(
     }
 }
 
+/// 单次聚焦动作（可能在主线程执行），不含兜底调度。
+fn focus_window_once(window: &tauri::WebviewWindow) {
+    let _ = window.set_focus();
+    if let Ok(gtk_window) = window.gtk_window() {
+        gtk_window.present();
+        gtk_window.grab_focus();
+    }
+}
+
+/// 让提醒窗口真正拿到键盘焦点，使页面内的 Escape 监听生效。
+/// 只在上屏后调用，隐藏后窗口自然收不到按键，不会干扰其他应用；
+/// 同时启动短时失焦重聚兜底，缓解部分 WM 忽略首次聚焦请求。
+fn focus_reminder_window(window: &tauri::WebviewWindow) {
+    focus_window_once(window);
+    start_focus_guard(window, focus_window_once);
+}
+
 fn set_window_always_on_top(window: &tauri::WebviewWindow) {
     if let Ok(gtk_window) = window.gtk_window() {
         // 确保窗口总是在顶层
@@ -218,8 +272,8 @@ fn set_visible_on_all_workspaces(window: &tauri::WebviewWindow) {
         // 使窗口在所有工作区可见
         gtk_window.stick();
 
-        // 设置窗口类型为工具提示，这样可以在所有工作区上显示
-        gtk_window.set_type_hint(gtk::gdk::WindowTypeHint::Utility);
+        // 与创建时保持一致，避免覆盖成 Utility 后 WM 拒绝给焦点
+        gtk_window.set_type_hint(gtk::gdk::WindowTypeHint::Normal);
 
         // 设置为非模态，允许其他窗口获得焦点
         gtk_window.set_modal(false);
@@ -249,7 +303,30 @@ pub fn hide_reminder(app_handle: &tauri::AppHandle) {
 }
 
 pub fn hide_reminder_single(app_handle: &tauri::AppHandle, label: &str) {
+    let was_focused = app_handle
+        .get_webview_window(label)
+        .is_some_and(|window| window.is_focused().unwrap_or(false));
     if let Some(window) = app_handle.get_webview_window(label) {
         let _ = window.hide();
+    }
+    // 多屏热插拔单独隐藏一块屏时，若它正是持有焦点的窗口，把焦点交给另一块
+    // 仍在显示的提醒窗口，否则页面本地 Esc 监听会失去按键。
+    if was_focused && crate::reminder_session::is_active() {
+        let visible_targets = reminder_window_labels(app_handle)
+            .into_iter()
+            .filter(|other| other != label)
+            .filter_map(|other| {
+                let index = other.strip_prefix("reminder_")?.parse::<usize>().ok()?;
+                app_handle
+                    .get_webview_window(&other)
+                    .filter(|window| window.is_visible().unwrap_or(false))
+                    .map(|_| index)
+            })
+            .collect::<Vec<_>>();
+        if let Some(index) = focus_index_for_cursor(app_handle, &visible_targets) {
+            if let Some(next) = app_handle.get_webview_window(&format!("reminder_{}", index)) {
+                focus_reminder_window(&next);
+            }
+        }
     }
 }

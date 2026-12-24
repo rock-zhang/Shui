@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
 import { onRefresh } from "@/lib/mobile";
 import { ackStreak, getStreak } from "@/lib/streak";
+import { track } from "@/lib/analytics";
 import { useDayChange } from "@/hooks/use-day-change";
 
 /**
@@ -30,6 +31,10 @@ export function StreakMilestoneWatcher() {
       } else if (streak.milestone > 0 && shownMilestone.current !== streak.milestone) {
         shownMilestone.current = streak.milestone;
         toast.success(t("streak.milestone", { days: streak.milestone }));
+        track("streak_milestone_reached", {
+          days: streak.milestone,
+          source: "desktop",
+        });
         void ackStreak(streak.milestone);
       }
       lastCurrent.current = streak.current;

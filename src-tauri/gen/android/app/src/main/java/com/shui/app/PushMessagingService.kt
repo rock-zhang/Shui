@@ -50,6 +50,12 @@ class PushMessagingService : FirebaseMessagingService() {
             Log.i(ReminderScheduler.TAG, "忽略非提醒推送：kind=${data["kind"]}")
             return
         }
+        // 已暂停提醒（含在通知栏点的「暂停提醒」）：在途推送也不再弹通知、不推进
+        // 提醒账本，与本地排期/前台计时的暂停口径一致。到点自动恢复后下次推送照常。
+        if (ReminderScheduler.isPaused(this)) {
+            Log.i(ReminderScheduler.TAG, "提醒已暂停，忽略服务端推送")
+            return
+        }
         // App 真正在前台（窗口有焦点 + 亮屏 + 未锁屏）、开着「全屏提醒」，
         // 且本机此刻就是负责提醒的主设备时，Rust 的计时线程会弹整屏提醒；
         // 这里再弹一条横幅就是同一件事说两遍。
@@ -65,8 +71,23 @@ class PushMessagingService : FirebaseMessagingService() {
         try {
             // 复用本地提醒的构建逻辑：图标、渠道（含静音档）、记水 Action、
             // 文案池、进度副标题、点击进全屏提醒全部一致。
-            val delivered = ReminderReceiver().showNotification(this, "push", notificationId)
-            if (delivered) rememberNotificationId(this, notificationId)
+            val reminderId = data["reminderId"]
+            val delivered = ReminderReceiver().showNotification(
+                this,
+                "push",
+                notificationId,
+                reminderIdOverride = reminderId,
+            )
+            if (delivered) {
+                rememberNotificationId(this, notificationId)
+                // 推送已真正投递：把本地账本推进到这一杯的 slot。
+                // 否则进程被杀/后台收推送时用户稍后打开 App，Rust 计时线程
+                // 仍认为这一杯没提醒过，会再补弹一次全屏，与通知栏那条重复。
+                ReminderScheduler.markReminderAt(
+                    this,
+                    if (slot > 0) slot else System.currentTimeMillis()
+                )
+            }
             Log.i(
                 ReminderScheduler.TAG,
                 "服务端提醒已处理：slot=$slot noteId=${noteId ?: "-"} id=$notificationId delivered=$delivered"
@@ -111,6 +132,9 @@ class PushMessagingService : FirebaseMessagingService() {
         /** 本地闹钟用 2001 / 达标通知 2002，推送从 2200 起另开一段。 */
         const val PUSH_NOTIFICATION_ID_BASE = 2200
 
+        /** 推送通知 id 的宽度：slot 按分钟模这个数落在 [BASE, BASE + SPAN)。 */
+        const val PUSH_NOTIFICATION_ID_SPAN = 60
+
         /**
          * slot 是这一轮提醒的绝对时刻（毫秒），由服务端下发。
          * 同一 slot 被重复投递会落到同一个 id 上，只覆盖不叠加；不同 slot 落在
@@ -118,7 +142,7 @@ class PushMessagingService : FirebaseMessagingService() {
          */
         fun notificationIdFor(slot: Long): Int =
             if (slot <= 0) PUSH_NOTIFICATION_ID_BASE
-            else PUSH_NOTIFICATION_ID_BASE + ((slot / 60_000L) % 60).toInt()
+            else PUSH_NOTIFICATION_ID_BASE + ((slot / 60_000L) % PUSH_NOTIFICATION_ID_SPAN).toInt()
 
         fun storedToken(context: Context): String? =
             context.getSharedPreferences(ReminderPlugin.PREFS, Context.MODE_PRIVATE)

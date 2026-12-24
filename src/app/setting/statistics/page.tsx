@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { load } from "@tauri-apps/plugin-store";
 import {
   Download,
@@ -38,8 +38,14 @@ import { mergeRemoteEntries } from "@/cross-device/aggregate";
 import { useRemoteToday } from "@/cross-device/use-today";
 import { useRouter } from "next/navigation";
 import { useEntitlement } from "@/hooks/use-entitlement";
-import { track, trackFunnel } from "@/lib/analytics";
+import { track, trackFunnel, trackOnce } from "@/lib/analytics";
 import { getStreak, type StreakInfo } from "@/lib/streak";
+import {
+  buildWeeklyInsight,
+  type WeeklyInsightDay,
+  type WeeklyReminderDay,
+} from "@/lib/weekly-insights";
+import { WeeklyInsightEntry } from "@/components/weekly-insight-entry";
 
 const PERIODS = [7, 30, 365] as const;
 
@@ -168,6 +174,18 @@ export default function StatisticsPage() {
     !entitlementLoading && !entitlementUncertain && hasFeature("stats.heatmap");
   const canExport =
     !entitlementLoading && !entitlementUncertain && hasFeature("stats.export");
+  // 热力图锁定卡曝光：与点击配套，才能算锁定入口的曝光→点击转化。
+  const statsLockShown = useRef(false);
+  useEffect(() => {
+    if (entitlementLoading || entitlementUncertain) return;
+    if (canHeatmap || statsLockShown.current) return;
+    statsLockShown.current = true;
+    trackOnce("pro_view:stats_lock", "pro_view", {
+      surface: "stats_lock",
+      reason: "heatmap_locked",
+      channel: "desktop",
+    });
+  }, [canHeatmap, entitlementLoading, entitlementUncertain]);
   const [period, setPeriod] = useState<(typeof PERIODS)[number]>(7);
   const [revision, setRevision] = useState(0);
   const [goal, setGoal] = useState(0);
@@ -181,6 +199,9 @@ export default function StatisticsPage() {
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState(false);
   const [streak, setStreak] = useState<StreakInfo | null>(null);
+  // 隐藏入口「近 7 天小结」的输入：最近 14 个完整天（截止昨天）的饮水 + 提醒。
+  const [insightDays, setInsightDays] = useState<WeeklyInsightDay[]>([]);
+  const [gap, setGap] = useState(0);
 
   // 系统通知里点「+Xml」由 Rust 落盘后广播，桥接层转成 emitRefresh；
   // 桌面端订阅后统计才会跟着更新。
@@ -203,12 +224,16 @@ export default function StatisticsPage() {
           load(STORE_NAME.config, { autoSave: false }),
           load(STORE_NAME.drink_history, { autoSave: false }),
         ]);
-        const alertConfig = await configStore.get<{ gold?: string | number }>(
-          "alert"
-        );
+        const alertConfig = await configStore.get<{
+          gold?: string | number;
+          gap?: string | number;
+        }>("alert");
         const currentGoal = Number(alertConfig?.gold) || 0;
         // 始终读最近 365 天：年度视图与热力图需要完整数据，周期只影响展示切片。
         const dates = getRecentDates(365);
+        // 小结只用完整天：取截止昨天的 14 天（前一窗口 7 天 + 最近窗口 7 天）。
+        const insightDates = dates.slice(-15, -1);
+        let insightReminderRecords: unknown[] = [];
         try {
           const reminderStore = await load(STORE_NAME.reminder_history, { autoSave: false });
           const reminderDates = dates.slice(-period);
@@ -217,6 +242,9 @@ export default function StatisticsPage() {
             setReminders(summarizeReminders(records));
             setReminderError(false);
           }
+          insightReminderRecords = await Promise.all(
+            insightDates.map((date) => reminderStore.get(getLocalDateKey(date)))
+          );
         } catch {
           if (!cancelled) setReminderError(true);
         }
@@ -255,8 +283,31 @@ export default function StatisticsPage() {
               ]
           );
           setGoal(currentGoal);
+          const parsedGap = Number(alertConfig?.gap);
+          setGap(Number.isFinite(parsedGap) && parsedGap > 0 ? parsedGap : 0);
           setDays(summarizeDrinkDays(dates, values, currentGoal));
           setHistoryEntries(periodEntries);
+          const insightOffset = dates.length - insightDates.length;
+          setInsightDays(
+            insightDates.map((date, index) => {
+              const normalized = normalizeDrinkDay(
+                values[insightOffset + index],
+                currentGoal
+              );
+              return {
+                key: getLocalDateKey(date),
+                total: normalized.total,
+                goal: normalized.goal || currentGoal,
+                entries: normalized.entries.map((entry) => ({
+                  timestamp: entry.timestamp,
+                  amount: entry.amount,
+                })),
+                reminders:
+                  (insightReminderRecords[index] as WeeklyReminderDay | null | undefined) ??
+                  null,
+              };
+            })
+          );
         }
       } catch (loadError) {
         console.error("加载饮水统计失败:", loadError);
@@ -308,6 +359,16 @@ export default function StatisticsPage() {
   const patternAnalysis = useMemo(
     () => analyzeDrinkPatterns(visibleEntries, goal),
     [visibleEntries, goal]
+  );
+
+  const weeklyInsight = useMemo(
+    () =>
+      buildWeeklyInsight({
+        days: insightDays,
+        currentGap: gap,
+        currentGoal: goal,
+      }),
+    [insightDays, gap, goal]
   );
 
   const handleExport = async () => {
@@ -504,7 +565,7 @@ export default function StatisticsPage() {
                             },
                             "pro_need_signal:stats_lock"
                           );
-                          router.push("/setting/pro");
+                          router.push("/setting/pro?from=stats_lock");
                         }}
                       >
                         {t("settings.statistics.pro.upgrade")}
@@ -527,6 +588,11 @@ export default function StatisticsPage() {
                   error={reminderError}
                 />
               </div>
+              <WeeklyInsightEntry
+                insight={weeklyInsight}
+                currentGap={gap}
+                currentGoal={goal}
+              />
             </>
           )}
         </>

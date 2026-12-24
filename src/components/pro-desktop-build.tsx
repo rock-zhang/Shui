@@ -10,7 +10,7 @@
  * 强提醒只弹一次，之后靠侧边栏常驻入口 + 红点兜底：用户点掉弹窗后仍能从
  * 任何页面找到升级入口。三态按 uid 存本地，换账号不继承忽略状态。
  */
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { AlertTriangle, Download, X } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -28,7 +28,7 @@ import { useI18n, type MessageKey } from "@/lib/i18n";
 import { isProEdition } from "@/lib/edition";
 import { isProUnlocked } from "@/lib/entitlement";
 import { PRO_DESKTOP_URL, resolveProDesktopUrl } from "@/lib/pro-links";
-import { track, trackFunnel, type ProSurface } from "@/lib/analytics";
+import { track, trackFunnel, trackOnce, type ProSurface } from "@/lib/analytics";
 import {
   parseProNudgeState,
   proNudgeKey,
@@ -59,11 +59,31 @@ export function openProDesktop(surface: ProSurface): void {
 interface NudgeSnapshot {
   uid: string | null;
   state: ProNudgeState;
+  /**
+   * 登录触发的强提醒（会话级）：用户本会话亲手登录且权益确认买断时置位，
+   * 不受「稍后」状态与 /setting/pro 页面抑制影响。关弹窗/点下载即清除。
+   */
+  loginPrompt: boolean;
 }
 
-const INITIAL: NudgeSnapshot = { uid: null, state: "seen" };
+const INITIAL: NudgeSnapshot = { uid: null, state: "seen", loginPrompt: false };
 let snapshot: NudgeSnapshot = INITIAL;
 const listeners = new Set<() => void>();
+
+/**
+ * 登录成功信号（use-cloud-account 在换取凭据成功后派发）。
+ * armed 表示「本会话有过一次登录」，等权益确认买断后消费掉并弹一次强提醒；
+ * 冷启动恢复的持久化身份不会置位，所以不会变成每次启动都弹。
+ */
+let loginPromptArmed = false;
+
+const SIGNED_IN_EVENT = "shui:signed-in";
+
+if (typeof window !== "undefined") {
+  window.addEventListener(SIGNED_IN_EVENT, () => {
+    loginPromptArmed = true;
+  });
+}
 
 function publish(patch: Partial<NudgeSnapshot>): void {
   snapshot = { ...snapshot, ...patch };
@@ -98,10 +118,14 @@ function persist(uid: string | null, state: ProNudgeState): void {
 
 function markProNudgeSeen(): void {
   persist(snapshot.uid, "seen");
+  loginPromptArmed = false;
+  if (snapshot.loginPrompt) publish({ loginPrompt: false });
 }
 
 function dismissProNudge(): void {
   persist(snapshot.uid, "later");
+  loginPromptArmed = false;
+  if (snapshot.loginPrompt) publish({ loginPrompt: false });
   track("pro_desktop_nudge_dismiss");
 }
 
@@ -120,6 +144,8 @@ export interface ProDesktopNudge {
   eligible: boolean;
   state: ProNudgeState;
   showDialog: boolean;
+  /** 登录触发的会话级强提醒；不受三态与页面抑制影响，弹一次即清。 */
+  loginPrompt: boolean;
   showDot: boolean;
   dismiss: () => void;
   markSeen: () => void;
@@ -129,7 +155,7 @@ export function useProDesktopNudge(): ProDesktopNudge {
   const { account } = useCloudAccount();
   const uid = account?.uid ?? null;
   const { entitlement, loading, uncertain } = useCloudEntitlement();
-  const { uid: storeUid, state } = useSyncExternalStore(
+  const { uid: storeUid, state, loginPrompt } = useSyncExternalStore(
     subscribe,
     getSnapshot,
     getServerSnapshot
@@ -150,13 +176,25 @@ export function useProDesktopNudge(): ProDesktopNudge {
     !uncertain &&
     isProUnlocked(entitlement);
 
+  // 本会话登录成功后，一旦权益确认买断就消费掉 armed 标记，强制弹一次
+  // 强提醒——哪怕这个账号之前点过「稍后」。登录后 Pro 功能依然用不了，
+  // 是最需要被告知「去下载 Pro 桌面版」的时刻，静默就是流失。
+  useEffect(() => {
+    if (!eligible || !loginPromptArmed) return;
+    loginPromptArmed = false;
+    publish({ loginPrompt: true });
+  }, [eligible]);
+
+  const showDialog = eligible && (loginPrompt || shouldShowProNudgeDialog(currentState));
+
   const dismiss = useCallback(() => dismissProNudge(), []);
   const markSeen = useCallback(() => markProNudgeSeen(), []);
 
   return {
     eligible,
     state: currentState,
-    showDialog: eligible && shouldShowProNudgeDialog(currentState),
+    showDialog,
+    loginPrompt: eligible && loginPrompt,
     showDot: eligible && shouldShowProNudgeDot(currentState),
     dismiss,
     markSeen,
@@ -182,11 +220,30 @@ const UPGRADE_FEATURE_KEYS: readonly MessageKey[] = [
  */
 export function ProDesktopUpgradeDialog() {
   const { t } = useI18n();
-  const { showDialog, dismiss } = useProDesktopNudge();
+  const { showDialog, dismiss, loginPrompt } = useProDesktopNudge();
   const pathname = usePathname();
-
-  // 升级页本身已有同款说明卡与下载按钮，弹窗再压一层是重复。
-  if (pathname?.startsWith("/setting/pro")) return null;
+  // 升级页本身已有同款说明卡与下载按钮，常规三态弹窗不再压一层；
+  // 但登录触发的会话级强提醒例外——登录就发生在 Pro 页，正是
+  // 「登录完 Pro 功能还用不了」的第一时刻，必须立刻盖上来讲清楚。
+  const suppressed = Boolean(pathname?.startsWith("/setting/pro") && !loginPrompt);
+  const visible = showDialog && !suppressed;
+  // 弹窗曝光只在真正可见时上报：被 Pro 页抑制时不记。
+  const dialogShown = useRef(false);
+  useEffect(() => {
+    if (!visible) {
+      dialogShown.current = false;
+      return;
+    }
+    if (dialogShown.current) return;
+    dialogShown.current = true;
+    const reason = loginPrompt ? "login_nudge" : "desktop_build_nudge";
+    trackOnce(`pro_view:desktop_build:${reason}`, "pro_view", {
+      surface: "desktop_build_banner",
+      reason,
+      channel: "desktop",
+    });
+  }, [visible, loginPrompt]);
+  if (suppressed) return null;
 
   return (
     <Dialog

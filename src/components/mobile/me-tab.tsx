@@ -79,6 +79,11 @@ export function MeTab({
   // 今日页标签直达同步子页时不切 tab，返回按钮要回到「今日」而不是「我的」。
   const [syncFromToday, setSyncFromToday] = useState(false);
   const [proIntroOpen, setProIntroOpen] = useState(false);
+  const [proEntry, setProEntry] = useState("mobile_intro_sheet");
+  const openPro = (entry: string) => {
+    setProEntry(entry);
+    setProIntroOpen(true);
+  };
   const [backupEnabled, setBackupEnabled] = useState<boolean | null>(null);
   const [analyticsOn, setAnalyticsOn] = useState(true);
 
@@ -145,7 +150,7 @@ export function MeTab({
         {/* Pro 包：身份卡只做身份，Pro 权益行统一挂在卡外单独一行；价格留在
             Pro 介绍面板里。免费包不放整卡广告：升级引导跟着「多设备同步」
             入口走，在同步子页里按需展开（SyncCard 的 onUpgrade）。 */}
-        <MeIdentityCard onUnlockPro={() => setProIntroOpen(true)} />
+        <MeIdentityCard onUnlockPro={() => openPro("me_pro_row")} />
 
         <section className="mt-1 rounded-xl border border-border/70 bg-card px-3">
           {SyncCard && (
@@ -203,15 +208,15 @@ export function MeTab({
       <MobileSettingsPage
         open={page === "account"}
         title={t("sync.title")}
-        description={t("sync.description")}
         backLabel={syncFromToday ? t("mobile.tab.today") : t("mobile.tab.me")}
+        screen="me_sync"
         onBack={close}
       >
         {SyncCard && (
           <SyncCard
             variant="mobile"
             showTitle={false}
-            onUpgrade={() => setProIntroOpen(true)}
+            onUpgrade={() => openPro("sync_teaser")}
           />
         )}
       </MobileSettingsPage>
@@ -221,6 +226,7 @@ export function MeTab({
         title={t("mobile.me.data.title")}
         description={t("mobile.me.data.description")}
         backLabel={t("mobile.tab.me")}
+        screen="me_backup"
         onBack={close}
       >
         {/* 备份按存放位置分两组：云端跟账号走，本地文件自己保管。 */}
@@ -246,6 +252,7 @@ export function MeTab({
         open={page === "appearance"}
         title={t("settings.general.appearance.title")}
         backLabel={t("mobile.tab.me")}
+        screen="me_appearance"
         onBack={close}
       >
         <MeAppearance />
@@ -256,6 +263,7 @@ export function MeTab({
         title={t("mobile.me.privacy.title")}
         description={t("mobile.me.privacy.description")}
         backLabel={t("mobile.tab.me")}
+        screen="me_privacy"
         onBack={close}
       >
         <MePrivacy />
@@ -264,6 +272,7 @@ export function MeTab({
       <ProIntroSheet
         open={proIntroOpen}
         onClose={() => setProIntroOpen(false)}
+        entry={proEntry}
       />
     </>
   );

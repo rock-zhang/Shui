@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { minutesBucket, track } from "@/lib/analytics";
+import { minutesBucket, track, trackOnboardingShown } from "@/lib/analytics";
 import { useBackToClose } from "@/hooks/use-back-to-close";
 import {
   ONBOARDING_DISMISS_LIMIT,
@@ -177,6 +177,7 @@ export function OnboardingTour({
     (outcome: OnboardingOutcome) => {
       if (outcome === "completed") {
         markOnboardingSeen();
+        trackOnboardingShown("auto_first_launch");
         const config = alertRef.current;
         track("onboarding_completed", {
           duration_ms: Math.max(0, Date.now() - shownAt.current),
@@ -329,14 +330,14 @@ export function OnboardingTour({
     if (!open) return;
     shownAt.current = Date.now();
     loggedSteps.current = new Set();
-    track("onboarding_shown", {
-      trigger: "auto_first_launch",
-      entry_source: "startup",
-    });
+    trackOnboardingShown("auto_first_launch");
   }, [open]);
 
   useEffect(() => {
     if (!open) return;
+    // 兜底：即使 shown 因首帧初始化时序漏发，也在步骤曝光前补齐，
+    // 避免 onboarding_completed > onboarding_shown 的漏斗倒挂。
+    trackOnboardingShown("auto_first_launch");
     if (loggedSteps.current.has(index)) return;
     loggedSteps.current.add(index);
     track("onboarding_step_view", {

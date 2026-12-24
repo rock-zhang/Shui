@@ -16,31 +16,33 @@ export const PRO_STORE_URL = PLAY_STORE_URL;
  * App Store 上的 iOS 版本。
  *
  * 数字 ID（Adam ID）取自 App Store Connect → App 信息 → Apple ID。
- * 应用还没上架时留空：iOS 端不展示商店入口，避免打开一个不存在的页面。
+ * 已上架：iOS 端展示 App Store 入口，同时用于检查更新
+ * （iOS 没有应用内更新 API，只能查 App Store 最新版本）；
+ * 留空只在尚未上架时使用，避免打开一个不存在的页面。
  */
-const APP_STORE_ID = "";
+export const APP_STORE_ID = "6846720190";
 
 export const APP_STORE_URL = APP_STORE_ID
   ? `https://apps.apple.com/app/id${APP_STORE_ID}`
   : "";
 
 /**
- * 官网下载页。
+ * 官网首页。
  *
  * 官网现在只列 Pro 桌面端包（按平台自选），不再提供免费桌面包；
- * 免费桌面版走 GitHub Releases。手机端引导下载桌面版时走这里。
+ * 免费桌面版走 GitHub Releases。手机端引导下载桌面版时直接打开官网首页。
  */
-export const DOWNLOAD_URL = "https://getshui.com/#download";
+export const DOWNLOAD_URL = "https://getshui.com/";
 
 /**
  * Pro 桌面包兜底地址。
  *
  * 能读到当前平台/架构时用 resolveProDesktopUrl() 直接打开对应安装包；
- * 读不到（浏览器预览、手机端、未授予 os 权限）时退回官网下载页自选。
+ * 读不到（浏览器预览、手机端、未授予 os 权限）时退回官网首页。
  */
-export const PRO_DESKTOP_URL = "https://getshui.com/#download";
+export const PRO_DESKTOP_URL = "https://getshui.com/";
 
-/** 官网下载区 Pro 包的实际托管地址（getshui.com/#download 的按钮指向这里）。 */
+/** 官网下载区 Pro 包的实际托管地址。 */
 const PRO_DOWNLOAD_BASE =
   "https://pub-5b54de85e9c54b86b0dbf1d3f715cdff.r2.dev";
 

@@ -32,6 +32,7 @@ import {
   type OnboardingOutcome,
 } from "@/lib/onboarding";
 import {
+  initAnalyticsIdentity,
   installErrorTracking,
   screenView,
   syncAnalyticsProperties,
@@ -46,7 +47,7 @@ import { MOBILE_TABS, MobileTabBar } from "./mobile-tab-bar";
 import { useI18n, type Locale, type MessageKey } from "@/lib/i18n";
 import { useUpdate } from "@/components/update-provider";
 import { MobileConfigProvider, useMobileConfig } from "./config-context";
-import { NotificationPermissionProvider } from "./notification-permission-context";
+import { NotificationOnboardingPrompt, NotificationPermissionProvider } from "./notification-permission-context";
 import { TodayTab } from "./today-tab";
 import { StreakBadge } from "./streak-badge";
 import { ReminderTab } from "./reminder-tab";
@@ -83,11 +84,13 @@ const HEADERS: Record<
 const TAB_STORAGE_KEY = "shui:mobile-tab";
 const TAB_IDS = MOBILE_TABS.map(({ id }) => id);
 
-/** 顶栏日期格式：跨天后要跟着刷新，抽成常量避免两处写法不一致。 */
+/** 顶栏日期格式：跨天后要跟着刷新，抽成常量避免两处写法不一致。
+ * 用短星期 + 短月份：长格式（Mittwoch, 23. Dezember / miércoles, 23 de diciembre）
+ * 会和 34px 大标题挤在同一行重叠，360–390dp 宽的手机上连英文都放不下。 */
 const DATE_LABEL_FORMAT: Intl.DateTimeFormatOptions = {
-  month: "long",
+  month: "short",
   day: "numeric",
-  weekday: "long",
+  weekday: "short",
 };
 
 /** 顶栏日期文案。语言与日期都会变，只能由 locale 决定，不能进 state 缓存。 */
@@ -215,6 +218,8 @@ function ReminderEvents({
     bind("mobile-reminder-tap", () => consume());
     // A drink recorded from a notification action happens on the native side.
     bind("drink-recorded-from-notification", emitRefresh);
+    // 通知栏点了「暂停提醒」：Rust 已把暂停写进 store，刷新界面显示暂停状态。
+    bind("reminder-paused-from-notification", emitRefresh);
 
     return () => disposers.forEach((dispose) => dispose());
   }, [isTauri, openReminder, celebrateDrink, consume]);
@@ -387,6 +392,7 @@ export function MobileApp({ splashReady = true }: { splashReady?: boolean }) {
   useEffect(() => {
     // 首帧挂载：安装 JS 异常捕获并同步一次用户属性。
     installErrorTracking();
+    initAnalyticsIdentity();
     syncAnalyticsProperties();
     let cancelled = false;
     void (async () => {
@@ -612,12 +618,11 @@ export function MobileApp({ splashReady = true }: { splashReady?: boolean }) {
   // 遮罩与视差同一份「是否有子页占用屏幕」信号：iOS 用黑色遮罩压暗底层，
   // 开合/拖动都直写它的 opacity；其它端的压暗仍在 useParallax 的 filter 里。
   const dimActive = subpageOpen;
-  // 顶栏只在「我的」页挂位移：StreakBadge 的里程碑横幅是 fixed 定位，
-  // 挂在 header 内，而 header 一旦有 transform/filter 就会成为它的包含块，
-  // 横幅会跑到页头里。视差只可能在「我的」页触发（此时 StreakBadge 不渲染），
-  // 所以按 tab 跳过即可，不用把它 portal 出去。
+  // 顶栏在有子页占用屏幕时挂位移：StreakBadge 的里程碑横幅已改为 portal
+  // 到 body，不再受 header 的 transform/filter 包含块影响，所以今日页打开
+  // 徽章墙 / 同步子页时顶栏也能和「我的」页一样一起退回。
   const headerStyle =
-    tab === "me" || dataSubpageOpen ? parallaxStyle : undefined;
+    tab === "me" || subpageOpen ? parallaxStyle : undefined;
 
   return (
     <MobileConfigProvider>
@@ -636,22 +641,23 @@ export function MobileApp({ splashReady = true }: { splashReady?: boolean }) {
             {/* 大标题范式：34px 粗体、无 eyebrow、副标题压到 13px 灰字。
                 原先那行 10px 全大写「SHUI · 品牌」是 Web/桌面味，系统 App 不这么写。 */}
             <div className="flex items-end justify-between gap-3">
-              <h1 className="m-text-title min-w-0 text-[34px] font-bold leading-[41px] tracking-[-0.02em]">
+              <h1 className="m-text-title min-w-0 shrink-0 whitespace-nowrap text-[34px] font-bold leading-[41px] tracking-[-0.02em]">
                 {t(header.titleKey)}
               </h1>
-              <div className="flex shrink-0 items-center gap-2 pb-1">
+              <div className="flex min-w-0 items-center gap-2 pb-1">
                 {/* 今日页页头右侧只放连续天数胶囊（C 方案）；新用户还没有连续
-                    天数时退回日期，其它页仍显示日期。 */}
+                    天数时退回日期，其它页仍显示日期。日期优先让位给标题：窄屏上
+                    超长时省略号截断，不再盖住标题。 */}
                 {tab === "today" ? (
                   <StreakBadge
                     fallback={
-                      <span className="m-text-caption text-[13px] text-muted-foreground">
+                      <span className="m-text-caption truncate text-[13px] text-muted-foreground">
                         {dateLabel}
                       </span>
                     }
                   />
                 ) : (
-                  <span className="m-text-caption text-[13px] text-muted-foreground">
+                  <span className="m-text-caption truncate text-[13px] text-muted-foreground">
                     {dateLabel}
                   </span>
                 )}
@@ -687,6 +693,8 @@ export function MobileApp({ splashReady = true }: { splashReady?: boolean }) {
                       emitRefresh();
                     }}
                     onOpenTab={changeTab}
+                    parallaxStyle={parallaxStyle}
+                    subpageOpen={subpageOpen}
                   />
                 )}
                 {id === "reminder" && <ReminderTab />}
@@ -714,6 +722,8 @@ export function MobileApp({ splashReady = true }: { splashReady?: boolean }) {
           {notificationGuideReady && (
             <NotificationSetupGuide onVisibleChange={setGuideVisible} />
           )}
+          {/* iOS 没有国产 ROM 的通知引导，引导结束后在这里补上系统授权弹窗。 */}
+          {isIOS && <NotificationOnboardingPrompt active={notificationGuideReady} />}
           <MissedAlarmDialog onVisibleChange={setAlarmDialogVisible} />
 
           {onboardingOpen && (

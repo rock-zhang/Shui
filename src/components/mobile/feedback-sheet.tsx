@@ -6,14 +6,14 @@ import { getVersion } from "@tauri-apps/api/app";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  ArrowLeft,
-  Check,
+  ChevronLeft,
   Copy,
   Mail,
   Send,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { track } from "@/lib/analytics";
 import { useBackToClose } from "@/hooks/use-back-to-close";
@@ -183,18 +183,20 @@ export function FeedbackSheet({
       aria-label={t("feedback.title")}
     >
       {/* 安全区已由 .mobile-root 的 padding-top 让出，这里不能再加一次
-          env(safe-area-inset-top)，否则状态栏下方会多出一条空白。 */}
-      <header className="flex shrink-0 items-center gap-2 border-b border-border/60 px-3 pb-2 pt-1.5">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-9 w-9 shrink-0"
-          aria-label={t("feedback.back")}
+          env(safe-area-inset-top)，否则状态栏下方会多出一条空白。
+          导航栏与 MobileSettingsPage 保持同一套结构：左侧「‹ 上一页标题」
+          居中标题，避免反馈页箭头样式和其他二级页不一致。 */}
+      <header className="relative flex min-h-11 shrink-0 items-center justify-center border-b-[0.5px] border-border/60 px-14">
+        <button
+          type="button"
           onClick={onClose}
+          aria-label={t("feedback.back")}
+          className="absolute left-1 inline-flex min-h-11 max-w-[45%] items-center gap-0.5 rounded-lg pl-1 pr-2 text-[15px] text-primary transition-opacity active:opacity-60"
         >
-          <ArrowLeft className="h-5 w-5" />
-        </Button>
-        <h1 className="min-w-0 flex-1 truncate text-base font-semibold">
+          <ChevronLeft className="h-5 w-5 shrink-0" aria-hidden="true" />
+          <span className="truncate">{t("mobile.tab.me")}</span>
+        </button>
+        <h1 className="truncate text-[17px] font-semibold leading-tight tracking-tight">
           {t("feedback.title")}
         </h1>
       </header>
@@ -300,7 +302,7 @@ export function FeedbackSheet({
           onClick={() => void submit()}
         >
           {submitting ? (
-            <Check className="mr-2 h-4 w-4" />
+            <Spinner />
           ) : (
             <Send className="mr-2 h-4 w-4" />
           )}

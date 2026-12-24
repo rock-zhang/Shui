@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { track } from "@/lib/analytics";
 import { ProStatusLine } from "@/components/pro-status";
@@ -24,6 +25,11 @@ export default function DataPage() {
   const { t, locale } = useI18n();
   const locked = useRef(false);
   const [busy, setBusy] = useState(false);
+  // 三个操作共用一个 busy 闸门，spinner 只在被点中的那个按钮上转：
+  // 否则导出按钮会因为导入在跑而一起旋转，看着像两个操作都在执行。
+  const [busySource, setBusySource] = useState<
+    "export" | "choose" | "confirm" | null
+  >(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -39,15 +45,19 @@ export default function DataPage() {
     return backupError(failure, t("settings.data.error"), locale);
   }
 
-  async function run(operation: () => Promise<void>) {
+  async function run(
+    operation: () => Promise<void>,
+    source: NonNullable<typeof busySource>
+  ) {
     if (locked.current) return;
     locked.current = true;
     setBusy(true);
+    setBusySource(source);
     setError(null);
     setNotice(null);
     try { await operation(); }
     catch (failure) { setError(failure); }
-    finally { locked.current = false; setBusy(false); }
+    finally { locked.current = false; setBusy(false); setBusySource(null); }
   }
 
   const chooseFile = () => run(async () => {
@@ -63,7 +73,7 @@ export default function DataPage() {
     } else {
       setNotice({ key: "settings.data.import.canceled" });
     }
-  });
+  }, "choose");
 
   const confirm = () => run(async () => {
     if (!preview) return;
@@ -85,7 +95,7 @@ export default function DataPage() {
         skipped: receipt.skippedDays,
       },
     });
-  });
+  }, "confirm");
 
   return <div>
     <h3 className="mb-4 text-lg font-medium">{t("settings.data.title")}</h3>
@@ -119,12 +129,18 @@ export default function DataPage() {
           setNotice({
             key: path ? "settings.data.backup.saved" : "settings.data.backup.canceled",
           });
-        })}><Download className="h-4 w-4" />{t("settings.data.backup.export")}</Button>
+        }, "export")}>
+          {busySource === "export" ? <Spinner /> : <Download className="h-4 w-4" />}
+          {t("settings.data.backup.export")}
+        </Button>
 
         <div className="mt-4 border-t pt-4">
           <h4 className="mb-2 text-sm font-medium">{t("settings.data.import.title")}</h4>
           <p className="mb-3 text-xs leading-5 text-muted-foreground">{t("settings.data.import.description")}</p>
-          <Button variant="outline" size="sm" disabled={busy} onClick={chooseFile}><Upload className="h-4 w-4" />{t("settings.data.import.choose")}</Button>
+          <Button variant="outline" size="sm" disabled={busy} onClick={chooseFile}>
+            {busySource === "choose" ? <Spinner /> : <Upload className="h-4 w-4" />}
+            {t("settings.data.import.choose")}
+          </Button>
           {preview && <div className="mt-4 rounded-md bg-muted/50 p-3" aria-label={t("settings.data.import.previewLabel")}>
             <p className="mb-2 break-all text-sm font-medium">{preview.fileName}</p>
             <p className="mb-3 text-xs text-muted-foreground">{t("settings.data.import.range", {
@@ -138,7 +154,12 @@ export default function DataPage() {
             </dl>
             <p className="my-3 text-xs leading-5 text-muted-foreground">{t("settings.data.import.confirmNote")}</p>
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" disabled={busy || preview.newDays === 0} onClick={confirm}>{busy ? t("settings.data.import.importing") : t("settings.data.import.confirm")}</Button>
+              <Button size="sm" disabled={busy || preview.newDays === 0} onClick={confirm}>
+                {busySource === "confirm" && <Spinner />}
+                {busySource === "confirm"
+                  ? t("settings.data.import.importing")
+                  : t("settings.data.import.confirm")}
+              </Button>
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => { track("backup_import_cancel"); setPreview(null); setError(""); setNotice({ key: "settings.data.import.canceledNotice" }); }}>{t("common.cancel")}</Button>
             </div>
             {preview.newDays === 0 && <p className="mt-2 text-xs text-muted-foreground">{t("settings.data.import.allExist")}</p>}

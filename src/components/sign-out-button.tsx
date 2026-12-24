@@ -21,6 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useI18n, type MessageKey } from "@/lib/i18n";
+import { Spinner } from "@/components/ui/spinner";
 import { useBackToClose } from "@/hooks/use-back-to-close";
 import { useCloudAccount } from "@/hooks/use-cloud-account";
 import { usePlatform } from "@/hooks/use-platform";
@@ -124,9 +125,14 @@ export function SignOutButton({
               disabled={disabled}
               onClick={() => void confirm()}
             >
-              {submitting
-                ? t("settings.data.cloud.working")
-                : t("settings.data.cloud.signOut")}
+              {submitting ? (
+                <>
+                  <Spinner />
+                  {t("settings.data.cloud.working")}
+                </>
+              ) : (
+                t("settings.data.cloud.signOut")
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>

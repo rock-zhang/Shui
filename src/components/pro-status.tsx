@@ -10,7 +10,8 @@
  * 不再重复一张和免费版一模一样的广告卡。
  *
  * 四态：权益读取中不渲染（避免先把已购用户标成未解锁）、确认不了时只写
- * 「暂时无法确认」并给重试、已购一行灰字、未购一条琥珀竖线加解锁入口。
+ * 「暂时无法确认」并给重试、已购一行灰字（首屏可点，回看权益）、未购一条
+ * 琥珀竖线加解锁入口。
  */
 import Link from "next/link";
 import { Check, ChevronRight, Sparkles } from "lucide-react";
@@ -94,6 +95,26 @@ function ProStatus({
 
   if (isProUnlocked(entitlement)) {
     if (isInline) {
+      // 解锁后「我的」页会失去所有 Pro 入口，用户想回看权益（或找恢复购买）
+      // 只能自己翻商店页。这一行本身做成入口：点开同一张 Pro 面板看对比表。
+      if (onUnlock) {
+        return (
+          <button
+            type="button"
+            onClick={onUnlock}
+            className="-my-1 flex w-full items-center gap-1.5 py-1 text-left text-xs leading-5 text-muted-foreground transition-colors active:text-foreground"
+          >
+            <Check className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
+            <span className="min-w-0 flex-1 truncate">
+              {t("pro.status.unlocked")}
+            </span>
+            <ChevronRight
+              className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70"
+              aria-hidden
+            />
+          </button>
+        );
+      }
       return (
         <p className="flex items-center gap-1.5 text-xs leading-5 text-muted-foreground">
           <Check className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
@@ -145,7 +166,7 @@ function ProStatus({
       </button>
     ) : (
       <Link
-        href="/setting/pro/"
+        href="/setting/pro/?from=pro_status"
         className="mt-0.5 flex min-h-6 items-center gap-0.5 text-xs font-medium text-primary hover:underline"
       >
         {t("pro.upgrade")}

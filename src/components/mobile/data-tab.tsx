@@ -3,6 +3,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type CSSProperties,
   type ReactNode,
@@ -12,6 +13,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { load } from "@tauri-apps/plugin-store";
 import { toast } from "sonner";
 import { useDrinkData } from "@/hooks/use-drink-data";
+import { useWeeklyInsight } from "@/hooks/use-weekly-insight";
+import { WeeklyInsightEntry } from "@/components/weekly-insight-entry";
 import { useYearHeatmap } from "@/hooks/use-year-heatmap";
 import { useEntitlement } from "@/hooks/use-entitlement";
 import { useBillingPrice } from "@/hooks/use-billing-price";
@@ -37,7 +40,8 @@ import { GrowthPanel, useGrowthProfile } from "./growth";
 import { MobileSettingsPage } from "./settings-page";
 import { onOpenBadges } from "@/lib/mobile";
 import { cn } from "@/lib/utils";
-import { trackFunnel } from "@/lib/analytics";
+import { trackFunnel, trackOnce } from "@/lib/analytics";
+import { resolveProChannel } from "@/lib/edition";
 import {
   useI18n,
   WEEKDAY_SHORT_KEYS,
@@ -299,6 +303,18 @@ export function DataTab({
     !entitlementLoading && !uncertain && hasFeature("stats.heatmap");
   const canExportCsv =
     !entitlementLoading && !uncertain && hasFeature("stats.export");
+  // 热力图锁定卡曝光：与下方「解锁」点击配套，算入口级曝光→点击转化。
+  const statsLockShown = useRef(false);
+  useEffect(() => {
+    if (entitlementLoading || uncertain) return;
+    if (canHeatmap || statsLockShown.current) return;
+    statsLockShown.current = true;
+    trackOnce("pro_view:stats_lock", "pro_view", {
+      surface: "stats_lock",
+      reason: "heatmap_locked",
+      channel: resolveProChannel(),
+    });
+  }, [canHeatmap, entitlementLoading, uncertain]);
   // 免费版只读最近 30 天做真实预览，Pro 才读满一年，避免白读 365 次 store。
   const { days: yearDays, goal: yearGoal } = useYearHeatmap(
     !uncertain,
@@ -316,6 +332,7 @@ export function DataTab({
     goal,
     streak,
   } = useDrinkData(RANGE);
+  const weeklyInsight = useWeeklyInsight();
   const todayKey = getLocalDateKey(new Date());
   // 「本周」按语言习惯的自然周铺 7 格（周一/周日开头），不再取滚动的最近 7 天：
   // 否则周中打开时第一格会落在上周六，和「本周」的语义对不上。
@@ -573,11 +590,25 @@ export function DataTab({
               {t("mobile.data.legacy", { goal: goal || "--" })}
             </p>
           )}
+
+          {!weeklyInsight.loading && (
+            <div className="px-1 pb-2">
+              <WeeklyInsightEntry
+                insight={weeklyInsight.insight}
+                currentGap={weeklyInsight.gap}
+                currentGoal={weeklyInsight.goal}
+              />
+            </div>
+          )}
         </>
       )}
       </div>
 
-      <ProIntroSheet open={proOpen} onClose={() => setProOpen(false)} />
+      <ProIntroSheet
+        open={proOpen}
+        onClose={() => setProOpen(false)}
+        entry="stats_lock"
+      />
 
       <MobileSettingsPage
         open={badgesOpen}

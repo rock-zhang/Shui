@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 // Remove this line since we don't need it
 // use tauri::api::version::Version;
 use tauri::{Emitter, Manager};
-#[cfg(desktop)]
+#[cfg(target_os = "macos")]
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use timer::IS_RUNNING;
 #[cfg(desktop)]
@@ -22,7 +22,13 @@ static REMINDER_PAGE_COUNTDOWN_SENDER: Mutex<Option<mpsc::Sender<()>>> = Mutex::
 
 /// 把 Esc 的注册放在 Rust 侧：即使提醒页 JS 崩溃或白屏，快捷键依然可用。
 /// 回调里不在当前线程直接关窗（可能死锁 UI 线程），转异步任务执行。
-#[cfg(desktop)]
+///
+/// **仅 macOS 使用全局 Esc**：提醒面板是 NSPanel（UtilityWindow），默认不成为
+/// key window、收不到键盘事件，只能靠 Carbon `RegisterEventHotKey` 响应 Esc。
+/// Linux 与 Windows 的提醒窗口可聚焦，改为窗口内 keydown 处理 Esc；窗口隐藏后
+/// 自然收不到按键，彻底避免 XGrabKey / RegisterHotKey 漏注销吞掉其他应用的
+/// ESC（issue #67 / #40 / #30）。
+#[cfg(target_os = "macos")]
 fn register_escape_shortcut(app: &tauri::AppHandle) {
     if app.global_shortcut().is_registered("Esc") {
         return;
@@ -45,10 +51,48 @@ fn register_escape_shortcut(app: &tauri::AppHandle) {
                 } else {
                     // 会话已经结束（例如页面异常时倒计时兜底先关过一次）但 Esc 仍
                     // 注册着：这里顺手注销，避免全局快捷键被永久占用。
-                    let _ = app.global_shortcut().unregister("Esc");
+                    unregister_escape_shortcut(&app);
                 }
             });
         });
+}
+
+/// 统一注销入口：把「检查 + 注销」整体投递到主线程执行，由主线程天然串行化，
+/// 避免巡检/会话收尾并发注销打出误导性的失败日志。
+///
+/// 不能在外面持锁再调用插件：插件内部 `run_main_thread!` 会阻塞等待主线程执行，
+/// 而 `macos.rs` 的隐藏闭包也在主线程调用本函数，持锁跨线程等待会互相卡死。
+/// 未注册时直接返回，避免重复注销把底层「无效热键」错误刷进日志。
+#[cfg(target_os = "macos")]
+pub(crate) fn unregister_escape_shortcut(app: &tauri::AppHandle) {
+    let app_for_task = app.clone();
+    if let Err(error) = app.run_on_main_thread(move || {
+        if !app_for_task.global_shortcut().is_registered("Esc") {
+            return;
+        }
+        if let Err(error) = app_for_task.global_shortcut().unregister("Esc") {
+            eprintln!("[shortcut] unregister Esc failed: {error}");
+        }
+    }) {
+        eprintln!("[shortcut] schedule unregister Esc failed: {error}");
+    }
+}
+
+/// macOS 全局 Esc 的最后一道兜底：常驻低频巡检，会话已结束却仍注册着 Esc 时
+/// 立即释放。覆盖注销失败、saving 挂起 pending_close、倒计时与关闭竞态等路径，
+/// 保证 Shui 不会在提醒结束后继续占用系统 Esc。
+#[cfg(target_os = "macos")]
+pub(crate) fn start_escape_shortcut_watchdog(app: &tauri::AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            sleep(Duration::from_secs(2)).await;
+            if !reminder_session::is_active() && app.global_shortcut().is_registered("Esc") {
+                eprintln!("[shortcut] stale Esc registration detected, sweeping");
+                unregister_escape_shortcut(&app);
+            }
+        }
+    });
 }
 
 #[cfg(desktop)]
@@ -111,6 +155,8 @@ pub fn call_reminder(app_handle: tauri::AppHandle) -> bool {
     // 到点停表，但不记为「手动暂停」：提醒结束后 reset_timer 会重新放行。
     timer::suspend_for_reminder();
     window::show_reminder_windows(&app_handle);
+    // Linux / Windows 由提醒窗口聚焦后的页面 keydown 处理 Esc，不占用系统级按键。
+    #[cfg(target_os = "macos")]
     register_escape_shortcut(&app_handle);
 
     countdown_async(app_handle);
@@ -130,7 +176,7 @@ pub async fn call_reminder(app_handle: tauri::AppHandle) -> bool {
     timer::suspend_for_reminder();
     // 直接传递引用，避免不必要的 clone
     window::show_reminder_windows(&app_handle);
-    register_escape_shortcut(&app_handle);
+    // Windows 提醒窗口可聚焦，Esc 由页面本地 keydown 处理，不注册系统级热键。
 
     countdown_async(app_handle);
 
@@ -186,20 +232,19 @@ pub async fn hide_reminder_windows(
     // 避免留下一个没有倒计时、也没有 Esc 的全屏僵尸窗口。
     cancel_reminder_countdown();
     crate::core::window::hide_reminder_windows(&app_handle);
-    #[cfg(desktop)]
-    let _ = app_handle.global_shortcut().unregister("Esc");
+    #[cfg(target_os = "macos")]
+    unregister_escape_shortcut(&app_handle);
     let _ = app_handle.emit("reminder_already_hidden", ());
 }
 
 #[tauri::command]
 pub fn hide_reminder_window(app_handle: tauri::AppHandle, label: &str) {
-    // 单窗口隐藏不经过 reminder_session::close，必须在这里注销全局 Esc，
-    // 否则多屏切换 / 热插拔隐藏窗口后，Esc 会在系统范围内一直被占用。
+    // 注意：多屏热插拔或范围切换可能只隐藏其中一块屏，此时提醒会话仍活跃，
+    // 绝不能在这里无条件注销 macOS 的全局 Esc（否则其余屏的提醒关不掉）。
+    // 隐藏后的 Esc 注销统一由各平台 hide_reminder_single 按「会话是否仍活跃」
+    // 判断，macOS 侧另有 2s 巡检与窗口隐藏兜底。
     #[cfg(desktop)]
-    {
-        let _ = app_handle.global_shortcut().unregister("Esc");
-        let _ = app_handle.emit("reminder_already_hidden", ());
-    }
+    let _ = app_handle.emit("reminder_already_hidden", ());
     window::hide_reminder_window(&app_handle, &label);
 }
 
@@ -222,6 +267,21 @@ pub fn reset_timer() {
 
 #[cfg(desktop)]
 #[tauri::command]
+pub fn sync_set_next_at(next_at: i64) {
+    // 交接时继承上一任承诺的提醒时刻：桌面用自己的进程内计时器，
+    // 收到目标时刻后换算成「已经过去多少秒」，下一次提醒正好落在那里。
+    timer::set_next_reminder_anchor(next_at);
+    // 计时线程要等下一次循环（约 1 秒）才吃下锚点并刷新下一次提醒时间，
+    // 那之后让前端重报一次 presence，对端才能立刻看到对齐后的时刻，
+    // 而不是等 15 分钟心跳。
+    tauri::async_runtime::spawn(async move {
+        sleep(Duration::from_millis(1200)).await;
+        timer::notify_sync_state();
+    });
+}
+
+#[cfg(desktop)]
+#[tauri::command]
 pub fn pause_timer() {
     // 只有用户主动暂停才写 MANUAL_PAUSED；锁屏/到点提醒都不走这里。
     timer::pause_manually();
@@ -235,7 +295,19 @@ pub fn start_timer() {
 
 #[tauri::command]
 pub async fn quit(app_handle: tauri::AppHandle) {
+    // 托盘的退出菜单和 Cmd+Q 都走同一条优雅退出：先给前端窗口把
+    // 「本机不可用」心跳写到房间，手机才能立刻接手提醒。
+    #[cfg(desktop)]
+    crate::graceful_exit::begin_exit(&app_handle);
+    #[cfg(not(desktop))]
     app_handle.exit(0);
+}
+
+/// 前端写完退出心跳后的回执。超时兜底与它竞速，谁先到谁退，且只退一次。
+#[cfg(desktop)]
+#[tauri::command]
+pub fn exit_ready(app_handle: tauri::AppHandle) {
+    crate::graceful_exit::exit_ready(&app_handle);
 }
 
 #[derive(Serialize)]

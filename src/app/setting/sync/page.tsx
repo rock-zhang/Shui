@@ -21,7 +21,7 @@ export default function SyncPage() {
   const router = useRouter();
 
   useEffect(() => {
-    if (!SyncCard) router.replace("/setting/pro/");
+    if (!SyncCard) router.replace("/setting/pro/?from=sync_page");
   }, [router]);
 
   if (!SyncCard) return null;

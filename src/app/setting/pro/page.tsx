@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { trackFunnel } from "@/lib/analytics";
+import { durationBucket, track, trackFunnel } from "@/lib/analytics";
 
 /**
  * 免费桌面版的「升级 Pro」介绍页。
@@ -21,8 +21,10 @@ import {
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { ProRelayArt } from "@/components/pro-relay-art";
 import { ProUncertainHint } from "@/components/pro-uncertain";
+import { SignOutButton } from "@/components/sign-out-button";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { isProEdition } from "@/lib/edition";
 import { isProUnlocked } from "@/lib/entitlement";
@@ -34,6 +36,7 @@ import { APP_STORE_URL, PLAY_STORE_URL } from "@/lib/pro-links";
 import { openProDesktop } from "@/components/pro-desktop-build";
 import { useEntitlement } from "@/hooks/use-entitlement";
 import { useCloudAccount } from "@/hooks/use-cloud-account";
+import { accountDisplayName } from "@/lib/account-display";
 import { cn } from "@/lib/utils";
 
 /**
@@ -62,13 +65,33 @@ export default function ProPage() {
   const unlocked = isProUnlocked(entitlement);
 
   const viewLogged = useRef(false);
+  const openedAtRef = useRef(0);
   useEffect(() => {
     // 等权益落定再报：否则 pro_status 永远是 unknown，无法按是否已购拆转化。
     if (entitlementLoading || viewLogged.current) return;
     viewLogged.current = true;
-    trackFunnel("pro_view", { surface: "pro_page" });
-    trackFunnel("pro_compare_view", { surface: "pro_page" });
+    openedAtRef.current = Date.now();
+    // 进入来源由各入口链接的 ?from= 传入（侧栏 / 统计锁 / 同步 gate 等）。
+    let entry = "pro_page";
+    try {
+      const from = new URLSearchParams(window.location.search).get("from") ?? "";
+      if (/^[a-z_]{1,24}$/.test(from)) entry = from;
+    } catch {
+      // 读不到查询参数时退回默认入口。
+    }
+    trackFunnel("pro_view", { surface: "pro_page", reason: entry });
+    trackFunnel("pro_compare_view", { surface: "pro_page", reason: entry });
   }, [entitlementLoading]);
+  useEffect(() => {
+    return () => {
+      if (!openedAtRef.current) return;
+      track("pro_paywall_dismiss", {
+        surface: "pro_page",
+        reason: "leave",
+        duration_bucket: durationBucket(Date.now() - openedAtRef.current),
+      });
+    };
+  }, []);
 
   const openStore = () => {
     trackFunnel("pro_cta_click", { surface: "pro_page", channel: "play" });
@@ -240,8 +263,6 @@ function ProAccountStatus() {
     signInAvailable,
     busy,
     pendingProvider,
-    failed,
-    failedProvider,
     signIn,
     signOut,
   } = useCloudAccount();
@@ -299,9 +320,11 @@ function ProAccountStatus() {
                 : "account.notSignedIn"
           )}
         </p>
-        {account?.email && (
+        {account && accountDisplayName(account) && (
           <p className="break-all text-xs text-muted-foreground">
-            {t("settings.data.cloud.signedInAs", { email: account.email })}
+            {t("settings.data.cloud.signedInAs", {
+              email: accountDisplayName(account),
+            })}
           </p>
         )}
 
@@ -317,13 +340,18 @@ function ProAccountStatus() {
                   disabled={busy}
                   onClick={() => void signIn(item)}
                 >
-                  {busy && pendingProvider === item
-                    ? t("settings.data.cloud.working")
-                    : t(
-                        item === "apple"
-                          ? "settings.data.cloud.continueWithApple"
-                          : "settings.data.cloud.continueWithGoogle"
-                      )}
+                  {busy && pendingProvider === item ? (
+                    <>
+                      <Spinner />
+                      {t("settings.data.cloud.working")}
+                    </>
+                  ) : (
+                    t(
+                      item === "apple"
+                        ? "settings.data.cloud.continueWithApple"
+                        : "settings.data.cloud.continueWithGoogle"
+                    )
+                  )}
                 </Button>
               ))}
             </>
@@ -354,18 +382,18 @@ function ProAccountStatus() {
               </Button>
             </>
           )}
+          {/* 已解锁后侧边栏账号卡会落到这一页，账号管理不能只剩「已解锁」：
+              保留带确认弹窗的退出登录，退出/换账号不用再去数据与备份页找。 */}
+          {account && unlocked && (
+            <SignOutButton
+              variant="outline"
+              size="sm"
+              className="h-8"
+              disabled={busy}
+            />
+          )}
         </div>
       </div>
-
-      {failed && (
-        <p role="alert" className="mt-2 text-xs text-destructive">
-          {t(
-            failedProvider === "apple"
-              ? "settings.data.cloud.error.apple"
-              : "settings.data.cloud.error.google"
-          )}
-        </p>
-      )}
 
       {/* 已登录但没买到：直接写清「在哪买、买完这里怎么生效」，避免用户
           在桌面端找不到购买入口而以为 Pro 无法使用。 */}

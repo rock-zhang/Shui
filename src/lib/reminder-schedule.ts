@@ -78,6 +78,34 @@ function clock(date: Date) {
   ).padStart(2, "0")}`;
 }
 
+/**
+ * 勿扰时段的运行时状态。排期层会静默跳过勿扰窗口，但用户在界面上看到
+ * 「下次提醒明早 08:00」时需要有人解释为什么这么远——暂停有专门的状态行，
+ * 勿扰作为「系统级自动暂停」也该有同样的待遇。返回勿扰结束时刻（即提醒
+ * 恢复点），不在勿扰中返回 null；窗口口径与 findNextReminder 的 inQuiet
+ * 完全一致，避免展示说「还在勿扰」而排期已经恢复的错位。
+ */
+export function quietResumeAt(
+  schedule: Pick<
+    ReminderSchedule,
+    "quietEnabled" | "quietStart" | "quietEnd"
+  >,
+  now: Date = new Date()
+): Date | null {
+  if (!schedule.quietEnabled) return null;
+  const minute = minutesOfDay(now);
+  const start = parseTime(schedule.quietStart);
+  const end = parseTime(schedule.quietEnd);
+  if (!inWindow(minute, start, end)) return null;
+  const resume = new Date(now);
+  resume.setHours(Math.floor(end / 60), end % 60, 0, 0);
+  if (end <= start && minute >= start) {
+    // 跨夜窗口（如 22:00-07:00）的晚上段：恢复点在明天同一时刻。
+    resume.setDate(resume.getDate() + 1);
+  }
+  return resume;
+}
+
 export function findNextReminder(
   schedule: ReminderSchedule,
   now: Date = new Date()

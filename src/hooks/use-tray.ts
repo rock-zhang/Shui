@@ -20,10 +20,11 @@ import {
   readConfig,
   type AlertConfig,
 } from "@/lib/mobile";
+import { quietResumeAt } from "@/lib/reminder-schedule";
 import { track, trackDrinkRecorded } from "@/lib/analytics";
 import { proModule } from "@/pro";
 import {
-  PRO_STALE_AFTER_MS,
+  PRO_UNREACHABLE_AFTER_MS,
   platformLabel,
   type ProSyncState,
 } from "@/lib/pro-contract";
@@ -95,8 +96,11 @@ export function useTray() {
       };
     }
     // 对端本该负责却已失联：主设备裁决会切回本机，文案不能再说「由 iPhone 负责」。
+    // 用「不可达」阈值（18 分钟）而不是「失联」阈值（45 分钟）：对端 App 一旦
+    // 被杀，它的存在会冻结在最后一次心跳上，再等 45 分钟这段托盘会一直
+    // 承诺一个不会到来的提醒。
     const peerStale =
-      !peer || !peer.lastSeen || proModule.nowMs() - peer.lastSeen > PRO_STALE_AFTER_MS;
+      !peer || !peer.lastSeen || proModule.nowMs() - peer.lastSeen > PRO_UNREACHABLE_AFTER_MS;
     if (peerStale) return { status, reminder: t("tray.sync.fallback", { device }) };
     return {
       status,
@@ -162,6 +166,36 @@ export function useTray() {
     };
     if (typeof window !== "undefined") {
       window.__SHUI_NATIVE_SMOKE__?.setTrayAction(openSettings);
+    }
+
+    // 勿扰时段在菜单最顶部放一行只读状态：提醒被静默跳过时，这里是用户
+    // 唯一能立刻解释「为什么现在不提醒」的地方，与排期层同一窗口口径。
+    const general = await readConfig<{
+      quietEnabled?: boolean;
+      quietStart?: string;
+      quietEnd?: string;
+    }>("general", {});
+    const quietResume = quietResumeAt(
+      {
+        quietEnabled: general.quietEnabled === true,
+        quietStart: general.quietStart ?? "22:00",
+        quietEnd: general.quietEnd ?? "08:00",
+      },
+      new Date()
+    );
+    if (quietResume) {
+      await menu.append(
+        await MenuItem.new({
+          text: t("quiet.until", {
+            time: quietResume.toLocaleTimeString(locale, {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          }),
+          enabled: false,
+        })
+      );
+      await menu.append(await PredefinedMenuItem.new({ item: "Separator" }));
     }
 
     // 只读状态行放在最上面：托盘图标上看不到同步状态，这里是唯一入口。
@@ -245,28 +279,27 @@ export function useTray() {
 
     await menu.append(await PredefinedMenuItem.new({ item: "Separator" }));
 
-    // 根据平台选择不同的退出菜单实现
-    const currentPlatform = await platform();
-    if (currentPlatform === "linux") {
-      // Linux 系统使用普通的 MenuItem
-      await menu.append(
-        await MenuItem.new({
-          text: t("tray.quit"),
-          action: async () => {
-            console.log("退出应用");
-            invoke("quit");
-          },
-        })
-      );
-    } else {
-      // 其他平台使用 PredefinedMenuItem
-      await menu.append(
-        await PredefinedMenuItem.new({ text: t("tray.quit"), item: "Quit" })
-      );
-    }
+    // 退出统一走 Rust 的 quit 命令，先让同步层写「本机不可用」心跳，再退出进程。
+    //
+    // 不要用原生 Quit 菜单项：
+    // - macOS 的 NSApp terminate: 不经过 Tauri 的 ExitRequested（Cmd+Q / 菜单栏
+    //   退出另有 graceful_exit 的 terminate: 钩子兜底；托盘这里直接走命令更稳）；
+    // - Windows 的 Predefined Quit 是 PostQuitMessage(0)，直接结束消息循环，
+    //   同样不会触发 ExitRequested，presence 会冻结在 available:true，
+    //   手机要等 18 分钟不可达阈值才敢接管。
+    // Linux 本来就走命令；三端统一成同一条路径。
+    await menu.append(
+      await MenuItem.new({
+        text: t("tray.quit"),
+        action: async () => {
+          console.log("退出应用");
+          await invoke("quit");
+        },
+      })
+    );
 
     return menu;
-  }, [t, sync]);
+  }, [t, locale, sync]);
 
   const setMenu = useCallback(async () => {
     let trayInstance: TrayIcon | null = null;

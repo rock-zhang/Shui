@@ -46,6 +46,29 @@ interface NotificationPermissionValue {
   request: (source?: string) => Promise<void>;
 }
 
+/**
+ * iOS 首启引导结束后的系统通知授权弹窗。
+ *
+ * NotificationSetupGuide 只在国产 ROM 上自动弹，iOS 走不到它；而 iOS 的
+ * 系统授权框只能由 requestAuthorization 主动拉起一次，不调就永远不会问。
+ * 引导落定（active）且系统仍处于「尚未询问」（canRequest）时申请一次；
+ * 已授权 / 已拒绝时 canRequest 为 false，不会重复打扰。
+ */
+export function NotificationOnboardingPrompt({ active }: { active: boolean }) {
+  const { permission, canRequest, request } = useNotificationPermission();
+  const requested = useRef(false);
+
+  useEffect(() => {
+    if (!active || requested.current) return;
+    // unknown = 首次系统查询还没回来，等落定再决定是否弹框。
+    if (permission === "unknown" || !canRequest) return;
+    requested.current = true;
+    void request("onboarding");
+  }, [active, permission, canRequest, request]);
+
+  return null;
+}
+
 const NotificationPermissionContext =
   createContext<NotificationPermissionValue | null>(null);
 

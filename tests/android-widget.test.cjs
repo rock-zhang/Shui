@@ -377,8 +377,8 @@ test("原生快捷记水埋点区分 notification 与 widget 来源", () => {
   );
   assert.match(
     tracker,
-    /fun logNativeDrink\(context: Context, amount: Long, source: String = "notification"\)/,
-    "埋点缺少 source 参数"
+    /fun logNativeDrink\([\s\S]{0,220}?source: String = "notification"[\s\S]{0,120}?reminderId: String\? = null/,
+    "埋点缺少 source / reminderId 参数"
   );
 
   const provider = read(
@@ -395,8 +395,8 @@ test("原生快捷记水埋点区分 notification 与 widget 来源", () => {
   );
   assert.match(
     receiver,
-    /logNativeDrink\(context, amount\.toLong\(\), source = "notification"\)/,
-    "通知 Action 记水未标 notification 来源"
+    /logNativeDrink\([\s\S]{0,120}?source = "notification"[\s\S]{0,80}?reminderId = reminderId/,
+    "通知 Action 记水未标 notification 来源或缺少 reminder_id"
   );
 });
 

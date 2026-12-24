@@ -44,6 +44,7 @@ import { isCrossDeviceConfigured } from "./firebase-config";
 import { readPersistedRoom, writePersistedRoom } from "./pairing";
 import { notifyPeerToday } from "./peer-notify";
 import { clearRelayKey, deleteRelayKeyDoc, ensureRelayKey } from "./relay-key";
+import { trackSyncCycleResult } from "@/lib/analytics";
 import {
   getCrossDeviceState,
   resetCrossDeviceState,
@@ -368,9 +369,14 @@ class CrossDeviceSession {
     });
   }
 
-  async join(rawCode: string, role: CrossDeviceRole): Promise<void> {
+  async join(
+    rawCode: string,
+    role: CrossDeviceRole,
+    options?: { replace?: boolean }
+  ): Promise<void> {
     // 同 create：加入方也要先声明自己是桌面还是手机，才能占到空的那个席位。
     this.role = role;
+    const replace = options?.replace === true;
     const inviteCode = normalizeInviteCode(rawCode);
     if (!isInviteCodeValid(inviteCode)) throw new Error("INVALID_CODE");
     await this.init();
@@ -390,6 +396,8 @@ class CrossDeviceSession {
     };
     patch[`slots.${this.role}`] = this.deviceId;
     patch[`owners.${this.deviceId}`] = this.uid;
+    // 换机：同类席位已被旧设备占用时显式声明替换，规则才放行。
+    if (replace) patch.joinReplace = true;
 
     // 房间读权限只给成员，加入前不能先读房间。先按配对码加入，
     // 再由规则判断「房间已满 / 设备位被占 / 配对码已失效」。
@@ -416,6 +424,40 @@ class CrossDeviceSession {
       }
       throw error;
     }
+    if (replace) {
+      // 被替换的旧设备已不在席位上：读回临时状态，把它的归属与残留成员清掉。
+      const tempSnap = await getDocFromServer(roomRef);
+      if (!tempSnap.exists()) throw new Error("INVALID_CODE");
+      const tempRoom = this.asRoom(roomId, tempSnap.data());
+      if (!tempRoom) throw new Error("INVALID_CODE");
+      const seated = new Set(
+        [tempRoom.slots.desktop, tempRoom.slots.mobile].filter(Boolean)
+      );
+      const owners: Record<string, string> = {};
+      for (const [deviceId, uid] of Object.entries(tempRoom.owners)) {
+        if (seated.has(deviceId)) owners[deviceId] = uid;
+      }
+      const ownerUids = new Set(Object.values(owners));
+      const members = tempRoom.members.filter((uid) => ownerUids.has(uid));
+      try {
+        await updateDoc(roomRef, {
+          owners,
+          members,
+          joinCode: deleteField(),
+          joinDevice: deleteField(),
+          joinReplace: deleteField(),
+        });
+      } catch (error) {
+        // 清理失败不阻断已完成的替换：本机已占住席位，界面先用清理后的快照。
+        console.warn("[cd] 替换旧设备后清理失败", {
+          roomId,
+          code: errorCode(error),
+        });
+      }
+      await this.attach({ ...tempRoom, owners, members });
+      return;
+    }
+
     try {
       await updateDoc(roomRef, {
         joinCode: deleteField(),
@@ -449,7 +491,29 @@ class CrossDeviceSession {
       desktop: room.slots.desktop === targetDeviceId ? "" : room.slots.desktop,
       mobile: room.slots.mobile === targetDeviceId ? "" : room.slots.mobile,
     };
-    await updateDoc(doc(this.db, "rooms", room.roomId), { members, slots, owners });
+    const updates = { members, slots, owners };
+    try {
+      await updateDoc(doc(this.db, "rooms", room.roomId), updates);
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      // 对端已经先移除了本机（或删掉了房间）：update 会被规则拒绝，
+      // 本地还留着旧房间残影。直接清掉并告知「已被移出」，不能在旧列表上
+      // 反复失败，让「确认移除」看起来没反应。
+      if (code === "permission-denied" || code === "not-found") {
+        await this.forget();
+        throw new Error("REMOVED");
+      }
+      throw error;
+    }
+    const next: CrossDeviceRoom = { ...room, members, slots, owners };
+    this.room = next;
+    await writePersistedRoom(next);
+    setCrossDeviceState({
+      room: next,
+      status: isCrossDevicePaired(next) ? "connected" : "waiting",
+      devices: this.buildDevices(),
+      error: null,
+    });
   }
 
   async refreshInviteCode(): Promise<string> {
@@ -698,6 +762,7 @@ class CrossDeviceSession {
       doc(this.db, "rooms", room.roomId, "drink", key),
       (snapshot) => {
         this.remoteDay = this.asRemoteDay(key, snapshot.data());
+        trackSyncCycleResult("download", "success");
         void this.recompute();
       },
       (error) => this.handleListenerError(error)
@@ -885,6 +950,9 @@ class CrossDeviceSession {
         entries: merged.size,
         elapsed: Date.now() - startedAt,
       });
+      trackSyncCycleResult("upload", "success", {
+        latencyMs: Date.now() - startedAt,
+      });
       // 桌面记水后手机端 App 往往不在运行：让服务端推一条静默消息，
       // 手机原生据此刷新桌面小组件，不必等用户打开 App 才看到合并总量。
       if (this.role === "desktop") {
@@ -904,6 +972,7 @@ class CrossDeviceSession {
         code: errorCode(error),
         error: String(error),
       });
+      trackSyncCycleResult("upload", "failed", { reason: errorCode(error) });
       setCrossDeviceState({ syncing: false, error: errorCode(error) });
     } finally {
       this.uploading = false;
@@ -1096,6 +1165,7 @@ class CrossDeviceSession {
       status: this.room ? "offline" : "disabled",
       error: errorCode(error),
     });
+    trackSyncCycleResult("download", "failed", { reason: errorCode(error) });
   }
 
   /**

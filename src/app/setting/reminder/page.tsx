@@ -13,10 +13,22 @@ import { useCallback, useEffect, useState } from "react";
 import { load } from "@tauri-apps/plugin-store";
 import { invoke } from "@tauri-apps/api/core";
 import { STORE_NAME } from "@/lib/constants";
-import { emitRefresh, onRefresh } from "@/lib/mobile";
+import {
+  DEFAULT_ALERT,
+  DEFAULT_GENERAL,
+  emitRefresh,
+  onRefresh,
+} from "@/lib/mobile";
 import { Switch } from "@/components/ui/switch";
 import { SectionHeading } from "@/components/ui/section-heading";
-import { AlertTriangle, ExternalLink, SendHorizontal } from "lucide-react";
+import {
+  AlertTriangle,
+  Briefcase,
+  Check as CheckIcon,
+  ExternalLink,
+  SendHorizontal,
+  Sun,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
   getDesktopNotificationState,
@@ -43,13 +55,21 @@ import { Button } from "@/components/ui/button";
 import { usePlatform } from "@/hooks/use-platform";
 import { track } from "@/lib/analytics";
 import {
+  REMINDER_PRESETS,
+  findActivePreset,
+  type ReminderPreset,
+} from "@/lib/scene-presets";
+import { goalSelectOptions } from "@/lib/goal-suggestion";
+import {
   useI18n,
   WEEKDAY_LONG_KEYS,
   WEEKDAY_SHORT_KEYS,
   type Locale,
 } from "@/lib/i18n";
 
-const goldList = ["1000", "1500", "2000", "2500", "3000", "3500", "4000"];
+// 每日目标 100ml 一档（1000–3000），与移动端步进器、周报 GOAL_OPTIONS 保持一致。
+// 选项由 goalSelectOptions() 生成：Pro 同步来的旧档位值（3500/4000）会作为兜底项
+// 插入，既不丢用户设置，也不会让下拉框显示空白。
 const gapList = ["10", "20", "30", "45", "60"];
 /** 星期缩写与全称共用一份映射，避免此处再手抄七行 key。 */
 const weekdayKeys = WEEKDAY_SHORT_KEYS;
@@ -84,6 +104,10 @@ export default function Home() {
     isSound: true,
     // 默认「到点仅通知」，与 Rust 侧读取口径一致；只有显式选过「完全暂停」才为 pause。
     whitelistBehavior: "notify",
+    quietEnabled: false,
+    quietStart: "22:00",
+    quietEnd: "07:00",
+    reminderTone: "default",
   });
   const [generalLoaded, setGeneralLoaded] = useState(false);
   const [notificationStatus, setNotificationStatus] =
@@ -126,6 +150,11 @@ export default function Home() {
       // 默认「到点仅通知」；只有用户显式选过 pause 才按完全暂停处理。
       whitelistBehavior:
         savedGeneral?.whitelistBehavior === "pause" ? "pause" : "notify",
+      quietEnabled: savedGeneral?.quietEnabled === true,
+      quietStart: (savedGeneral?.quietStart as string) ?? "22:00",
+      quietEnd: (savedGeneral?.quietEnd as string) ?? "07:00",
+      reminderTone:
+        savedGeneral?.reminderTone === "office" ? "office" : "default",
     });
     setGeneralLoaded(true);
 
@@ -271,23 +300,27 @@ export default function Home() {
     };
     const format = (input: unknown) =>
       Array.isArray(input) ? input.join(",") : String(input ?? "none");
-    track("setting_changed", {
-      key: mapping[filed] ?? filed,
-      from: format(
-        (config as unknown as Record<string, unknown>)[filed]
-      ),
-      to: format(value),
-      reschedule: true,
-    });
-
-    setConfig({
-      ...config,
-      [filed]: value,
-    });
+    const from = format((config as unknown as Record<string, unknown>)[filed]);
+    const to = format(value);
+    const key = mapping[filed] ?? filed;
+    track("setting_changed", { key, from, to, reschedule: true });
+    if (key === "goal_ml") {
+      track("goal_changed", { from, to, source: "desktop_settings" });
+    } else if (key === "gap") {
+      track("reminder_gap_changed", { from, to, source: "desktop_settings" });
+    }
 
     const store = await load(STORE_NAME.config, { autoSave: false });
+    const current = (await store.get<Record<string, unknown>>("alert")) ?? {};
+    setConfig((previous) => ({
+      ...previous,
+      [filed]: value,
+    }));
+
+    // 只合并本次改动的字段：alert 里还有 quickAmounts 等桌面页不编辑、
+    // 但会被 Pro 同步带上/带下的字段，整份覆盖会被静默抹掉。
     await store.set("alert", {
-      ...config,
+      ...current,
       [filed]: value,
     });
     await store.save();
@@ -295,6 +328,37 @@ export default function Home() {
     // 重置计时器
     invoke("reset_timer");
     // 目标等配置落盘后广播刷新，让喝水历史、统计等已挂载页面立即重读。
+    emitRefresh();
+  };
+
+  // 场景预设与移动端共用 REMINDER_PRESETS 定义：一次写入节奏 + 语气 + 勿扰。
+  const activePreset = findActivePreset(
+    { ...DEFAULT_ALERT, ...config },
+    {
+      ...DEFAULT_GENERAL,
+      ...general,
+      reminderTone:
+        general.reminderTone === "office" ? "office" : "default",
+    }
+  );
+  const applyPreset = async (preset: ReminderPreset) => {
+    if (activePreset?.id === preset.id) return;
+    const store = await load(STORE_NAME.config, { autoSave: false });
+    const currentAlert =
+      (await store.get<Record<string, unknown>>("alert")) ?? {};
+    const currentGeneral =
+      (await store.get<Record<string, unknown>>("general")) ?? {};
+    // 只合并预设负责的字段，其余本机字段（快捷杯量、白名单…）原样保留。
+    await store.set("alert", { ...currentAlert, ...preset.alert });
+    await store.set("general", { ...currentGeneral, ...preset.general });
+    await store.save();
+    setConfig((previous) => ({ ...previous, ...preset.alert }));
+    setGeneral((previous) => ({ ...previous, ...preset.general }));
+    track("scene_preset_apply", { preset: preset.id });
+    toast.success(
+      t("mobile.reminder.scene.applied", { name: t(preset.titleKey) })
+    );
+    invoke("reset_timer");
     emitRefresh();
   };
 
@@ -309,6 +373,62 @@ export default function Home() {
       </h3>
 
       <SectionHeading first>{t("settings.section.plan")}</SectionHeading>
+
+      <div className="mb-4 rounded-lg border p-3 shadow-xs">
+        <div className="mb-3">
+          <label className="text-sm font-medium leading-none">
+            {t("mobile.reminder.scene.title")}
+          </label>
+          <p className="mt-1 text-[0.8rem] text-muted-foreground">
+            {t("mobile.reminder.scene.description")}
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          {REMINDER_PRESETS.map((preset) => {
+            const active = activePreset?.id === preset.id;
+            const Icon = preset.id === "office" ? Briefcase : Sun;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => void applyPreset(preset)}
+                className={cn(
+                  "flex min-w-0 flex-col items-stretch gap-1.5 rounded-lg border p-2.5 text-left transition-colors",
+                  active
+                    ? "border-sky-400/70 bg-sky-500/[0.07]"
+                    : "border-border/70 bg-background hover:border-primary/30"
+                )}
+              >
+                <span className="flex w-full min-w-0 items-center gap-1.5">
+                  <span
+                    className={cn(
+                      "flex h-7 w-7 shrink-0 items-center justify-center rounded-md",
+                      preset.id === "office"
+                        ? "bg-sky-500/10 text-sky-600 dark:text-sky-300"
+                        : "bg-indigo-500/10 text-indigo-600 dark:text-indigo-300"
+                    )}
+                  >
+                    <Icon className="h-3.5 w-3.5" aria-hidden />
+                  </span>
+                  <span className="min-w-0 flex-1 break-words text-[13px] font-medium leading-tight">
+                    {t(preset.titleKey)}
+                  </span>
+                  {active && (
+                    <CheckIcon
+                      className="h-3.5 w-3.5 shrink-0 text-sky-500"
+                      aria-hidden
+                    />
+                  )}
+                </span>
+                <span className="block w-full min-w-0 break-words text-[11px] leading-[17px] text-muted-foreground">
+                  {t(preset.descKey)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       <div
         data-desktop-onboarding="goal"
@@ -338,7 +458,7 @@ export default function Home() {
           <SelectContent>
             <SelectGroup>
               <SelectLabel>{t("settings.reminder.goal.hint")}</SelectLabel>
-              {goldList.map((gold) => (
+              {goalSelectOptions(config.gold).map((gold) => (
                 <SelectItem key={gold} value={gold}>
                   {t("settings.reminder.goal.option", { amount: gold })}
                 </SelectItem>
@@ -492,6 +612,81 @@ export default function Home() {
             </SelectContent>
           </Select>
         </div>
+      </div>
+
+      <div className="mb-4 rounded-lg border p-3 shadow-xs">
+        <div className="mb-2">
+          <label className="text-sm font-medium leading-none">
+            {t("mobile.reminder.quiet.title")}
+          </label>
+          <p className="mt-1 text-[0.8rem] text-muted-foreground">
+            {t("mobile.reminder.quiet.description")}
+          </p>
+        </div>
+        <div className="flex flex-row items-center justify-between gap-3 border-t pt-3">
+          <div>
+            <span className="text-sm font-medium leading-none">
+              {t("mobile.reminder.quiet.toggle")}
+            </span>
+            <p className="text-[0.8rem] text-muted-foreground">
+              {t("mobile.reminder.quiet.toggleDescription")}
+            </p>
+          </div>
+          <Switch
+            checked={general.quietEnabled}
+            aria-label={t("mobile.reminder.quiet.toggle")}
+            onCheckedChange={(checked) =>
+              void saveGeneral("quietEnabled", checked)
+            }
+          />
+        </div>
+        {general.quietEnabled && (
+          <div className="mt-3 flex items-center gap-2 border-t pt-3">
+            <Select
+              value={general.quietStart}
+              onValueChange={(value) => void saveGeneral("quietStart", value)}
+            >
+              <SelectTrigger
+                className="w-[104px]"
+                aria-label={t("mobile.reminder.quiet.start")}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {quietTimeList.map((time) => (
+                    <SelectItem key={time} value={time}>
+                      {formatTimeOption(time, locale)}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+            <span className="text-sm text-muted-foreground">
+              {t("settings.reminder.time.separator")}
+            </span>
+            <Select
+              value={general.quietEnd}
+              onValueChange={(value) => void saveGeneral("quietEnd", value)}
+            >
+              <SelectTrigger
+                className="w-[104px]"
+                aria-label={t("mobile.reminder.quiet.end")}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {quietTimeList.map((time) => (
+                    <SelectItem key={time} value={time}>
+                      {formatTimeOption(time, locale)}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </div>
+        )}
       </div>
 
       <SectionHeading>{t("settings.section.channel")}</SectionHeading>
@@ -798,6 +993,15 @@ export default function Home() {
 
 // 在文件顶部添加时间列表
 // 修改时间列表生成逻辑
+/** 勿扰时段的候选项按 10 分钟一档，与手机端滚轮一致。 */
+const quietTimeList = Array.from({ length: 24 * 6 }, (_, index) => {
+  const hour = Math.floor(index / 6)
+    .toString()
+    .padStart(2, "0");
+  const minute = ((index % 6) * 10).toString().padStart(2, "0");
+  return `${hour}:${minute}`;
+});
+
 const timeList = [
   ...Array.from({ length: 24 }, (_, i) => {
     const hour = i.toString().padStart(2, "0");

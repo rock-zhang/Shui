@@ -9,10 +9,14 @@
  *
  * 用模块级 store + useSyncExternalStore，而不是每个组件各自 useState：
  * 侧边栏、云备份卡、Pro 页三处同时挂载时，Firebase 的 auth 监听只应注册一次；
- * 更要紧的是 `busy` / `failed` 必须共享——从侧边栏登录时，云备份卡上的
+ * 更要紧的是 `busy` 必须共享——从侧边栏登录时，云备份卡上的
  * 「使用 Google 继续」也该同时置灰，否则用户会点第二次。
  */
 import { useSyncExternalStore } from "react";
+import { toast } from "sonner";
+import i18n from "@/lib/i18n/instance";
+import type { MessageKey } from "@/lib/i18n";
+import { diagnoseSignInNetwork } from "@/lib/cloud/network-diagnosis";
 import {
   deleteCloudAccount as deleteFirebaseAccount,
   ensureCloudUid,
@@ -70,11 +74,6 @@ interface Snapshot {
   busy: boolean;
   /** 正在进行的登录方式，用于只让对应按钮显示「处理中」。 */
   pendingProvider: SignInProvider | null;
-  failed: boolean;
-  /** 失败的是哪一次登录，决定提示文案用 Apple 还是 Google。 */
-  failedProvider: SignInProvider | null;
-  /** 失败原因（Firebase error code + id_token aud），供界面上给出可诊断的提示。 */
-  errorDetail: string | null;
 }
 
 const INITIAL: Snapshot = {
@@ -86,9 +85,6 @@ const INITIAL: Snapshot = {
   signInChecked: false,
   busy: false,
   pendingProvider: null,
-  failed: false,
-  failedProvider: null,
-  errorDetail: null,
 };
 
 /**
@@ -103,11 +99,24 @@ function readCachedAccount(): CloudIdentity | null {
   try {
     const raw = window.localStorage.getItem(ACCOUNT_CACHE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as { uid?: unknown; email?: unknown };
+    const parsed = JSON.parse(raw) as {
+      uid?: unknown;
+      email?: unknown;
+      displayName?: unknown;
+      photoURL?: unknown;
+    };
     if (typeof parsed?.uid !== "string" || !parsed.uid) return null;
     return {
       uid: parsed.uid,
       email: typeof parsed.email === "string" ? parsed.email : null,
+      displayName:
+        typeof parsed.displayName === "string" && parsed.displayName
+          ? parsed.displayName
+          : null,
+      photoURL:
+        typeof parsed.photoURL === "string" && parsed.photoURL
+          ? parsed.photoURL
+          : null,
       anonymous: false,
     };
   } catch {
@@ -120,7 +129,12 @@ function writeCachedAccount(identity: CloudIdentity): void {
   try {
     window.localStorage.setItem(
       ACCOUNT_CACHE_KEY,
-      JSON.stringify({ uid: identity.uid, email: identity.email })
+      JSON.stringify({
+        uid: identity.uid,
+        email: identity.email,
+        displayName: identity.displayName,
+        photoURL: identity.photoURL,
+      })
     );
   } catch {
     // 存储不可用时只影响下次冷启动的渲染速度，不影响登录本身。
@@ -261,6 +275,39 @@ function isCancellation(error: unknown) {
 }
 
 /**
+ * 解出 Apple identityToken 的关键声明供排查用（不校验签名，不落盘）。
+ * 只输出 aud、邮箱是否中转、nonce 是否存在，不输出真实邮箱地址。
+ */
+function describeAppleToken(idToken: string): string {
+  try {
+    const part = idToken.split(".")[1];
+    if (!part) return "tok=malformed";
+    const base64 = part.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const claims = JSON.parse(atob(padded)) as {
+      aud?: unknown;
+      email?: unknown;
+      is_private_email?: unknown;
+      nonce?: unknown;
+      email_verified?: unknown;
+    };
+    const aud = typeof claims.aud === "string" ? claims.aud : "-";
+    const email =
+      typeof claims.email !== "string"
+        ? "none"
+        : claims.email.endsWith("@privaterelay.appleid.com") ||
+            claims.email.endsWith("@private.icloud.com")
+          ? "relay"
+          : "shared";
+    const nonce =
+      typeof claims.nonce === "string" && claims.nonce ? "nonce=ok" : "nonce=missing";
+    return `aud=${aud} email=${email} ${nonce} ipr=${String(claims.is_private_email ?? "-")} ev=${String(claims.email_verified ?? "-")}`;
+  } catch {
+    return "tok=unreadable";
+  }
+}
+
+/**
  * 登录一次。失败直接抛出，由调用方决定怎么表达。
  *
  * 用「保存 Promise」而不是布尔锁：购买流程必须等这次登录真正结束才能继续，
@@ -277,18 +324,19 @@ export async function ensureSignedIn(
   const task = (async () => {
     // 先记下用户的选择：即使这次失败，下次也把他常用的方式排在前面。
     writeLastProvider(selected);
-    publish({
-      busy: true,
-      pendingProvider: selected,
-      failed: false,
-      failedProvider: null,
-      errorDetail: null,
-    });
+    publish({ busy: true, pendingProvider: selected });
+    let appleIdToken: string | null = null;
     try {
       if (selected === "apple") {
         const credential = await requestAppleIdToken();
+        appleIdToken = credential.idToken;
         await withTimeout(
-          signInWithAppleIdToken(credential.idToken, credential.rawNonce),
+          // 姓名只在首次授权时给一次，登录成功后由 identity 层按 uid 自存。
+          signInWithAppleIdToken(
+            credential.idToken,
+            credential.rawNonce,
+            credential.fullName
+          ),
           EXCHANGE_TIMEOUT_MS,
           "auth_exchange_timeout"
         );
@@ -300,19 +348,23 @@ export async function ensureSignedIn(
           "auth_exchange_timeout"
         );
       }
+      // 本会话内用户主动登录成功的信号。冷启动恢复持久化身份不发这个事件——
+      // 「登录后强提醒 Pro 桌面包」只该在用户亲手登录的当下触发一次，
+      // 不能每次打开 App 都弹。
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("shui:signed-in"));
+      }
     } catch (error) {
       if (!isCancellation(error)) {
+        // 失败不再常驻在卡片上；只把可诊断信息打到控制台（不输出 token）。
         const code =
           (error as { code?: string } | null)?.code ??
           (error instanceof Error ? error.message : String(error));
-        publish({
-          failed: true,
-          failedProvider: selected,
-          errorDetail:
-            selected === "apple"
-              ? `${code} | apple`
-              : `${code} | aud=${googleLastAudience() || "-"} | cid=${googleWebClientId() || "-"}`,
-        });
+        const detail =
+          selected === "apple"
+            ? `${code} | apple${appleIdToken ? ` | ${describeAppleToken(appleIdToken)}` : ""}`
+            : `${code} | aud=${googleLastAudience() || "-"} | cid=${googleWebClientId() || "-"}`;
+        console.error(`[signIn] ${detail}`);
       }
       throw error;
     } finally {
@@ -325,15 +377,76 @@ export async function ensureSignedIn(
   return inflightSignIn;
 }
 
-/** UI 用的登录：错误落到 store 的 `failed` 上，不往调用方抛。 */
+/**
+ * UI 用的登录：失败统一走 toast，不再在卡片上常驻错误文案。
+ *
+ * 仅在 `auth/network-request-failed`（及等待 Firebase 换取凭据超时）时
+ * 额外做一次网络探测，区分「断网」与「有网但登录服务不可达」，
+ * 后者给出更具体的网络环境提示。
+ */
 export async function signInWithProvider(
   provider?: SignInProvider
 ): Promise<void> {
+  const joinedInflight = inflightSignIn !== null;
+  const selected = provider ?? current.provider;
   try {
     await ensureSignedIn(provider);
-  } catch {
-    // 交由 failed 渲染；取消登录连 failed 都不置位。
+  } catch (error) {
+    // 并发点击共用同一次登录，只让发起的那次提示；取消登录不打扰。
+    if (joinedInflight || isCancellation(error) || !selected) return;
+    await notifySignInFailure(error, selected);
   }
+}
+
+/** 当前界面语言：I18nProvider 会把 locale 写到 <html lang>。 */
+function currentLocale(): string {
+  if (typeof document !== "undefined" && document.documentElement.lang) {
+    return document.documentElement.lang;
+  }
+  return "zh-CN";
+}
+
+function tr(key: MessageKey): string {
+  return i18n.t(key as string, { lng: currentLocale() });
+}
+
+function authCode(error: unknown): string {
+  if (error && typeof error === "object") {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === "string" && code) return code;
+  }
+  return error instanceof Error ? error.message : String(error ?? "");
+}
+
+async function notifySignInFailure(
+  error: unknown,
+  provider: SignInProvider
+): Promise<void> {
+  const code = authCode(error);
+  if (code === "auth/network-request-failed" || code === "auth_exchange_timeout") {
+    // 探测最多持续 3.5 秒，期间禁用登录按钮，避免重复点击叠出多条 toast。
+    publish({ busy: true });
+    try {
+      const status = await diagnoseSignInNetwork();
+      if (status === "blocked") {
+        toast.error(tr("settings.data.cloud.error.networkBlocked"));
+        return;
+      }
+      if (status === "offline") {
+        toast.error(tr("settings.data.cloud.error.network"));
+        return;
+      }
+    } finally {
+      publish({ busy: false });
+    }
+  }
+  toast.error(
+    tr(
+      provider === "apple"
+        ? "settings.data.cloud.error.apple"
+        : "settings.data.cloud.error.google"
+    )
+  );
 }
 
 /**
@@ -399,12 +512,6 @@ export interface CloudAccountState {
   busy: boolean;
   /** 正在登录的方式，用于只让对应按钮显示「处理中」。 */
   pendingProvider: SignInProvider | null;
-  /** 第三方登录失败。用户主动取消授权不算失败。 */
-  failed: boolean;
-  /** 失败的是哪一种登录，决定提示文案。 */
-  failedProvider: SignInProvider | null;
-  /** 失败时的可诊断信息（Firebase error code + aud + client id）。 */
-  errorDetail: string | null;
   signIn: (provider?: SignInProvider) => Promise<void>;
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<void>;
@@ -426,9 +533,6 @@ export function useCloudAccount(): CloudAccountState {
     configured: isCloudConfigured(),
     busy: snapshot.busy,
     pendingProvider: snapshot.pendingProvider,
-    failed: snapshot.failed,
-    failedProvider: snapshot.failedProvider,
-    errorDetail: snapshot.errorDetail,
     signIn: signInWithProvider,
     signOut: signOutOfProvider,
     deleteAccount,

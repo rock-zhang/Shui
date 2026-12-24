@@ -611,6 +611,8 @@ const COPY_ALMOST_PT: [&str; 12] = [
 mod copy_pools;
 /// 打工人语气（Workday voice）的文案池；九种语言各一套。
 mod office_pools;
+/// 手机接管提醒的文案池（宽松语气，九种语言各一套）。
+mod takeover_pools;
 
 /// 按当前语气取某语言、某档位的提醒文案池。
 pub fn reminder_copy_pool(locale: Locale, bucket: usize) -> &'static [&'static str] {
@@ -672,6 +674,16 @@ fn default_copy_pool(locale: Locale, bucket: usize) -> &'static [&'static str] {
         (Locale::Ko, 3) => &copy_pools::ko_kr::ALMOST,
         _ => &COPY_START_ZH,
     }
+}
+
+/// 手机接管提醒的文案池：宽松的「方便时喝一杯」，与 Android 同一套。
+pub fn takeover_copy_pool(locale: Locale) -> &'static [&'static str] {
+    takeover_pools::pool(locale)
+}
+
+/// 手机接管提醒的标题（九种语言见各 locale 的 `notification.takeover.title`）。
+pub fn takeover_title() -> &'static str {
+    t("notification.takeover.title")
 }
 
 /// 提醒通知的标题：按当前语言与语气取；九种语言都有 office 标题。

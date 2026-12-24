@@ -217,16 +217,25 @@ export function MeAbout() {
     progress,
     checking,
     selfUpdate,
+    canCheck,
+    channel,
+    readyToRestart,
+    downloading,
+    storeFallback,
     checkNow,
     install,
   } = useUpdate();
-  // 侧载包能自己装；Play 包与 iOS 包原生产物里没有自更新能力，只能引导去商店。
-  const canSelfUpdate = selfUpdate && isSideloadBuild();
+  // 桌面 / Android 侧载 / Play 都能在应用内完成更新；iOS 只能跳 App Store。
+  const canSelfUpdate = selfUpdate;
   // 商店地址按平台取：Android 走 Google Play，iOS 走 App Store。
   // 平台只能在客户端判定（服务端渲染拿不到），放 effect 里避免首帧不一致。
   const [storeUrl, setStoreUrl] = useState(PLAY_STORE_URL);
+  const [isIOS, setIsIOS] = useState(false);
   useEffect(() => {
-    if (detectPlatform() === "ios") setStoreUrl(APP_STORE_URL);
+    if (detectPlatform() === "ios") {
+      setIsIOS(true);
+      setStoreUrl(APP_STORE_URL);
+    }
   }, []);
 
   useEffect(() => {
@@ -235,6 +244,40 @@ export function MeAbout() {
       .then(setVersion)
       .catch(() => {});
   }, []);
+
+  const storeButton = (label: string) => (
+    <Button
+      size="sm"
+      className="min-h-10"
+      onClick={() => {
+        track("update_install", { channel: channel ?? "unknown" });
+        void openExternal(storeUrl);
+      }}
+    >
+      <ExternalLink className="mr-1 h-3.5 w-3.5" />
+      {label}
+    </Button>
+  );
+
+  const checkButton = (
+    <Button
+      variant="outline"
+      size="sm"
+      className="min-h-10"
+      disabled={checking}
+      onClick={() => {
+        track("update_check", { channel: channel ?? "unknown" });
+        void checkNow();
+      }}
+    >
+      <RefreshCw
+        className={`mr-1 h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`}
+      />
+      {checking
+        ? t("settings.about.checking")
+        : t("mobile.me.about.checkNow")}
+    </Button>
+  );
 
   return (
     <div className="space-y-3">
@@ -264,80 +307,73 @@ export function MeAbout() {
         <MobileRow
           title={t("mobile.me.about.version")}
           description={
-            updateAvailable && latestVersion ? (
+            updateAvailable ? (
               <span className="inline-flex flex-wrap items-center gap-1.5">
                 <span>{version || "—"}</span>
                 <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-red-600 dark:text-red-400">
                   <span className="h-1 w-1 rounded-full bg-red-500" />
-                  {latestVersion}
+                  {latestVersion || t("updater.badgeNew")}
                 </span>
               </span>
             ) : (
               version || "—"
             )
           }
-          // 侧载包把更新入口收进版本行：有更新直接给「立即更新」，否则手动检查。
+          // 更新入口统一收进版本行，不再单独渲染「检查更新」行：
+          // - 桌面 / Android 侧载 / Play 正常：检查更新 → 立即更新 / 重启完成更新
+          // - iOS（只能跳 App Store）与 Play 服务不可用兜底：检查更新 → 前往商店
           control={
-            canSelfUpdate ? (
-              <div className="relative">
-                {updateAvailable ? (
-                  <Button
-                    size="sm"
-                    className="min-h-10"
-                    disabled={installing}
-                    onClick={() => {
-                      track("update_install");
-                      void install();
-                    }}
-                  >
-                    <Download className="mr-1 h-3.5 w-3.5" />
-                    {installing
-                      ? t("settings.about.installing", { progress })
-                      : t("mobile.me.about.updateNow")}
-                  </Button>
-                ) : (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="min-h-10"
-                    disabled={checking}
-                    onClick={() => {
-                      track("update_check");
-                      void checkNow();
-                    }}
-                  >
-                    <RefreshCw
-                      className={`mr-1 h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`}
-                    />
-                    {checking
-                      ? t("settings.about.checking")
-                      : t("mobile.me.about.checkNow")}
-                  </Button>
-                )}
-                {updateAvailable && <UpdateDot className="-right-1 -top-1" />}
-              </div>
-            ) : undefined
+            !canCheck
+              ? undefined
+              : canSelfUpdate
+                ? storeFallback && storeUrl ? (
+                    <div className="relative">
+                      {storeButton(t("mobile.me.about.store"))}
+                      {updateAvailable && <UpdateDot className="-right-1 -top-1" />}
+                    </div>
+                  ) : (
+                    <div className="relative">
+                      {updateAvailable ? (
+                        <Button
+                          size="sm"
+                          className="min-h-10"
+                          disabled={installing || (downloading && !readyToRestart)}
+                          onClick={() => {
+                            track("update_install", {
+                              channel: channel ?? "unknown",
+                            });
+                            void install();
+                          }}
+                        >
+                          <Download className="mr-1 h-3.5 w-3.5" />
+                          {installing && channel !== "play"
+                            ? t("settings.about.installing", { progress })
+                            : readyToRestart
+                              ? t("mobile.me.about.restartToUpdate")
+                              : downloading || (channel === "play" && installing)
+                                ? t("mobile.me.about.downloading")
+                                : t("mobile.me.about.updateNow")}
+                        </Button>
+                      ) : (
+                        checkButton
+                      )}
+                      {updateAvailable && <UpdateDot className="-right-1 -top-1" />}
+                    </div>
+                  )
+                : storeUrl ? (
+                    <div className="relative">
+                      {updateAvailable
+                        ? storeButton(
+                            isIOS
+                              ? t("mobile.me.about.appStore")
+                              : t("mobile.me.about.store")
+                          )
+                        : checkButton}
+                      {updateAvailable && <UpdateDot className="-right-1 -top-1" />}
+                    </div>
+                  ) : undefined
           }
         />
-        {/* 不能自更新的包才引导去商店；侧载包跳过去只会装到另一个签名的包。
-            App Store 还没上架时 storeUrl 为空，整行不展示。 */}
-        {!canSelfUpdate && storeUrl && (
-          <MobileRow
-            title={t("mobile.me.about.updateTitle")}
-            description={t("mobile.me.about.updateDescription")}
-            control={
-              <Button
-                variant="outline"
-                size="sm"
-                className="min-h-10"
-                onClick={() => void openExternal(storeUrl)}
-              >
-                <ExternalLink className="mr-1 h-3.5 w-3.5" />
-                {t("mobile.me.about.store")}
-              </Button>
-            }
-          />
-        )}
       </section>
     </div>
   );

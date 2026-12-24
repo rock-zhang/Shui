@@ -45,6 +45,26 @@ object ReminderScheduler {
     const val ACTION_SKIP = "com.shui.app.SKIP"
     const val ACTION_DISMISS = "com.shui.app.DISMISS"
     const val ACTION_DRINK_PREFIX = "com.shui.app.DRINK_"
+    /** 手机接管提醒上的「暂停提醒」：与提醒标签页的 1 小时暂停同口径。 */
+    const val ACTION_PAUSE = "com.shui.app.PAUSE"
+    /** 旧版本通知上「稍后 30 分钟」动作的字符串：升级前还留在通知栏的旧通知点下来也按暂停处理。 */
+    const val ACTION_LEGACY_SNOOZE = "com.shui.app.SNOOZE"
+    /** 旧版本已排下的「稍后 30 分钟」补发闹钟动作：升级后到点直接忽略，不能落进闹钟分支。 */
+    const val ACTION_LEGACY_SNOOZE_ALARM = "com.shui.app.SNOOZE_ALARM"
+    const val EXTRA_NOTIFICATION_ID = "com.shui.app.extra.NOTIFICATION_ID"
+    /** 提醒实例 ID：把同一轮提醒的展示、点击、记水在埋点里串起来。 */
+    const val EXTRA_REMINDER_ID = "com.shui.app.extra.REMINDER_ID"
+    /**
+     * Notification Action 的 PendingIntent requestCode 跨度：按
+     * `notificationId * STRIDE + actionIndex` 生成。
+     *
+     * 多条提醒同时挂在通知栏时（推送按 slot 落到不同 id），每条通知的按钮必须
+     * 挂自己的 PendingIntent；否则同 requestCode + 同 Intent 会被系统合并成一个，
+     * 点击时既带不出是哪条通知，也撤不掉被点的那条旧通知。
+     */
+    const val ACTION_REQUEST_CODE_STRIDE = 10
+    /** 通知按钮暂停的时长（毫秒）；与前端 src/lib/pause.ts 的 PAUSE_HOUR_MS 对齐。 */
+    const val PAUSE_HOUR_MS = 60 * 60 * 1000L
     // v5：有声渠道用系统默认通知提示音（RingtoneManager.TYPE_NOTIFICATION）。
     // 真机实锤：没声音的根因是国产 ROM 应用级的「铃声」开关默认关着，不是铃声 URI
     // 的问题，所以不需要内置音频——用系统默认音反而让用户能在系统里自己换铃声。
@@ -214,11 +234,21 @@ object ReminderScheduler {
     }
 
     fun markReminder(context: Context) {
+        markReminderAt(context, System.currentTimeMillis())
+    }
+
+    /**
+     * 把账本写到指定时刻（毫秒）。
+     *
+     * 服务端推送的 slot 是精确的提醒时刻：推送到达可能有±30 秒误差，若直接
+     * 写当前时间会让后续节奏跟着漂，这里写回 slot 本身，和本地排期同一网格。
+     */
+    fun markReminderAt(context: Context, atMs: Long) {
         synchronized(this) {
             try {
                 val file = ledgerFile(context)
                 val tmp = File(file.parentFile, "last_reminder_at.tmp")
-                tmp.writeText(System.currentTimeMillis().toString())
+                tmp.writeText(atMs.toString())
                 tmp.renameTo(file)
             } catch (_: Exception) {
                 // 账本写失败不影响本次提醒到达，下一轮仍能靠闹钟兜底。
@@ -820,7 +850,8 @@ object ReminderScheduler {
      * - overlay：交给 WebView 弹全屏（仅窗口真有焦点 + 亮屏 + 未锁屏）
      * - notification：原生已校验通知可用、投递成功并写好账本
      * - defer：暂时不归任何一路处理，Rust 不写账本、不 emit，
-     *          交给 AlarmManager 独占后台通知（暂停/关通知/无权限都归这里）
+     *          交给 AlarmManager 独占后台通知（暂停/关通知/无权限都归这里；
+     *          服务端唯一发信时交给 FCM 推送）
      */
     fun deliverForeground(context: Context): String {
         if (canUseOverlay(context)) {
@@ -828,6 +859,15 @@ object ReminderScheduler {
             return "overlay"
         }
         val general = config(context)?.optJSONObject("general")
+        // 服务端唯一发信：前台整屏已在上面放行，但「Rust 计时线程补发通知」这条
+        // 兜底必须关掉。否则前后台切换或熄屏瞬间，Rust 到点会经这里再发一条普通
+        // 通知，与 FCM 推送给同一杯提醒各弹一条（安卓端双通知的来源）。
+        // 返回 defer 让 Rust 不盖账本、不 emit，由服务端推送独占发信。
+        if (general?.optBoolean("remotePushOnly", false) == true) {
+            Log.i(TAG, "deliverForeground=defer：服务端唯一发信，交给 FCM 推送")
+            AnalyticsTracker.logReminderDelivered(context, "defer_remote_push_only")
+            return "defer"
+        }
         // 刚点暂停、用户关掉系统通知、或无通知权限时不能把这次提醒静默吞掉：
         // 返回 defer 让 Rust 不盖账本，AlarmManager 那一路保留补偿机会。
         if (isPausedIn(general)) {
@@ -1033,10 +1073,65 @@ object ReminderScheduler {
         return until <= 0L || System.currentTimeMillis() < until
     }
 
+    /** 撤掉常规提醒闹钟（ACTION_REMINDER）。 */
     fun cancel(context: Context) {
         val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         manager.cancel(alarmIntent(context, ACTION_REMINDER, ALARM_REQUEST_CODE))
         forgetNext(context)
+    }
+
+    /**
+     * 点通知上的「暂停提醒」：与提醒标签页的 1 小时暂停档同口径。
+     *
+     * 点按钮时 WebView / Rust 运行时通常不在，只能先做两件原生层面立刻生效的事：
+     * 1. 把 `general.isPaused` / `general.pausedUntil` 写进 Kotlin 读的配置快照
+     *    （SharedPreferences）：本地排期、FCM 推送接收端马上按暂停处理；
+     * 2. 落 `pending_pause.json` 交 Rust 消费，由它写进唯一事实源 config_store
+     *    并广播刷新界面、通知同步层重报 presence。
+     *
+     * 同时撤掉当前通知与常规闹钟；`pausedUntil` 到点后原生侧按读时判定自动
+     * 恢复（isPausedIn），与前端 isPauseActive 口径一致。
+     */
+    fun pauseFromNotification(context: Context) {
+        val until = System.currentTimeMillis() + PAUSE_HOUR_MS
+        try {
+            val prefs = context.getSharedPreferences(ReminderPlugin.PREFS, Context.MODE_PRIVATE)
+            val raw = prefs.getString(ReminderPlugin.KEY_CONFIG, null)
+            val root = if (raw.isNullOrEmpty()) {
+                JSONObject()
+            } else {
+                try {
+                    JSONObject(raw)
+                } catch (_: Exception) {
+                    JSONObject()
+                }
+            }
+            val general = root.optJSONObject("general") ?: JSONObject()
+            general.put("isPaused", true)
+            general.put("pausedUntil", until)
+            root.put("general", general)
+            prefs.edit().putString(ReminderPlugin.KEY_CONFIG, root.toString()).apply()
+        } catch (error: Exception) {
+            Log.w(TAG, "写暂停配置快照失败", error)
+        }
+        writePendingPause(context, until)
+        cancel(context)
+        Log.i(TAG, "通知栏暂停提醒：pausedUntil=$until")
+    }
+
+    /** 原子写入暂停标记（tmp + rename），Rust 轮询消费后写回 config_store。 */
+    private fun writePendingPause(context: Context, until: Long) {
+        try {
+            val file = File(appDataDir(context), "pending_pause.json")
+            val tmp = File(file.parentFile, "pending_pause.tmp")
+            tmp.writeText(JSONObject().put("pausedUntil", until).toString())
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                tmp.delete()
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "写暂停待处理标记失败", error)
+        }
     }
 
     private fun alarmIntent(context: Context, action: String, requestCode: Int): PendingIntent {
@@ -1061,6 +1156,7 @@ object ReminderScheduler {
         val alert = root.optJSONObject("alert") ?: JSONObject()
         val general = root.optJSONObject("general") ?: JSONObject()
         if (isPausedIn(general)) {
+            // 用户显式暂停提醒（含通知栏「暂停提醒」）：撤掉已排的常规闹钟。
             cancel(context)
             return
         }
@@ -1197,13 +1293,25 @@ object ReminderScheduler {
     }
 }
 
+/** 通知来源：接力（服务端推送）/ 本地闹钟 / 即时测试，写入埋点 origin 维度。 */
+internal fun notificationOrigin(trigger: String): String = when (trigger) {
+    "push" -> "relay"
+    "alarm", "foreground" -> "local"
+    else -> "instant"
+}
+
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
+        // 按钮对应的是哪条通知（新通知都会带；升级前留在通知栏的旧通知没有，
+        // 走 0 的兼容分支）。多条提醒并存时只撤被点的那条。
+        val clickedNotificationId = intent.getIntExtra(ReminderScheduler.EXTRA_NOTIFICATION_ID, 0)
+        val reminderId = intent.getStringExtra(ReminderScheduler.EXTRA_REMINDER_ID)
+        val origin = intent.getStringExtra(AnalyticsTracker.EXTRA_ORIGIN)
         when {
             action == ReminderScheduler.ACTION_SKIP -> {
-                AnalyticsTracker.logNotificationSkipped(context)
-                cancelNotification(context)
+                AnalyticsTracker.logNotificationSkipped(context, reminderId, origin)
+                cancelNotification(context, clickedNotificationId)
                 ReminderScheduler.scheduleNext(context)
             }
             action == ReminderScheduler.ACTION_DISMISS -> {
@@ -1212,9 +1320,29 @@ class ReminderReceiver : BroadcastReceiver() {
                 val prefs = context.getSharedPreferences(ReminderPlugin.PREFS, Context.MODE_PRIVATE)
                 val suppressUntil = prefs.getLong(ReminderScheduler.KEY_DISMISS_SUPPRESS_UNTIL, 0L)
                 if (System.currentTimeMillis() > suppressUntil) {
-                    AnalyticsTracker.logNotificationDismissed(context)
+                    AnalyticsTracker.logNotificationDismissed(context, reminderId, origin)
                 }
                 prefs.edit().remove(ReminderScheduler.KEY_DISMISS_SUPPRESS_UNTIL).apply()
+            }
+            action == ReminderScheduler.ACTION_PAUSE ||
+                action == ReminderScheduler.ACTION_LEGACY_SNOOZE -> {
+                // 接管提醒上的「暂停提醒」：等同提醒标签页的暂停（1 小时档）。
+                // 写暂停配置 + 落 Rust 待处理标记，撤掉当前通知与已排闹钟。
+                // 旧版本通知上的「稍后 30 分钟」也走这里，保证升级过渡期点击语义一致。
+                val fromLegacy = action == ReminderScheduler.ACTION_LEGACY_SNOOZE
+                AnalyticsTracker.logNotificationPaused(context, reminderId, origin)
+                ReminderScheduler.pauseFromNotification(context)
+                // 暂停是全局动作：通知栏里残留的多条旧提醒要一起撤掉，
+                // 否则用户点了暂停，更早的推送通知还挂在通知栏。
+                cancelAllReminderNotifications(context)
+                Log.i(
+                    ReminderScheduler.TAG,
+                    if (fromLegacy) "旧版稍后按钮按暂停提醒处理" else "通知栏已暂停提醒"
+                )
+            }
+            action == ReminderScheduler.ACTION_LEGACY_SNOOZE_ALARM -> {
+                // 旧版本已排下的 30 分钟补发闹钟：升级后直接丢弃，不补发通知。
+                Log.i(ReminderScheduler.TAG, "忽略旧版稍后补发闹钟")
             }
             action.startsWith(ReminderScheduler.ACTION_DRINK_PREFIX) -> {
                 val amount = action.removePrefix(ReminderScheduler.ACTION_DRINK_PREFIX).toIntOrNull()
@@ -1224,7 +1352,13 @@ class ReminderReceiver : BroadcastReceiver() {
                     // 会在前面加 manual: 前缀，服务端写入时复刻同一规则才能去重。
                     val requestId = "notification:${UUID.randomUUID()}"
                     // 通知 Action 是 WebView 不参与的一路，计数与事件都在这里落。
-                    AnalyticsTracker.logNativeDrink(context, amount.toLong(), source = "notification")
+                    AnalyticsTracker.logNativeDrink(
+                        context,
+                        amount.toLong(),
+                        source = "notification",
+                        reminderId = reminderId,
+                        origin = origin,
+                    )
                     ReminderScheduler.appendPendingDrink(context, amount, requestId, timestamp)
                     // 先出声再撤通知：声音和「通知消失」几乎同时发生，反馈才连贯。
                     ReminderScheduler.playConfirmTone(context)
@@ -1245,7 +1379,7 @@ class ReminderReceiver : BroadcastReceiver() {
                         }
                     }
                 }
-                cancelNotification(context)
+                cancelNotification(context, clickedNotificationId)
                 ReminderScheduler.scheduleNext(context)
             }
             else -> {
@@ -1294,9 +1428,8 @@ class ReminderReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun cancelNotification(context: Context) {
-        // 先写抑制窗口再 cancel：cancel() 会触发 deleteIntent，不标记就会被
-        // 当成「用户划走」多报一条 notification_dismissed。
+    /** 自己调 cancel() 前先压住 deleteIntent，避免被当成用户划走多报埋点。 */
+    private fun suppressDismissTracking(context: Context) {
         context.getSharedPreferences(ReminderPlugin.PREFS, Context.MODE_PRIVATE)
             .edit()
             .putLong(
@@ -1304,16 +1437,49 @@ class ReminderReceiver : BroadcastReceiver() {
                 System.currentTimeMillis() + 2000L
             )
             .apply()
+    }
+
+    /**
+     * 撤掉用户点击的那条通知。
+     *
+     * [clickedNotificationId] 为新通知按钮携带的 notificationId（见
+     * `showNotification` 的 Action 构造）；多条推送同时挂在通知栏时，
+     * 每条通知落到不同的 id 上，只撤「最近一条」会让更早那条一直消不掉。
+     * 传 0 表示升级前留在通知栏的旧通知，退回按本地固定 id + 最近一条推送撤。
+     */
+    private fun cancelNotification(context: Context, clickedNotificationId: Int = 0) {
+        // 先写抑制窗口再 cancel：cancel() 会触发 deleteIntent，不标记就会被
+        // 当成「用户划走」多报一条 notification_dismissed。
+        suppressDismissTracking(context)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (clickedNotificationId > 0) {
+            manager.cancel(clickedNotificationId)
+            if (clickedNotificationId == PushMessagingService.lastNotificationId(context)) {
+                PushMessagingService.clearNotificationId(context)
+            }
+            return
+        }
         manager.cancel(ReminderScheduler.NOTIFICATION_ID)
-        // 服务端推送的提醒用独立 notificationId（见 PushMessagingService）：
-        // 不一起撤掉的话，用户从推送那条通知里记了水，残留的通知还在原地
-        // 显示旧进度，很容易被再点一次导致重复记账。
         val pushId = PushMessagingService.lastNotificationId(context)
         if (pushId > 0) {
             manager.cancel(pushId)
             PushMessagingService.clearNotificationId(context)
         }
+    }
+
+    /**
+     * 撤掉本 App 所有提醒通知（本地固定 id + 推送 id 整段）。
+     * 用于「暂停提醒」这类全局动作，避免旧提醒残留。
+     */
+    private fun cancelAllReminderNotifications(context: Context) {
+        suppressDismissTracking(context)
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.cancel(ReminderScheduler.NOTIFICATION_ID)
+        val base = PushMessagingService.PUSH_NOTIFICATION_ID_BASE
+        for (id in base until base + PushMessagingService.PUSH_NOTIFICATION_ID_SPAN) {
+            manager.cancel(id)
+        }
+        PushMessagingService.clearNotificationId(context)
     }
 
     /**
@@ -1405,7 +1571,8 @@ class ReminderReceiver : BroadcastReceiver() {
     fun showNotification(
         context: Context,
         trigger: String = "alarm",
-        notificationId: Int = ReminderScheduler.NOTIFICATION_ID
+        notificationId: Int = ReminderScheduler.NOTIFICATION_ID,
+        reminderIdOverride: String? = null,
     ): Boolean {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         // 「提醒音效」开关：关掉后切到无声渠道，通知本身照常送达。
@@ -1415,22 +1582,38 @@ class ReminderReceiver : BroadcastReceiver() {
         // 渠道配置（重要度/锁屏可见性）决定横幅与锁屏内容，坏渠道在这里自愈。
         ReminderScheduler.ensureChannel(context, manager, channelId)
 
+        // 服务端推送带统一 reminderId（两端同一条提醒同 ID），本地提醒沿用时间戳。
+        val reminderId = reminderIdOverride?.takeIf { it.isNotEmpty() }
+            ?: "and-$trigger-${System.currentTimeMillis()}"
+        val origin = notificationOrigin(trigger)
         val open = Intent(context, MainActivity::class.java).apply {
             putExtra(ReminderPlugin.EXTRA_OPEN_REMINDER, true)
+            putExtra(ReminderScheduler.EXTRA_REMINDER_ID, reminderId)
+            putExtra(AnalyticsTracker.EXTRA_ORIGIN, origin)
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val content = PendingIntent.getActivity(context, 1, open, flags)
 
-        fun drinkAction(amount: Int, requestCode: Int): PendingIntent {
+        fun drinkAction(amount: Int, index: Int): PendingIntent {
             val broadcast = Intent(context, ReminderReceiver::class.java)
                 .setAction("${ReminderScheduler.ACTION_DRINK_PREFIX}$amount")
+                // 把这条通知的 id 带进广播：点哪条就撤哪条，不能只靠「最近一条」。
+                .putExtra(ReminderScheduler.EXTRA_NOTIFICATION_ID, notificationId)
+                .putExtra(ReminderScheduler.EXTRA_REMINDER_ID, reminderId)
+                .putExtra(AnalyticsTracker.EXTRA_ORIGIN, origin)
+            // 多条提醒并存时 requestCode 必须按 notificationId 区分，否则
+            // FLAG_UPDATE_CURRENT 会把旧通知的 PendingIntent 覆盖成新的。
+            val requestCode =
+                notificationId * ReminderScheduler.ACTION_REQUEST_CODE_STRIDE + index
             return PendingIntent.getBroadcast(context, requestCode, broadcast, flags)
         }
 
         // 用户划掉通知时系统发这条广播；用来补「未点击、未操作就忽略提醒」的埋点。
         val dismiss = Intent(context, ReminderReceiver::class.java)
             .setAction(ReminderScheduler.ACTION_DISMISS)
+            .putExtra(ReminderScheduler.EXTRA_REMINDER_ID, reminderId)
+            .putExtra(AnalyticsTracker.EXTRA_ORIGIN, origin)
         val dismissIntent = PendingIntent.getBroadcast(context, 10, dismiss, flags)
 
         // 进度快照：通知里直接展示「已喝 / 目标」和比例条，用户不打开 App
@@ -1442,14 +1625,25 @@ class ReminderReceiver : BroadcastReceiver() {
         // 连续天数：与小组件同一条原生实现，补签日期也计入。
         val streakDays = ReminderScheduler.currentStreak(context)
 
+        // 服务端推送出现在「手机接管」这一刻（电脑锁屏 / 合盖 / 离座）：
+        // 用户未必在水杯旁，标题正文换成宽松的「方便时喝一杯」文案池，
+        // 并多给一个「暂停提醒」。本地闹钟和测试通知仍用原来的到点催办文案。
+        val takeover = trigger == "push"
+
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_water)
             // 下拉大图标用桌面版「水」字 logo；状态栏小图标受系统限制只能单色剪影。
             .setLargeIcon(BitmapFactory.decodeResource(context.resources, R.drawable.ic_notification_large))
             .setColor(0xFF3B82F6.toInt())
-            .setContentTitle(AppStrings.reminderTitle(context))
-            // 正文按今日完成度从文案池随机取，连续两条不重复。
-            .setContentText(ReminderCopy.pick(context, ratio))
+            .setContentTitle(
+                if (takeover) AppStrings.takeoverTitle(context)
+                else AppStrings.reminderTitle(context)
+            )
+            // 正文：接管提醒从宽松文案池取；本地提醒按今日完成度随机取，连续两条不重复。
+            .setContentText(
+                if (takeover) ReminderCopy.pickTakeover(context)
+                else ReminderCopy.pick(context, ratio)
+            )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             // 锁屏显示完整标题+正文：NotificationCompat 默认是 PRIVATE，锁屏上只会
             // 留一句「内容已隐藏」，看起来和「没收到通知」没区别。渠道侧的
@@ -1505,15 +1699,43 @@ class ReminderReceiver : BroadcastReceiver() {
             }
 
         // Android 一条通知最多显示 3 个操作按钮，多出来的会被系统直接丢弃。
-        // 三档水量已占满名额，所以不放「稍后再说」——划掉通知本身就是忽略这一次。
-        ReminderScheduler.drinkActions(context).forEachIndexed { index, amount ->
-            // 收起态空间有限，动作一律用「+50ml」这种最省字的写法，
-            // 一眼就能看出是「加记这么多水」。
+        // 本地提醒三档水量占满名额（划掉通知即忽略）；接管提醒要让出第三格
+        // 给「暂停提醒」（等同提醒标签页的暂停功能），所以只保留最小的两档水量。
+        val drinkAmounts = ReminderScheduler.drinkActions(context)
+        if (takeover) {
+            drinkAmounts.take(2).forEachIndexed { index, amount ->
+                builder.addAction(
+                    R.drawable.ic_stat_water,
+                    "+${amount}ml",
+                    drinkAction(amount, 2 + index)
+                )
+            }
+            val pause = Intent(context, ReminderReceiver::class.java)
+                .setAction(ReminderScheduler.ACTION_PAUSE)
+                .putExtra(ReminderScheduler.EXTRA_NOTIFICATION_ID, notificationId)
+                .putExtra(ReminderScheduler.EXTRA_REMINDER_ID, reminderId)
+                .putExtra(AnalyticsTracker.EXTRA_ORIGIN, origin)
+            val pausePending = PendingIntent.getBroadcast(
+                context,
+                notificationId * ReminderScheduler.ACTION_REQUEST_CODE_STRIDE + 5,
+                pause,
+                flags
+            )
             builder.addAction(
                 R.drawable.ic_stat_water,
-                "+${amount}ml",
-                drinkAction(amount, 2 + index)
+                AppStrings.takeoverPause(context),
+                pausePending
             )
+        } else {
+            drinkAmounts.forEachIndexed { index, amount ->
+                // 收起态空间有限，动作一律用「+50ml」这种最省字的写法，
+                // 一眼就能看出是「加记这么多水」。
+                builder.addAction(
+                    R.drawable.ic_stat_water,
+                    "+${amount}ml",
+                    drinkAction(amount, 2 + index)
+                )
+            }
         }
 
         val notification = builder.build()
@@ -1521,7 +1743,7 @@ class ReminderReceiver : BroadcastReceiver() {
         return try {
             manager.notify(notificationId, notification)
             Log.i(ReminderScheduler.TAG, "通知已投递：渠道=$channelId id=$notificationId")
-            AnalyticsTracker.logNotificationShown(context, trigger, soundEnabled)
+            AnalyticsTracker.logNotificationShown(context, trigger, soundEnabled, reminderId, origin)
             true
         } catch (error: SecurityException) {
             // 未授予 POST_NOTIFICATIONS：不能盖账本，交给前台全屏补偿。

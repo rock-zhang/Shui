@@ -66,6 +66,80 @@ export function setAnalyticsProStatus(pro: boolean): void {
   proStatus = pro ? "pro" : "free";
 }
 
+/**
+ * 跨端统一身份：GA4 的 user_id。
+ *
+ * 首次启动先落一个本机匿名 ID（不涉及个人数据），登录拿到 Firebase uid 后
+ * 再切过去。三端 SDK / Measurement Protocol 都写同一个 user_id，
+ * 这样 Mac + iPhone + Android 在 GA4 里才是同一个用户，
+ * 跨端引导、跨端留存与 LTV 才能串起来。
+ */
+const ANONYMOUS_ID_KEY = "shui.analytics.anonymous_id";
+let activeUserId: string | null = null;
+
+function anonymousId(): string {
+  try {
+    const saved = window.localStorage.getItem(ANONYMOUS_ID_KEY);
+    if (saved) return saved;
+    const fresh =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `a-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    window.localStorage.setItem(ANONYMOUS_ID_KEY, fresh);
+    return fresh;
+  } catch {
+    return `a-${Date.now().toString(36)}`;
+  }
+}
+
+/** 把 user_id 同步给原生统计通道；关闭统计期间也只改本地状态，不发事件。 */
+export function setAnalyticsUserId(uid: string | null): void {
+  if (!canTrack()) return;
+  const id = uid && uid.trim() ? uid.trim() : null;
+  if (id === activeUserId) return;
+  activeUserId = id;
+  void invoke("analytics_set_user_id", { userId: id }).catch(() => {});
+}
+
+/**
+ * 首次启动建立匿名身份；有 Firebase uid 后由 setAnalyticsUid 覆盖。
+ *
+ * 不直接复用上会话的 Firebase uid：登出或换号后可能把新用户拼到旧账号上，
+ * 登录态确定后由权益快照统一调用 setAnalyticsUid 切换。
+ */
+export function initAnalyticsIdentity(): void {
+  if (!canTrack()) return;
+  if (activeUserId) return;
+  setAnalyticsUserId(anonymousId());
+}
+
+/** 登录态确定后切换到 Firebase uid；登出时退回匿名 ID。 */
+export function setAnalyticsUid(uid: string | null): void {
+  if (!canTrack()) return;
+  setAnalyticsUserId(uid ?? anonymousId());
+}
+
+/**
+ * 新手引导曝光去重：一次引导会话只报一次 onboarding_shown。
+ *
+ * 同时由 step_view / completed 调用，保证「完成引导」一定不会早于
+ * 「引导曝光」——旧版曾因 shown 漏报出现 onboarding_shown < completed 的倒挂。
+ */
+const ONBOARDING_SHOWN_KEY = "shui.analytics.onboarding_shown_session";
+
+export function trackOnboardingShown(trigger: string): void {
+  if (!canTrack()) return;
+  if (typeof window !== "undefined") {
+    try {
+      if (window.sessionStorage.getItem(ONBOARDING_SHOWN_KEY)) return;
+      window.sessionStorage.setItem(ONBOARDING_SHOWN_KEY, "1");
+    } catch {
+      // 存储不可用时照常上报，宁可重复也不漏报
+    }
+  }
+  track("onboarding_shown", { trigger, entry_source: "startup" });
+}
+
 function withBuildContext(params: AnalyticsParams): AnalyticsParams {
   // 构建与权益状态放在展开之后：业务参数不能覆盖这两个关键维度。
   return { ...params, app_build: APP_BUILD, pro_status: proStatus };
@@ -232,6 +306,69 @@ export function installDaysBucket(days: number): string {
   return "gt_30";
 }
 
+/** 时长分桶：付费墙停留、接力接管时长等，避免把精确毫秒写进上报。 */
+export function durationBucket(ms: number): string {
+  if (ms <= 5_000) return "le_5s";
+  if (ms <= 30_000) return "5_30s";
+  if (ms <= 60_000) return "30_60s";
+  if (ms <= 180_000) return "1_3m";
+  if (ms <= 3_600_000) return "3_60m";
+  return "gt_1h";
+}
+
+/** 同步延迟分桶（毫秒）。 */
+export function latencyBucket(ms: number): string {
+  if (ms <= 500) return "le_500";
+  if (ms <= 2_000) return "500_2000";
+  if (ms <= 5_000) return "2000_5000";
+  return "gt_5000";
+}
+
+/**
+ * 同步周期结果：失败必报，成功每端每天只报首条，避免常驻进程刷量。
+ *
+ * direction=upload（本机 → 云端）/ download（云端 → 本机合并）；
+ * 只有上传能拿到稳定耗时，download 不带 latency_bucket。
+ */
+export function trackSyncCycleResult(
+  direction: "upload" | "download",
+  result: "success" | "failed",
+  params: { reason?: string; latencyMs?: number } = {}
+): void {
+  if (!canTrack()) return;
+  if (result === "success") {
+    const key = `shui.analytics.sync_cycle.${direction}.${new Date()
+      .toISOString()
+      .slice(0, 10)}`;
+    try {
+      if (window.localStorage.getItem(key)) return;
+      window.localStorage.setItem(key, "1");
+    } catch {
+      // 存储不可用时照常上报，宁可重复也不漏报。
+    }
+  }
+  const payload: AnalyticsParams = { direction, result };
+  if (params.reason) payload.reason = params.reason.slice(0, 40);
+  if (params.latencyMs != null) {
+    payload.latency_bucket = latencyBucket(params.latencyMs);
+  }
+  track("sync_cycle_result", payload);
+}
+
+/** 接力接管时长分桶：接管开始到结束 / 到期。 */
+export function trackRelayTakeoverEnd(
+  role: "desktop" | "mobile" | "unknown",
+  cause: "expired" | "replaced" | "unbind" | "entitlement_lost",
+  startedAtMs: number | null
+): void {
+  if (!canTrack()) return;
+  const payload: AnalyticsParams = { role, cause };
+  if (startedAtMs && startedAtMs > 0) {
+    payload.duration_bucket = durationBucket(Date.now() - startedAtMs);
+  }
+  track("relay_takeover_end", payload);
+}
+
 /**
  * Pro 转化漏斗统一埋点入口。
  *
@@ -280,6 +417,8 @@ export type ProFunnelEvent =
   | "pro_need_signal"
   | "pro_view"
   | "pro_compare_view"
+  | "pro_paywall_price_view"
+  | "purchase_sheet_dismiss"
   | "pro_cta_click"
   | "purchase_start"
   | "purchase_success"
@@ -297,7 +436,10 @@ export type ProSurface =
   | "purchase_card"
   | "duplicate_hint"
   | "desktop_build_banner"
-  | "website";
+  | "website"
+  | "mobile_intro_sheet"
+  | "sync_gate_teaser"
+  | "sync_card_footer";
 
 export function syncAnalyticsProperties(): void {
   if (!canTrack()) return;

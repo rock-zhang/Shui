@@ -26,11 +26,12 @@ import {
   describeNextAt,
   describeNextReminder,
   findNextReminder,
+  quietResumeAt,
   type ReminderSchedule,
 } from "@/lib/reminder-schedule";
 import { WEEKDAY_LONG_KEYS } from "@/lib/i18n";
 import { isPauseActive } from "@/lib/pause";
-import { trackDrinkRecorded } from "@/lib/analytics";
+import { trackDrinkRecorded, trackOnce } from "@/lib/analytics";
 import { playConfirmSound } from "@/utils/sound";
 import { DRINK_RECORDED_EVENT } from "@/utils/notification";
 
@@ -202,6 +203,15 @@ export default function WidgetPage() {
     return () => document.removeEventListener("contextmenu", blockContextMenu);
   }, []);
 
+  // 小组件窗口曝光：与 4 个移动 tab 共用 screen_view 口径，screen_name 做维度。
+  // 用 trackOnce 合并同一次会话里窗口反复刷新的曝光，避免 30 秒巡检放大计数。
+  useEffect(() => {
+    trackOnce("desktop_widget_view", "screen_view", {
+      screen_name: "desktop_widget",
+      is_switch: false,
+    });
+  }, []);
+
   useEffect(() => {
     void loadData();
     const unlistenDrinkRecorded = listen(DRINK_RECORDED_EVENT, () => {
@@ -253,12 +263,22 @@ export default function WidgetPage() {
     goal > 0 ? Math.min(100, Math.round((combinedTotal / goal) * 100)) : 0;
   // 倒计时中直接用托盘锚定的结束时间，两处显示同一时刻；其余状态（暂停、达标、
   // 非工作日、时段外）托盘没有倒计时，按排期推算下一次。
+  // 勿扰生效时段内，正常排期文案换成「勿扰至 xx:xx」；暂停 / 达标 /
+  // 对端接管各有更优先的文案，在 describeNextText 里保持原样。
+  const quietResume = schedule ? quietResumeAt(schedule, now) : null;
+  const quietLabel = quietResume
+    ? formatTimeLabel(quietResume.toISOString(), "", locale) || null
+    : null;
   const nextText = timer.suppressed
     ? widgetRemoteText(timer.remoteAt, t, locale)
     : timer.counting && timer.nextAt > 0
       ? describeNextText(describeNextAt(timer.nextAt, now.getTime()), t)
       : schedule
-        ? describeNextText(describeNextReminder(findNextReminder(schedule), now), t)
+        ? describeNextText(
+            describeNextReminder(findNextReminder(schedule), now),
+            t,
+            quietLabel
+          )
         : null;
 
   const handleRecord = async (amount: number) => {
@@ -445,7 +465,21 @@ function widgetRemoteText(at: number, t: TFunc, locale: string): string {
 }
 
 /** 与移动端今日页同一套文案 key，小组件空间有限时走短句。 */
-function describeNextText(description: NextReminderText, t: TFunc): string {
+function describeNextText(
+  description: NextReminderText,
+  t: TFunc,
+  quietLabel: string | null = null
+): string {
+  // 勿扰时段内把「正常排期」文案换成恢复说明；小组件空间有限，用
+  // 「勿扰至 {time}」短句。暂停 / 达标 / 接管的文案优先级更高，不动。
+  if (quietLabel) {
+    switch (description.kind) {
+      case "imminent":
+      case "today":
+      case "later":
+        return t("quiet.until", { time: quietLabel });
+    }
+  }
   switch (description.kind) {
     case "paused":
       return t("mobile.today.next.paused");

@@ -18,6 +18,7 @@ import Link from "next/link";
 import { ChevronRight, Check, Download, Monitor, MonitorSmartphone, Smartphone } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { PlayStoreQr } from "@/components/play-store-qr";
 import { WaterProgress } from "@/components/ui/progress";
 import {
@@ -31,6 +32,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { track, trackFunnel, trackOnce } from "@/lib/analytics";
 import { useI18n } from "@/lib/i18n";
+import { useBackToClose } from "@/hooks/use-back-to-close";
+import { isProEdition, resolveProChannel } from "@/lib/edition";
+import { openProDesktop, useProDesktopNudge } from "@/components/pro-desktop-build";
 import { DOWNLOAD_URL, PLAY_STORE_URL } from "@/lib/pro-links";
 import {
   createCrossDevice,
@@ -46,6 +50,81 @@ import { isCrossDevicePaired, type CrossDeviceDevice, type CrossDeviceRole } fro
 import { deviceDisplayName, useRemoteDeviceLabel } from "./use-peer-device";
 
 type Busy = "create" | "join" | "refresh" | "unbind" | "remove" | null;
+
+/**
+ * 开源（免费）桌面包的 Pro 桌面包提醒。
+ *
+ * Pro 仓的免费档有 SyncGateCard 注入的升级 footer；开源包没有那段代码，
+ * 配对后的用户只能看到一句 freeNote 小字，根本不知道存在 Pro 桌面包。
+ * 这里把同款提醒内建进共享卡：已买断（手机购买）→ 直接下载 Pro 桌面包；
+ * 未买断 → 进 Pro 页走「手机购买、桌面免费解锁」的完整引导。
+ * 仅在 桌面 variant + 非 Pro 包 时渲染，Pro 包与手机端不受影响。
+ */
+function FreeDesktopProUpsell() {
+  const { t } = useI18n();
+  const { eligible } = useProDesktopNudge();
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <span className="rounded-full bg-gradient-to-r from-sky-500 to-indigo-500 px-2 py-0.5 text-[10px] font-semibold leading-4 text-white">
+          Pro
+        </span>
+        <p className="text-xs font-medium">{t("pro.feature.devices.title")}</p>
+      </div>
+      <p className="text-[11px] leading-4 text-muted-foreground">
+        {t("pro.relay.teaser")}
+      </p>
+      <div className="flex flex-wrap gap-1">
+        <span className="rounded-full border px-2 py-0.5 text-[10px] leading-4 text-muted-foreground">
+          {t("crossDevice.freeChip")}
+        </span>
+        {(
+          [
+            "crossDevice.chipRecords",
+            "crossDevice.chipHistory",
+            "crossDevice.chipConfig",
+            "crossDevice.chipRelay",
+          ] as const
+        ).map((key) => (
+          <span
+            key={key}
+            className="rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium leading-4 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300"
+          >
+            {t(key)}
+          </span>
+        ))}
+      </div>
+      {eligible ? (
+        <Button
+          size="sm"
+          className="h-8 self-start border-0 bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-xs shadow-sky-500/25 hover:opacity-95"
+          onClick={() => openProDesktop("sync_card_footer")}
+        >
+          <Download className="mr-1 h-3.5 w-3.5" aria-hidden />
+          {t("pro.desktopBuild.cta")}
+        </Button>
+      ) : (
+        <Button
+          asChild
+          size="sm"
+          className="h-8 self-start border-0 bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-xs shadow-sky-500/25 hover:opacity-95"
+        >
+          <Link
+            href="/setting/pro/?from=sync_card_footer"
+            onClick={() =>
+              trackFunnel("pro_cta_click", {
+                surface: "sync_card_footer",
+                channel: "desktop",
+              })
+            }
+          >
+            {t("pro.upgrade")}
+          </Link>
+        </Button>
+      )}
+    </div>
+  );
+}
 
 function toErrorKey(error: unknown): string {
   const code =
@@ -105,7 +184,15 @@ export function CrossDeviceCard({
   const [actionError, setActionError] = useState<string | null>(null);
   const [unbindOpen, setUnbindOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  /** 同类席位已被旧设备占用：确认后才带着替换标记重新加入。 */
+  const [replaceOpen, setReplaceOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<string | null>(null);
+
+  // Android 系统返回键关闭弹窗而不是退到桌面；其余平台 hook 内部直接跳过。
+  useBackToClose(unbindOpen, () => setUnbindOpen(false));
+  useBackToClose(qrOpen, () => setQrOpen(false));
+  useBackToClose(replaceOpen, () => setReplaceOpen(false));
+  useBackToClose(removeTarget !== null, () => setRemoveTarget(null));
   const viewedRef = useRef(false);
 
   // 进入同步卡片时再恢复一次：冷启动恢复可能早于本页挂载，也可能因断网失败。
@@ -153,6 +240,42 @@ export function CrossDeviceCard({
       if (action === "create" || action === "join") {
         track("cross_device_pair_result", {
           action,
+          result: "fail",
+          reason: key,
+        });
+      }
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /**
+   * 加入同步。首次被拒且原因是同类席位已占时，不直接报死错，
+   * 而是弹确认框让用户决定是否替换旧设备并重试。
+   */
+  const attemptJoin = async (replace: boolean) => {
+    setBusy("join");
+    setActionError(null);
+    track("cross_device_cta_click", { surface: variant, action: "join" });
+    try {
+      await joinCrossDevice(code, role, { replace });
+      setCode("");
+      setJoinOpen(false);
+      setReplaceOpen(false);
+      track("cross_device_pair_result", { action: "join", result: "success" });
+    } catch (error) {
+      const key = toErrorKey(error);
+      if (!replace && (key === "ROOM_FULL" || key === "ROLE_TAKEN")) {
+        setReplaceOpen(true);
+        track("cross_device_pair_result", {
+          action: "join",
+          result: "fail",
+          reason: "ROLE_TAKEN",
+        });
+      } else {
+        setActionError(key);
+        track("cross_device_pair_result", {
+          action: "join",
           result: "fail",
           reason: key,
         });
@@ -272,8 +395,17 @@ export function CrossDeviceCard({
     state.devices.find((device) => device.deviceId === removeTarget) ?? null;
   const confirmRemove = () => {
     if (!removeTargetDevice) return;
+    const targetDeviceId = removeTargetDevice.deviceId;
     void run("remove", async () => {
-      await removeCrossDeviceDevice(removeTargetDevice.deviceId);
+      try {
+        await removeCrossDeviceDevice(targetDeviceId);
+      } catch (error) {
+        // 对端先移除了本机：会话已清掉残影，关闭弹窗让卡片展示「已被移出」。
+        if (error instanceof Error && error.message === "REMOVED") {
+          setRemoveTarget(null);
+        }
+        throw error;
+      }
       setRemoveTarget(null);
     });
   };
@@ -291,7 +423,23 @@ export function CrossDeviceCard({
       surface: "duplicate_hint",
       signal: "both_devices_logged",
     });
-  }, [bothLoggedToday]);
+    trackOnce("pro_view:duplicate_hint", "pro_view", {
+      surface: "duplicate_hint",
+      reason: "both_devices_logged",
+      channel: isMobile ? resolveProChannel() : "desktop",
+    });
+  }, [bothLoggedToday, isMobile]);
+  // 已配对时卡片底部常驻 Pro 预告卡：补曝光，与点击配套算转化。
+  const proTeaserShown = useRef(false);
+  useEffect(() => {
+    if (!paired || proTeaserShown.current) return;
+    proTeaserShown.current = true;
+    trackOnce("pro_view:sync_teaser", "pro_view", {
+      surface: "sync_teaser",
+      reason: "paired_teaser",
+      channel: isMobile ? resolveProChannel() : "desktop",
+    });
+  }, [paired, isMobile]);
   const shownError = errorMessage(actionError) ?? errorMessage(state.error);
   const percent =
     today && today.goal > 0
@@ -369,6 +517,7 @@ export function CrossDeviceCard({
                 })
               }
             >
+              {busy === "create" && <Spinner />}
               {t("sync.create")}
             </Button>
             {joinOpen ? (
@@ -387,13 +536,7 @@ export function CrossDeviceCard({
                   size="sm"
                   className="min-h-10 shrink-0"
                   disabled={!code || busy !== null}
-                  onClick={() =>
-                    void run("join", async () => {
-                      await joinCrossDevice(code, role);
-                      setCode("");
-                      setJoinOpen(false);
-                    })
-                  }
+                  onClick={() => void attemptJoin(false)}
                 >
                   {t("sync.join")}
                 </Button>
@@ -474,7 +617,7 @@ export function CrossDeviceCard({
               {proTeaserBody}
             </button>
           ) : (
-            <Link href="/setting/pro/" className={proTeaserClass}>
+            <Link href="/setting/pro/?from=sync_teaser" className={proTeaserClass}>
               {proTeaserBody}
             </Link>
           )}
@@ -607,7 +750,7 @@ export function CrossDeviceCard({
                 </button>
               ) : (
                 <Link
-                  href="/setting/pro/"
+                  href="/setting/pro/?from=duplicate_hint"
                   onClick={() =>
                     trackFunnel("pro_cta_click", {
                       surface: "duplicate_hint",
@@ -661,7 +804,10 @@ export function CrossDeviceCard({
                   <button
                     type="button"
                     className="shrink-0 text-[11px] text-muted-foreground underline underline-offset-2"
-                    onClick={() => setRemoveTarget(device.deviceId)}
+                    onClick={() => {
+                      setActionError(null);
+                      setRemoveTarget(device.deviceId);
+                    }}
                   >
                     {t("crossDevice.remove")}
                   </button>
@@ -683,8 +829,9 @@ export function CrossDeviceCard({
             </button>
           ) : null}
 
-          {/* Pro 包里这段说明被合并进下方升级卡；免费包没有升级卡时留作兜底。 */}
-          {!upgradeSlot ? (
+          {/* Pro 包里这段说明被合并进下方升级卡；开源桌面包由下方的
+              Pro 桌面包提醒卡承担同一职责，freeNote 只给剩余形态兜底。 */}
+          {!upgradeSlot && !(variant === "desktop" && !isProEdition) ? (
             <p className="mt-2 text-[11px] leading-4 text-muted-foreground">
               {t("crossDevice.freeNote")}
             </p>
@@ -735,9 +882,49 @@ export function CrossDeviceCard({
       ) : null}
 
       {/* 升级引导只在配对完成后出现：同步还没建起来就先推销，会打断「先配对」。 */}
-      {upgradeSlot && state.room && isCrossDevicePaired(state.room) ? (
-        <div className="mt-3 border-t border-border/60 pt-3">{upgradeSlot}</div>
+      {state.room && isCrossDevicePaired(state.room) ? (
+        upgradeSlot ? (
+          <div className="mt-3 border-t border-border/60 pt-3">{upgradeSlot}</div>
+        ) : variant === "desktop" && !isProEdition ? (
+          /* 开源桌面包：没有 SyncGate 的升级 footer，内建同款 Pro 桌面包提醒。 */
+          <div className="mt-3 border-t border-border/60 pt-3">
+            <FreeDesktopProUpsell />
+          </div>
+        ) : null
       ) : null}
+
+      <Dialog
+        open={replaceOpen}
+        onOpenChange={(open) => {
+          if (busy === null) setReplaceOpen(open);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("sync.replaceTitle")}</DialogTitle>
+            <DialogDescription>{t("sync.replaceDesc")}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={busy !== null}
+              onClick={() => setReplaceOpen(false)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={busy !== null}
+              onClick={() => {
+                setReplaceOpen(false);
+                void attemptJoin(true);
+              }}
+            >
+              {t("sync.replaceConfirm")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={removeTarget !== null}
@@ -754,6 +941,11 @@ export function CrossDeviceCard({
               })}
             </DialogDescription>
           </DialogHeader>
+          {actionError && busy === null ? (
+            <p role="alert" className="text-xs text-destructive">
+              {errorMessage(actionError)}
+            </p>
+          ) : null}
           <DialogFooter>
             <Button
               variant="outline"
@@ -767,6 +959,7 @@ export function CrossDeviceCard({
               disabled={busy !== null}
               onClick={confirmRemove}
             >
+              {busy === "remove" && <Spinner />}
               {t("crossDevice.confirmRemove")}
             </Button>
           </DialogFooter>
@@ -803,6 +996,7 @@ export function CrossDeviceCard({
                 })
               }
             >
+              {busy === "unbind" && <Spinner />}
               {t("crossDevice.confirmUnbind")}
             </Button>
           </DialogFooter>

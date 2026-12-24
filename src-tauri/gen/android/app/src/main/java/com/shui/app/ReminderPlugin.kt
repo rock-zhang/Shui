@@ -1023,6 +1023,17 @@ class ReminderPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     @Command
+    fun setAnalyticsUserId(invoke: Invoke) {
+        val args = invoke.getArgs()
+        // Rust 的 Option<String>::None 会以 JSON null 过来，org.json 的
+        // optString 会把它读成字面量 "null"，必须先判 isNull。
+        val value = if (args.isNull("userId")) null
+        else args.optString("userId", "").ifEmpty { null }
+        AnalyticsTracker.setUserId(activity, value)
+        invoke.resolve()
+    }
+
+    @Command
     fun recordAnalyticsException(invoke: Invoke) {
         val args = invoke.getArgs()
         AnalyticsTracker.recordException(

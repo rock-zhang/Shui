@@ -18,6 +18,7 @@ import { readDesktopOnboardingSeen } from "@/lib/desktop-onboarding";
 import { detectPlatform } from "@/lib/mobile";
 import { proModule } from "@/pro";
 import {
+  initAnalyticsIdentity,
   installErrorTracking,
   screenView,
   syncAnalyticsProperties,
@@ -126,14 +127,16 @@ export default function RootLayout({
 
   useEffect(() => {
     if (!ready || mobile) return;
+    // 身份要先于任何事件建立，否则首条 app_open 会缺 user_id。
+    installErrorTracking();
+    initAnalyticsIdentity();
+    syncAnalyticsProperties();
     // 启动来源由 Rust 决定（自启动带 --silent），不再一律谎报 icon。
     void invoke<string>("analytics_launch_source")
       .catch(() => "icon")
       .then((launchSource) =>
         track("app_open", { launch_source: launchSource, cold_start: true })
       );
-    installErrorTracking();
-    syncAnalyticsProperties();
   }, [ready, mobile]);
 
   useEffect(() => {

@@ -122,6 +122,8 @@ internal object AppStrings {
         "channel.desc.sound" to "Timed water reminders — log a glass right from the notification.",
         "channel.desc.silent" to "Reminder sound is off: you'll still be reminded, just without sound.",
         "reminder.title" to "Time to hydrate",
+        "notification.takeover.title" to "A glass when you can",
+        "notification.takeover.pause" to "Pause 1h",
         "goal.title" to "Daily goal reached",
         "goal.text" to "You've had {total}ml / {goal}ml goal. That's all for today's reminders.",
         // ── 桌面小组件 ──
@@ -159,6 +161,8 @@ internal object AppStrings {
             "channel.desc.sound" to "定时喝水提醒，可直接在通知里记一杯水",
             "channel.desc.silent" to "已关闭提醒音效：照常提醒，但不发出声音",
             "reminder.title" to "该喝水啦",
+            "notification.takeover.title" to "方便时喝一杯",
+            "notification.takeover.pause" to "暂停1小时",
             "goal.title" to "今日目标已完成",
             "goal.text" to "已喝 {total}ml / 目标 {goal}ml，今天的提醒就到这里",
             "widget.today" to "今日",
@@ -189,6 +193,8 @@ internal object AppStrings {
             "channel.desc.sound" to "定時喝水提醒，可直接在通知裡記一杯水",
             "channel.desc.silent" to "已關閉提醒音效：照常提醒，但不發出聲音",
             "reminder.title" to "該喝水囉",
+            "notification.takeover.title" to "方便時喝一杯",
+            "notification.takeover.pause" to "暫停1小時",
             "goal.title" to "今日目標已完成",
             "goal.text" to "已喝 {total}ml / 目標 {goal}ml，今天的提醒就到這裡",
             "widget.today" to "今日",
@@ -219,6 +225,8 @@ internal object AppStrings {
             "channel.desc.sound" to "Recordatorios de agua con hora fija: registra un vaso desde la propia notificación.",
             "channel.desc.silent" to "Sonido del recordatorio apagado: seguirás recibiendo avisos, solo que sin sonido.",
             "reminder.title" to "Toca beber agua",
+            "notification.takeover.title" to "Un vaso cuando puedas",
+            "notification.takeover.pause" to "Pausar 1 h",
             "goal.title" to "Objetivo diario alcanzado",
             "goal.text" to "Has bebido {total}ml / {goal}ml del objetivo. Los recordatorios de hoy terminan aquí.",
             "widget.today" to "Hoy",
@@ -249,6 +257,8 @@ internal object AppStrings {
             "channel.desc.sound" to "Lembretes de água com hora fixa: registre um copo direto pela notificação.",
             "channel.desc.silent" to "Som do lembrete desativado: você continua sendo avisado, só sem som.",
             "reminder.title" to "Hora de beber água",
+            "notification.takeover.title" to "Um copo quando puder",
+            "notification.takeover.pause" to "Pausar 1 h",
             "goal.title" to "Meta diária alcançada",
             "goal.text" to "Você bebeu {total}ml / {goal}ml da meta. Os lembretes de hoje terminam aqui.",
             "widget.today" to "Hoje",
@@ -279,6 +289,8 @@ internal object AppStrings {
             "channel.desc.sound" to "定時の水分補給リマインダー。通知から直接一杯を記録できます",
             "channel.desc.silent" to "サウンドはオフ：通常どおり通知されますが、音は鳴りません",
             "reminder.title" to "お水の時間です",
+            "notification.takeover.title" to "都合のいいときに一杯",
+            "notification.takeover.pause" to "1時間一時停止",
             "goal.title" to "今日の目標を達成しました",
             "goal.text" to "{total}ml / 目標 {goal}ml を達成。今日のリマインダーはここまで",
             "widget.today" to "今日",
@@ -309,6 +321,8 @@ internal object AppStrings {
             "channel.desc.sound" to "Trinkerinnerungen nach Zeitplan: tragen Sie ein Glas direkt aus der Benachrichtigung ein.",
             "channel.desc.silent" to "Ton ausgeschaltet: Sie werden weiterhin erinnert, nur ohne Ton.",
             "reminder.title" to "Zeit zu trinken",
+            "notification.takeover.title" to "Ein Glas, wenn es passt",
+            "notification.takeover.pause" to "1 Std. Pause",
             "goal.title" to "Tagesziel erreicht",
             "goal.text" to "Sie haben {total}ml / {goal}ml vom Ziel getrunken. Die heutigen Erinnerungen enden hier.",
             "widget.today" to "Heute",
@@ -339,6 +353,8 @@ internal object AppStrings {
             "channel.desc.sound" to "Rappels d'hydratation à heure fixe : notez un verre directement depuis la notification.",
             "channel.desc.silent" to "Son désactivé : les rappels continuent, simplement sans son.",
             "reminder.title" to "C'est l'heure de boire",
+            "notification.takeover.title" to "Un verre quand vous pouvez",
+            "notification.takeover.pause" to "Pause 1 h",
             "goal.title" to "Objectif du jour atteint",
             "goal.text" to "Vous avez bu {total}ml / {goal}ml de l'objectif. Les rappels du jour s'arrêtent ici.",
             "widget.today" to "Aujourd'hui",
@@ -369,6 +385,8 @@ internal object AppStrings {
             "channel.desc.sound" to "정해진 시간에 물 마시기를 알려드려요. 알림에서 바로 한 잔을 기록할 수 있어요.",
             "channel.desc.silent" to "알림 소리가 꺼져 있어요. 소리 없이 평소처럼 알려드려요.",
             "reminder.title" to "물 마실 시간이에요",
+            "notification.takeover.title" to "편할 때 한 잔",
+            "notification.takeover.pause" to "1시간 일시정지",
             "goal.title" to "오늘 목표를 달성했어요",
             "goal.text" to "{total}ml / 목표 {goal}ml을 마셨어요. 오늘 알림은 여기까지예요.",
             "widget.today" to "오늘",
@@ -433,6 +451,12 @@ internal object AppStrings {
         }
         return tr(context, "reminder.title")
     }
+
+    /** 手机接管提醒的标题：「方便时喝一杯」，不催人。 */
+    fun takeoverTitle(context: Context): String = tr(context, "notification.takeover.title")
+
+    /** 接管提醒上的「暂停提醒」按钮（等同提醒标签页的暂停功能）。 */
+    fun takeoverPause(context: Context): String = tr(context, "notification.takeover.pause")
 
     fun goalTitle(context: Context): String = tr(context, "goal.title")
 
@@ -1617,6 +1641,100 @@ internal object ReminderCopy {
         "몇 모금 남았어요. 조금만 더 힘내요",
         "오늘 물 목표, 이제 코앞이에요",
     )
+
+
+    // ── 手机接管文案：用户不在电脑前（多半也不在水杯旁），语气要宽松 ──
+    // 服务端推送（电脑锁屏 / 合盖 / 离座后手机接手）专用，九种语言各 4 条。
+    // 与 Rust src-tauri/src/localization/takeover_pools.rs 逐条一致，改文案两端同步。
+    private val TAKEOVER_ZH = listOf(
+        "方便时喝一杯，不用赶",
+        "回来再喝一杯水也不迟",
+        "手边有水的话，记得喝一口",
+        "忙完这阵，给身体补杯水",
+    )
+
+    private val TAKEOVER_ZHTW = listOf(
+        "方便時喝一杯，不用趕",
+        "回來再喝一杯水也不遲",
+        "手邊有水就記得喝一口",
+        "忙完這陣，給身體補杯水",
+    )
+
+    private val TAKEOVER_EN = listOf(
+        "Whenever you get a chance, take a sip of water",
+        "No rush — have a glass when you’re back",
+        "If water is handy, take a quick sip",
+        "After this task, grab a glass of water",
+    )
+
+    private val TAKEOVER_ES = listOf(
+        "Cuando puedas, bebe un poco de agua",
+        "Sin prisa: toma un vaso cuando vuelvas",
+        "Si tienes agua a mano, da un sorbo",
+        "Cuando termines, date un vaso de agua",
+    )
+
+    private val TAKEOVER_PT = listOf(
+        "Quando puder, beba um pouco de água",
+        "Sem pressa: tome um copo quando voltar",
+        "Se tiver água por perto, dê um gole",
+        "Quando terminar, beba um copo de água",
+    )
+
+    private val TAKEOVER_JA = listOf(
+        "タイミングが良ければ、水を一口どうぞ",
+        "戻ってから一杯でも大丈夫です",
+        "お水が手元にあれば、ひと口どうぞ",
+        "ひと段落したら、水を一杯飲みましょう",
+    )
+
+    private val TAKEOVER_DE = listOf(
+        "Trink ein Glas Wasser, wenn es gerade passt",
+        "Keine Eile — ein Glas Wasser, wenn du zurück bist",
+        "Wenn Wasser in Reichweite ist, nimm einen Schluck",
+        "Nach dieser Aufgabe erst mal ein Glas Wasser",
+    )
+
+    private val TAKEOVER_FR = listOf(
+        "Un verre d’eau quand vous pouvez, sans vous presser",
+        "Pas d’urgence : un verre d’eau à votre retour",
+        "Si de l’eau est à portée, prenez une gorgée",
+        "Une fois cette tâche finie, offrez-vous un verre d’eau",
+    )
+
+    private val TAKEOVER_KO = listOf(
+        "편할 때 물 한 모금 마셔요",
+        "돌아와서 한 잔 마셔도 늦지 않아요",
+        "물이 가까이 있으면 한 모금 들이켜요",
+        "이 일 끝나면 물 한 잔 챙겨 마셔요",
+    )
+
+    private val takeoverPools = mapOf(
+        "zh-CN" to TAKEOVER_ZH,
+        "zh-TW" to TAKEOVER_ZHTW,
+        "en-US" to TAKEOVER_EN,
+        "es-ES" to TAKEOVER_ES,
+        "pt-BR" to TAKEOVER_PT,
+        "ja-JP" to TAKEOVER_JA,
+        "de-DE" to TAKEOVER_DE,
+        "fr-FR" to TAKEOVER_FR,
+        "ko-KR" to TAKEOVER_KO,
+    )
+
+    /** 手机接管文案：语言 → 4 条；未覆盖语言落英文兜底，连续两条不重复。 */
+    fun pickTakeover(context: Context): String {
+        val locale = AppLocale.current(context)
+        val pool = takeoverPools[locale] ?: TAKEOVER_EN
+        val prefs = context.getSharedPreferences(ReminderPlugin.PREFS, Context.MODE_PRIVATE)
+        val key = KEY_PREFIX + "takeover"
+        val last = prefs.getInt(key, -1)
+        var index = pool.indices.random()
+        if (pool.size > 1 && index == last) {
+            index = (index + 1) % pool.size
+        }
+        prefs.edit().putInt(key, index).apply()
+        return pool[index]
+    }
 
     /** 打工人语气：语言 → 四档；未覆盖的语言回退标准池。 */
     private val officePools = mapOf(

@@ -77,10 +77,11 @@ export async function createCrossDevice(role: CrossDeviceRole): Promise<void> {
 
 export async function joinCrossDevice(
   code: string,
-  role: CrossDeviceRole
+  role: CrossDeviceRole,
+  options?: { replace?: boolean }
 ): Promise<void> {
   const { crossDeviceSession } = await import("./session");
-  await crossDeviceSession.join(code, role);
+  await crossDeviceSession.join(code, role, options);
 }
 
 export async function refreshCrossDeviceCode(): Promise<string> {

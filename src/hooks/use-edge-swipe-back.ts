@@ -15,7 +15,7 @@
  * 这里只接管「从左边缘 24px 内起手、且以横向移动为主」的指针，竖向滑动仍交给
  * 页面滚动，所以不影响列表。只在 iOS 启用，Android 与桌面保持原有交互。
  */
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { PointerEvent as ReactPointerEvent, RefObject } from "react";
 import {
   SLIDE_MS,
@@ -185,6 +185,40 @@ export function useEdgeSwipeBack({
     setDim(PARALLAX_DIM_OPACITY, true);
     apply(0, true);
   };
+
+  /**
+   * 在横向拖动期间用非被动 touchmove 监听 `preventDefault`。
+   *
+   * 只在根节点上写 `touch-action: pan-y` 不够：iOS WKWebView 的滚动视图仍会
+   * 在手势中途插手（页面可纵向滚动时，手指稍微带一点纵向分量就会被判成滚动），
+   * 触发 pointercancel —— 表现就是「划到一半被取消、弹回原位」。非被动监听里
+   * 拦掉默认滚动后，原生滚动不会启动，pointermove 会持续流到手势结束；同时
+   * 也避免了文本选择手势在反馈页输入框上抢走触摸。
+   *
+   * 不能依赖 React 的 onTouchMove：React 在根容器上注册的 touchmove 是被动
+   * 监听，调 preventDefault 无效。这里每次渲染后挂到当前子页根节点（子页
+   * 关闭时 ref 为空，effect 自然空跑；退场期间仍保留）。
+   */
+  useEffect(() => {
+    if (!enabled) return;
+    const el = targetRef.current;
+    if (!el) return;
+    const onTouchMove = (event: TouchEvent) => {
+      const state = gesture.current;
+      if (!state) return;
+      const touch = event.touches[0];
+      if (!touch) return;
+      const dx = touch.clientX - state.startX;
+      const dy = touch.clientY - state.startY;
+      // 竖向意图：交还给页面滚动，不要拦。
+      if (!state.captured) {
+        if (Math.abs(dx) < 4 || Math.abs(dy) > Math.abs(dx)) return;
+      }
+      if (event.cancelable) event.preventDefault();
+    };
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    return () => el.removeEventListener("touchmove", onTouchMove);
+  });
 
   return {
     handlers: {

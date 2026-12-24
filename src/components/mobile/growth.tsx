@@ -124,11 +124,19 @@ export function useGrowthCelebrations(profile: GrowthProfile | null) {
     const key = profile.newBadges.join(",");
     if (!key || celebrated.current === key) return;
     celebrated.current = key;
-    const names = profile.badges
-      .filter((badge) => profile.newBadges.includes(badge.id))
-      .map((badge) => badge.name)
-      .join(" · ");
+    const unlocked = profile.badges.filter((badge) =>
+      profile.newBadges.includes(badge.id)
+    );
+    const names = unlocked.map((badge) => badge.name).join(" · ");
     if (names) toast.success(t("mobile.growth.badgeUnlocked", { names }));
+    // 只对真实新解锁上报：上面已排除 baselineSeen=false 的历史补签，避免
+    // 老用户升级后一次性灌入几十条。unlocked_total 用来算成就体系触达深度。
+    track("growth_badge_unlocked", {
+      badge_ids: profile.newBadges.join(","),
+      count: profile.newBadges.length,
+      unlocked_total: profile.unlockedBadges,
+      source: "mobile",
+    });
     void ackGrowth(unlockedIds(profile));
   }, [profile, t]);
 }

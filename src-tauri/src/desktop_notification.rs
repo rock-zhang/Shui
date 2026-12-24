@@ -17,6 +17,7 @@
 //! 通知正文与副标题也在这里生成：按今日完成度分档随机取文案，并带上「已喝 / 目标」
 //! 进度，与 Android `ReminderReceiver.kt` 的口径保持一致。
 
+use chrono::Timelike;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -66,6 +67,22 @@ fn now_millis() -> u64 {
 
 /// 最近一次成功投递通知的时间（毫秒）：notification_opened 用它算展示→打开的延迟。
 static LAST_SHOWN_AT: AtomicU64 = AtomicU64::new(0);
+/// 最近一次提醒通知的关联 ID：把「展示 → 点击/动作 → 记水」串成一条链。
+static LAST_REMINDER_ID: OnceLock<std::sync::Mutex<Option<String>>> = OnceLock::new();
+
+fn set_last_reminder_id(id: String) {
+    let slot = LAST_REMINDER_ID.get_or_init(|| std::sync::Mutex::new(None));
+    if let Ok(mut guard) = slot.lock() {
+        *guard = Some(id);
+    }
+}
+
+fn last_reminder_id() -> Option<String> {
+    LAST_REMINDER_ID
+        .get()
+        .and_then(|slot| slot.lock().ok())
+        .and_then(|guard| guard.clone())
+}
 
 fn mark_notification_shown() {
     LAST_SHOWN_AT.store(now_millis(), Ordering::Relaxed);
@@ -170,6 +187,8 @@ fn commit_drink(app: &AppHandle, amount: u64) {
                 serde_json::json!({
                     "amount_bucket": crate::desktop_analytics::amount_bucket(amount as i64),
                     "source": "notification",
+                    "origin": "local",
+                    "reminder_id": last_reminder_id(),
                     "progress_bucket": crate::desktop_analytics::progress_bucket(
                         receipt.total as i64,
                         receipt.goal as i64,
@@ -185,6 +204,7 @@ fn commit_drink(app: &AppHandle, amount: u64) {
                 receipt.goal as i64,
                 receipt.goal_reached,
                 true,
+                Some("local"),
             );
             report(&format!(
                 "通知记水成功 +{amount}ml，今日累计 {}ml",
@@ -311,6 +331,7 @@ fn record_notification_outcome(app: &AppHandle, day: &str, started: Instant, con
             Outcome::Skipped
         },
         display_seconds: started.elapsed().as_secs().min(30),
+        hour: chrono::Local::now().hour(),
     };
     if let Err(error) = app.emit("reminder-session-closed", closed) {
         report(&format!("提醒统计事件广播失败：{error}"));
@@ -392,7 +413,10 @@ fn handle_custom_action(
             crate::desktop_analytics::log_event(
                 app,
                 "notification_skipped",
-                serde_json::json!({ "progress_bucket": progress_bucket }),
+                serde_json::json!({
+                    "progress_bucket": progress_bucket,
+                    "origin": "local",
+                }),
             );
             false
         }
@@ -414,6 +438,8 @@ fn open_from_notification(app: &AppHandle) {
         serde_json::json!({
             "cold_start": false,
             "delay_seconds": notification_delay_seconds(),
+            "origin": "local",
+            "reminder_id": last_reminder_id(),
             "progress_bucket": crate::desktop_analytics::progress_bucket(
                 total as i64,
                 goal as i64
@@ -732,6 +758,7 @@ pub fn open_desktop_notification_settings(app: AppHandle) -> Result<(), String> 
 #[tauri::command]
 pub fn send_desktop_reminder_notification(app: AppHandle, amounts: Vec<u64>) -> Result<(), String> {
     configure_log(&app);
+    set_last_reminder_id(format!("desktop-{}", now_millis()));
 
     let (total, goal) = crate::drink_store::today_progress(&app);
     let ratio = if goal > 0 {
@@ -850,7 +877,9 @@ pub fn send_desktop_reminder_notification(app: AppHandle, amounts: Vec<u64>) -> 
                                 "notification_shown",
                                 serde_json::json!({
                                     "trigger": "desktop",
-                                    "progress_bucket": progress_bucket
+                                    "origin": "local",
+                                    "progress_bucket": progress_bucket,
+                                    "reminder_id": last_reminder_id(),
                                 }),
                             );
                             handle
@@ -862,7 +891,8 @@ pub fn send_desktop_reminder_notification(app: AppHandle, amounts: Vec<u64>) -> 
                                 "notification_shown_failed",
                                 serde_json::json!({
                                     "trigger": "desktop",
-                                    "reason": "send_failed"
+                                    "reason": "send_failed",
+                                    "reminder_id": last_reminder_id(),
                                 }),
                             );
                             return;
@@ -884,6 +914,12 @@ pub fn send_desktop_reminder_notification(app: AppHandle, amounts: Vec<u64>) -> 
                             return;
                         }
                     };
+                    // 点自定义按钮 / 点主体后系统不会自动把这条通知从通知中心收起
+                    // （与 iOS 同一套 UNUserNotificationCenter 行为，iOS 侧在
+                    // didReceive 里显式 removeDeliveredNotifications）。必须主动关掉
+                    // 被操作的这一条：否则点完「+50ml」的通知会一直留在通知中心，
+                    // 而且下面 forget 之后 delivered 队列也不会再回收它。
+                    mac_usernotifications::blocking::close_delivered(&response.notification_id);
                     let confirmed = if response.is_default_action() {
                         open_from_notification(&handler_app);
                         false
@@ -891,7 +927,10 @@ pub fn send_desktop_reminder_notification(app: AppHandle, amounts: Vec<u64>) -> 
                         crate::desktop_analytics::log_event(
                             &handler_app,
                             "notification_dismissed",
-                            serde_json::json!({ "progress_bucket": progress_bucket }),
+                            serde_json::json!({
+                                "progress_bucket": progress_bucket,
+                                "origin": "local",
+                            }),
                         );
                         false
                     } else if response.close_reason.is_some() {
@@ -928,7 +967,9 @@ pub fn send_desktop_reminder_notification(app: AppHandle, amounts: Vec<u64>) -> 
                             "notification_shown",
                             serde_json::json!({
                                 "trigger": "desktop",
-                                "progress_bucket": progress_bucket
+                                "origin": "local",
+                                "progress_bucket": progress_bucket,
+                                "reminder_id": last_reminder_id(),
                             }),
                         );
                         handle
@@ -940,7 +981,8 @@ pub fn send_desktop_reminder_notification(app: AppHandle, amounts: Vec<u64>) -> 
                             "notification_shown_failed",
                             serde_json::json!({
                                 "trigger": "desktop",
-                                "reason": "send_failed"
+                                "reason": "send_failed",
+                                "reminder_id": last_reminder_id(),
                             }),
                         );
                         return;
@@ -968,7 +1010,8 @@ pub fn send_desktop_reminder_notification(app: AppHandle, amounts: Vec<u64>) -> 
                                         &handler_app,
                                         "notification_dismissed",
                                         serde_json::json!({
-                                            "progress_bucket": progress_bucket
+                                            "progress_bucket": progress_bucket,
+                                            "origin": "local",
                                         }),
                                     );
                                 }
@@ -1059,7 +1102,7 @@ pub fn send_desktop_test_notification(app: AppHandle) -> Result<(), String> {
                 crate::desktop_analytics::log_event(
                     &app,
                     "notification_shown",
-                    serde_json::json!({ "trigger": "test" }),
+                    serde_json::json!({ "trigger": "test", "origin": "instant" }),
                 );
                 Ok(())
             }
@@ -1084,7 +1127,7 @@ pub fn send_desktop_test_notification(app: AppHandle) -> Result<(), String> {
                 crate::desktop_analytics::log_event(
                     &app,
                     "notification_shown",
-                    serde_json::json!({ "trigger": "test" }),
+                    serde_json::json!({ "trigger": "test", "origin": "instant" }),
                 );
                 drop(handle);
                 Ok(())

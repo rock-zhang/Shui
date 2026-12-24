@@ -6,6 +6,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { useUpdaterCheck, useUpdaterDownload } from "@/hooks/use-updater";
 import { useUpdate } from "@/components/update-provider";
 import { useI18n } from "@/lib/i18n";
@@ -144,7 +145,14 @@ export default function About() {
               onClick={handleCheck}
               disabled={checking || installing}
             >
-              {checking ? t("settings.about.checking") : t("settings.about.check")}
+              {checking ? (
+                <>
+                  <Spinner />
+                  {t("settings.about.checking")}
+                </>
+              ) : (
+                t("settings.about.check")
+              )}
             </Button>
           )}
           {canSelfUpdate && updateAvailable && (
@@ -155,9 +163,14 @@ export default function About() {
               }}
               disabled={installing}
             >
-              {installing
-                ? t("settings.about.installing", { progress })
-                : t("settings.about.updateNow")}
+              {installing ? (
+                <>
+                  <Spinner />
+                  {t("settings.about.installing", { progress })}
+                </>
+              ) : (
+                t("settings.about.updateNow")
+              )}
             </Button>
           )}
         </div>
