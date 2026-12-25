@@ -20,6 +20,15 @@ test('侧边栏账号卡跳账户与 Pro 页，不再跳数据与备份页', () 
   assert.ok(!account.includes('href="/setting/data/"'), '账号卡不能落到备份页');
 });
 
+test('免费包的账户与 Pro 页按云端权益判断解锁状态', () => {
+  const page = read('src/app/setting/pro/page.tsx');
+  assert.match(page, /import \{ useCloudEntitlement \} from "@\/hooks\/use-cloud-entitlement"/);
+  assert.match(page, /function usePageEntitlement\(/);
+  assert.match(page, /if \(isProEdition\)[\s\S]*?pro\.entitlement[\s\S]*?cloud\.entitlement/);
+  const calls = page.match(/usePageEntitlement\(\)/g) || [];
+  assert.ok(calls.length >= 2, 'Pro 页顶部与 ProAccountStatus 共用同一权益来源');
+});
+
 test('Pro 页已解锁状态提供带确认的退出登录', () => {
   const page = read('src/app/setting/pro/page.tsx');
   assert.match(page, /import \{ SignOutButton \} from "@\/components\/sign-out-button"/);

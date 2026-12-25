@@ -35,6 +35,7 @@ import {
 import { APP_STORE_URL, PLAY_STORE_URL } from "@/lib/pro-links";
 import { openProDesktop } from "@/components/pro-desktop-build";
 import { useEntitlement } from "@/hooks/use-entitlement";
+import { useCloudEntitlement } from "@/hooks/use-cloud-entitlement";
 import { useCloudAccount } from "@/hooks/use-cloud-account";
 import { accountDisplayName } from "@/lib/account-display";
 import { cn } from "@/lib/utils";
@@ -58,9 +59,36 @@ const COMPARE_GROUPS: Array<{
   },
 ];
 
+/**
+ * 当前页面读取的权益来源。
+ *
+ * Pro 构建走 `proModule`（带本地缓存 / 离线兜底）；免费构建的 stub 恒返回
+ * free，读不到手机上按 uid 写入的买断，会出现侧栏显示「Pro 已解锁」而这里
+ * 显示「未检测到 Pro 购买」的割裂。免费构建改读共享只读 hook（直读同一份
+ * 服务端文档），与侧边栏、Pro 桌面版下载引导保持同一口径。
+ */
+function usePageEntitlement() {
+  const pro = useEntitlement();
+  const cloud = useCloudEntitlement();
+  if (isProEdition) {
+    return {
+      entitlement: pro.entitlement,
+      loading: pro.loading,
+      uncertain: pro.uncertain,
+      refresh: pro.refresh,
+    };
+  }
+  return {
+    entitlement: cloud.entitlement,
+    loading: cloud.loading,
+    uncertain: cloud.uncertain,
+    refresh: cloud.refresh,
+  };
+}
+
 export default function ProPage() {
   const { t } = useI18n();
-  const { entitlement, loading: entitlementLoading } = useEntitlement();
+  const { entitlement, loading: entitlementLoading } = usePageEntitlement();
   // 已购但装的是免费包：CTA 改成「下载 Pro 桌面版」，避免引导重复购买。
   const unlocked = isProUnlocked(entitlement);
 
@@ -255,7 +283,7 @@ export default function ProPage() {
  */
 function ProAccountStatus() {
   const { t } = useI18n();
-  const { entitlement, loading, uncertain, refresh } = useEntitlement();
+  const { entitlement, loading, uncertain, refresh } = usePageEntitlement();
   const {
     account,
     configured,
